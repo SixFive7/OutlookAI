@@ -7,18 +7,14 @@ using System.Text;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Raised instead of a call into an Outlook that is not responding, or that has not finished starting
-    /// within the limit - by the gate in front of each request, or by a connection that finds it so while
-    /// it waits. Its message is the whole report: what is stuck and why, the process, how to end it and
-    /// what ending it risks (<see cref="OutlookHangReport"/>).
+    /// Raised in place of a call into an Outlook that is not responding, or that has not finished starting within the
+    /// limit: by the gate in front of each request, or by a connection that finds it so while it waits. Its message is the
+    /// whole report (<see cref="OutlookHangReport"/>).
     /// </summary>
     public sealed class OutlookNotRespondingException : OutlookNotReadyException, IOutlookAway
     {
         /// <summary>
-        /// What the agent is told to do with the report (Q177 (a), decided by the maintainer 2026-11-18:
-        /// OutlookAI never ends Outlook; it reports clearly, and the user ends it). The maintainer: "we can
-        /// then report back to the calling llm that outlook is stuck and why. Allowing for the user to
-        /// report back to us or ask the llm to fix it."
+        /// What the agent is told to do with the report. OutlookAI never ends Outlook: it reports, and the user ends it.
         /// </summary>
         public const string AgentAdvice =
             "TELL THE USER what the message says: what is stuck and why, the process ID, how to end it and what ending it "
@@ -48,11 +44,10 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Everything one hang report says, as plain values, so T1 pins the text without an Outlook.
+    /// Everything one hang report says, as plain values, so that a test can pin the text without an Outlook.
     /// </summary>
     public sealed class OutlookHangFacts
     {
-        /// <summary>Creates the facts.</summary>
         public OutlookHangFacts(
             OutlookStuckKind kind,
             string reason,
@@ -96,7 +91,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Whether a window of it is on screen now.</summary>
         public bool HasWindow { get; }
 
-        /// <summary>Whether it was ever seen with a window - now, or by an OutlookAI process before.</summary>
+        /// <summary>Whether it was ever seen with a window, now or by an OutlookAI process before.</summary>
         public bool EverShowedWindow { get; }
 
         /// <summary>The OutlookAI server that started it, when one did.</summary>
@@ -119,24 +114,18 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The words OutlookAI uses for an Outlook that is not responding, or that never finished starting
-    /// (Q177 (a) and Q178 (e), decided by the maintainer 2026-11-18).
+    /// The words OutlookAI uses for an Outlook that is not responding, or that never finished starting.
     /// <para>
-    /// <b>Why the text depends on whether Outlook has a window.</b> The Outlook that hung on 2026-11-15 had
-    /// been started by OutlookAI with no window. The user could not see it or close it, every start of
-    /// Outlook was handed to it, and a deadlock does not clear. What OutlookAI said then - "restarting
-    /// Outlook fixes it now", "this also clears by itself" - was true of none of that. So an Outlook with
-    /// no window gets the Task Manager steps and no promise that it clears; one with a window, which the
-    /// user can see and Windows offers to close, may be only busy and is told so.
+    /// The text depends on whether Outlook has a window. The user cannot see or close one without a window, Windows hands
+    /// it every new start of Outlook, and a deadlock does not clear. So that one gets the steps for Task Manager and no
+    /// promise that it clears. One with a window, which the user can see and Windows offers to close, may be only busy and
+    /// is told so.
     /// </para>
     /// <para>
-    /// <b>Why the risks are spelled out.</b> The maintainer: "ensure to communicate back the risks of
-    /// killing it when communicating back the hang." Ending Outlook is the user's call, and an agent that
-    /// is asked to do it needs to say what it may cost first.
+    /// What ending it may cost is always in the report: an agent that is asked to end Outlook has to say it first.
     /// </para>
     /// <para>
-    /// Every time is written in UTC or as an age - never in the machine's zone, which the reader may not
-    /// share.
+    /// Every time is written in UTC or as an age, never in the machine's zone, which the reader may not share.
     /// </para>
     /// </summary>
     public static class OutlookHangReport
@@ -152,7 +141,6 @@ namespace OutlookAI.Core.Com
             "open Task Manager (Ctrl+Shift+Esc), go to Details, select OUTLOOK.EXE with PID {0}, and click End task; "
             + "then start Outlook again";
 
-        /// <summary>The report for <paramref name="facts"/>.</summary>
         public static string Describe(OutlookHangFacts facts)
         {
             if (facts == null)
@@ -257,8 +245,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The report for what one look found, with the start record's notes read now - the one call the
-        /// gate, a connection and health all make, so all three say the same words.
+        /// The report for what one look found, with the start record's notes read now. The gate, a connection and health
+        /// all call this one, so all three say the same words.
         /// </summary>
         public static string DescribeNow(OutlookStartVerdict verdict, OutlookStartObservation observation)
         {
@@ -272,8 +260,7 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The report for what one look found, with the start record's notes. Reads nothing itself: every
-        /// input is handed in, so the gate, a connection and health all say the same words.
+        /// The facts of the report for what one look found. Reads nothing itself: every input is handed in.
         /// </summary>
         public static OutlookHangFacts FactsFor(
             OutlookStartVerdict verdict,
@@ -316,7 +303,7 @@ namespace OutlookAI.Core.Com
                 logPath);
         }
 
-        /// <summary>A UTC time a person reads: <c>2026-11-15 15:27:39 UTC</c>.</summary>
+        /// <summary>A UTC time a person reads, for example <c>2026-03-15 15:27:39 UTC</c>.</summary>
         internal static string Utc(DateTime utc)
         {
             return DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";

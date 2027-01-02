@@ -7,9 +7,9 @@ using System.Globalization;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// How one connection to Outlook went: whether it started Outlook, how long it waited for another
-    /// connection and for Outlook to settle, and why the wait ended. What the live tier reads to measure
-    /// what the settle wait costs (Q175, Q181 (d)), and what the start log records.
+    /// How one connection to Outlook went: whether it started Outlook, how long it waited for another connection and for
+    /// Outlook to settle, and why the wait ended. The start log records it, and the live tests read from it what the settle
+    /// wait costs.
     /// </summary>
     public sealed class OutlookConnectTrace
     {
@@ -33,16 +33,16 @@ namespace OutlookAI.Core.Com
             TotalMilliseconds = totalMilliseconds;
         }
 
-        /// <summary>Whether this connection started Outlook rather than attaching to it.</summary>
+        /// <summary>Whether this connection started Outlook; false when it attached to one that ran.</summary>
         public bool StartedOutlook { get; }
 
         /// <summary>The OUTLOOK.EXE it connected to.</summary>
         public int? OutlookProcessId { get; }
 
-        /// <summary>How long it waited for another connection to finish (Q175 (e)).</summary>
+        /// <summary>How long it waited for another connection to finish.</summary>
         public long LockWaitMilliseconds { get; }
 
-        /// <summary>How long it waited for Outlook to settle before opening a mailbox (Q175 (a)).</summary>
+        /// <summary>How long it waited for Outlook to settle before opening a mailbox.</summary>
         public long SettleWaitMilliseconds { get; }
 
         /// <summary>Why the settle wait ended: <c>settled</c>, <c>settled-by-age</c>, or a code naming what was still unmet at the limit.</summary>
@@ -57,7 +57,6 @@ namespace OutlookAI.Core.Com
         /// <summary>The whole connection, lock wait to connected.</summary>
         public long TotalMilliseconds { get; }
 
-        /// <summary>One line for a test's output and for a report.</summary>
         public string Describe()
         {
             return string.Format(
@@ -75,19 +74,19 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// One connection's way through Outlook's start, on the connection's own STA thread: the start lock
-    /// (one connection at a time, Q175 (e)), the start record (which step, since when, Q176 (c)), the
-    /// start log (Q178 (e)), and the wait for Outlook to settle before any mailbox is opened (Q175 (a)).
+    /// One connection's way through Outlook's start, on the connection's own STA thread: the start lock (one connection at
+    /// a time), the start record (which step, since when), the start log, and the wait for Outlook to settle before any
+    /// mailbox is opened.
     /// <para>
-    /// <b>Every wait keeps the thread's messages flowing</b> (<see cref="PumpedStaRunner.PumpedWait"/>) and
-    /// keeps looking at Outlook: an Outlook that stops responding, or a start that runs past
+    /// Every wait keeps the thread's messages flowing (<see cref="PumpedStaRunner.PumpedWait"/>) and keeps looking at
+    /// Outlook. An Outlook that stops responding, or a start that runs past
     /// <see cref="OutlookStartPolicy.StartingLimitMilliseconds"/>, ends the wait with an
-    /// <see cref="OutlookNotRespondingException"/> carrying the report, inside the connect budget - so the
-    /// caller is told what is stuck rather than timed out.
+    /// <see cref="OutlookNotRespondingException"/> that carries the report. That is inside the connect budget, so the
+    /// caller is told what is stuck and gets no plain timeout.
     /// </para>
     /// <para>
-    /// Used only by <see cref="OutlookComSession"/>'s connect, inside one work item, so the lock is taken
-    /// and released on one thread as a mutex requires.
+    /// Used only by <see cref="OutlookComSession"/>'s connect, inside one work item: a mutex has to be released by the
+    /// thread that took it.
     /// </para>
     /// </summary>
     internal sealed class OutlookStartGuard : IDisposable
@@ -123,9 +122,9 @@ namespace OutlookAI.Core.Com
         internal OutlookConnectTrace? Trace { get; private set; }
 
         /// <summary>
-        /// Takes the start lock, waiting for another connection to finish if one holds it - and looking at
-        /// Outlook while it waits, so a hung Outlook or a holder stuck past the limit ends the wait with a
-        /// report instead of a timeout. Runs on the connection's STA thread.
+        /// Takes the start lock, waiting for another connection to finish if one holds it. It looks at Outlook while it
+        /// waits, so a hung Outlook or a holder stuck past the limit ends the wait with a report. Runs on the connection's
+        /// STA thread.
         /// </summary>
         internal static OutlookStartGuard Enter(bool outlookWasRunning)
         {
@@ -177,7 +176,6 @@ namespace OutlookAI.Core.Com
             return new OutlookStartGuard(held, clock, clock.ElapsedMilliseconds);
         }
 
-        /// <summary>Records that the connection has moved to <paramref name="step"/>.</summary>
         internal void BeginStep(string step)
         {
             _record = _record.WithStep(step, DateTime.UtcNow, _outlookProcessId, _outlookStartUtc, _startedOutlook);
@@ -196,16 +194,18 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Waits until Outlook has settled (Q175 (a)): at least <see cref="OutlookStartPolicy.MinimumAgeMilliseconds"/>
-        /// old, the add-in's start-up stamp present when one is coming, and its main thread idle. An Outlook
-        /// that started long enough ago counts as settled at once, so a connection to it pays one look.
+        /// Waits until Outlook has settled: at least <see cref="OutlookStartPolicy.MinimumAgeMilliseconds"/> old, the
+        /// add-in's start-up stamp present when one is coming, and its main thread idle. An Outlook that started long
+        /// enough ago counts as settled at once, so a connection to it pays one look.
         /// </summary>
         /// <param name="startedHere">
-        /// True after this connection started Outlook, which notes it as OutlookAI's in the start record; false
-        /// before an attach - where the wait comes BEFORE asking for Outlook.Application, because that request
-        /// itself blocks with no limit on a hung Outlook.
+        /// True after this connection started Outlook, which notes it as OutlookAI's in the start record. False before an
+        /// attach: there the wait comes before asking for Outlook.Application, because that request blocks with no limit on
+        /// a hung Outlook.
         /// </param>
-        /// <exception cref="OutlookNotRespondingException">Outlook stopped responding, or did not finish starting in time.</exception>
+        /// <exception cref="OutlookNotRespondingException">
+        /// Outlook stopped responding, or did not finish starting in time.
+        /// </exception>
         /// <exception cref="InvalidOperationException">Outlook exited while it was waited for.</exception>
         internal void AwaitSettled(bool startedHere)
         {
@@ -272,9 +272,8 @@ namespace OutlookAI.Core.Com
 
                 if (waited.ElapsedMilliseconds >= OutlookStartPolicy.StartingLimitMilliseconds)
                 {
-                    // The policy's limit runs on Outlook's age; this one on the wait itself, for the Outlook
-                    // whose start time could not be read. A responding Outlook is used: the conditions narrow
-                    // a start-up race, and no start-up is left to race.
+                    // The policy's limit runs on Outlook's age, this one on the wait itself. A responding Outlook is used:
+                    // the conditions narrow a start-up race, and no start-up is left to race.
                     if (observation.Windows.State == OutlookLivenessState.Responsive)
                     {
                         Settled("waived-" + verdict.ReasonCode, waited.ElapsedMilliseconds, observation);
@@ -324,8 +323,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Records the connection as failed with <paramref name="failure"/> - its type and HRESULT, never its
-        /// message, which can name folders and stores. Null when it ended without saying why.
+        /// Records the connection as failed with <paramref name="failure"/>: its type and HRESULT, never its message, which
+        /// can name folders and stores. Null when it ended without saying why.
         /// </summary>
         internal void Failed(Exception? failure)
         {
@@ -391,9 +390,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether Outlook's main thread is idle: it uses almost no CPU over a short sample and answers a
-        /// message promptly. Null when its CPU time cannot be read and it answered - the reply is then the
-        /// only evidence, and a thread that answers is not stuck.
+        /// Whether Outlook's main thread is idle: it uses almost no CPU over a short sample and answers a message promptly.
+        /// Null when it answered but its CPU time cannot be read: a thread that answers is not stuck.
         /// </summary>
         private static bool? MeasureMainThread(OutlookStartObservation observation, out long cpuMilliseconds, out long replyMilliseconds)
         {

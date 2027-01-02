@@ -11,12 +11,11 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The OUTLOOK.EXE processes that are this user's Outlook: the ones in the caller's own Windows session
-    /// (decided 2026-11-18). Windows runs an Outlook per signed-in session, and another user signed in to the
-    /// same machine - by fast user switching, or on a terminal server - has their own. Theirs cannot be
-    /// attached to from here and its windows are on another desktop. Counted as this user's, it read as an
-    /// Outlook still starting with no windows, then after two minutes as a stuck one - with the other user's
-    /// process ID for this user to end. Every OUTLOOK.EXE lookup in the server goes through this class.
+    /// The OUTLOOK.EXE processes of the caller's own Windows session: this user's Outlook. Windows runs an Outlook per
+    /// signed-in session, and another user signed in to the same machine, by fast user switching or on a terminal server,
+    /// has their own. Theirs cannot be attached to from here and its windows are on another desktop. Counted as this
+    /// user's, it would read as an Outlook that is still starting, then as a stuck one, with the other user's process id
+    /// for this user to end. Every lookup of Outlook's process in the server goes through this class.
     /// </summary>
     public static class OutlookProcesses
     {
@@ -29,7 +28,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// This session's OUTLOOK.EXE processes, in the order Windows listed them; the caller disposes them.
-        /// The rule is <see cref="InSession"/>'s.
         /// </summary>
         public static Process[] InThisSession()
         {
@@ -57,7 +55,9 @@ namespace OutlookAI.Core.Com
             return kept.ToArray();
         }
 
-        /// <summary>This session's Outlooks, each with when it started: 0 for one whose start Windows does not tell.</summary>
+        /// <summary>
+        /// This session's Outlooks, each with when it started: 0 for one whose start Windows does not tell.
+        /// </summary>
         internal static IReadOnlyList<ProcessStamp> StampsInThisSession()
         {
             Process[] outlooks = InThisSession();
@@ -74,7 +74,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>Whether this session has an OUTLOOK.EXE.</summary>
         public static bool AnyInThisSession()
         {
             Process[] mine = InThisSession();
@@ -92,10 +91,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Of <paramref name="processes"/> - each an id and its session, null where it could not be read - the
-        /// ids in <paramref name="callerSession"/>, in order. A process whose session could not be read is left
-        /// out: this user's own Outlook can always be read. With the caller's own session unknown, every one
-        /// is kept, as before the rule, rather than reporting no Outlook at all.
+        /// Of <paramref name="processes"/>, each an id and its session or null where it could not be read, the ids in
+        /// <paramref name="callerSession"/>, in order. A process whose session could not be read is left out: this user's
+        /// own Outlook can always be read. With the caller's own session unknown every one is kept, so that an Outlook that
+        /// runs is not reported as none.
         /// </summary>
         internal static List<int> InSession(IEnumerable<KeyValuePair<int, int?>> processes, int? callerSession)
         {

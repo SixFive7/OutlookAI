@@ -11,15 +11,13 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Whether the OutlookAI add-in has finished starting inside a given Outlook (Q175 (a): "the add-in's
-    /// start-up stamp present (build the stamp if it doesn't exist)").
+    /// Whether the OutlookAI add-in has finished starting inside a given Outlook.
     /// <para>
-    /// Two stamps count. The add-in writes its own at the end of every start - this Outlook's process id
-    /// and the time (<c>HKCU\Software\OutlookAI\AddIn</c>). An add-in from before that stamp is recognised
-    /// by its tuning reconcile's time, which every start of it writes (<c>Tuning\LastReconcileUtc</c>):
-    /// the live-tier guests run the add-in their frozen checkpoint holds, and a user may run a server newer
-    /// than the add-in Outlook last loaded. Either one counts only when it is no older than the Outlook it
-    /// is read for, so a stamp from an Outlook that has gone never stands for the next one.
+    /// Two stamps count. The add-in writes its own at the end of every start: this Outlook's process id and the time
+    /// (<c>HKCU\Software\OutlookAI\AddIn</c>). An older add-in that has no such stamp is recognised by the time of its
+    /// tuning reconcile, which every start of it writes (<c>Tuning\LastReconcileUtc</c>): the server can be newer than the
+    /// add-in Outlook last loaded. Either one counts only when it is no older than the Outlook it is read for, so a stamp
+    /// from an Outlook that has gone never stands for the next one.
     /// </para>
     /// </summary>
     public sealed class AddInStartupStamp
@@ -31,8 +29,8 @@ namespace OutlookAI.Core.Com
         public const string TuningReconcileSource = "add-in tuning reconcile";
 
         /// <summary>
-        /// How far before the process's start a stamp may be dated and still count: the two clocks are one
-        /// clock, read at different resolutions.
+        /// How far before the process's start a stamp may be dated and still count: both times come from one clock, read at
+        /// different resolutions.
         /// </summary>
         internal static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(1);
 
@@ -57,14 +55,14 @@ namespace OutlookAI.Core.Com
         public DateTime? StampUtc { get; }
 
         /// <summary>
-        /// The settle fact: true when stamped, false when a stamp is expected and missing, null when none
-        /// is coming - or when the Outlook's start time is unknown, which leaves no stamp checkable.
+        /// The settle fact: true when stamped, false when a stamp is expected and missing, null when none is coming, or
+        /// when the start time of Outlook is unknown and no stamp can be checked.
         /// </summary>
         public bool? AsFact => Present ? true : Expected ? false : (bool?)null;
 
         /// <summary>
-        /// The stamp for the Outlook with <paramref name="processId"/> that started at
-        /// <paramref name="processStartUtc"/>, from the raw registry values. Pure, so T1 pins it.
+        /// The stamp for the Outlook with <paramref name="processId"/> that started at <paramref name="processStartUtc"/>,
+        /// from the raw registry values.
         /// </summary>
         /// <param name="processId">The OUTLOOK.EXE.</param>
         /// <param name="processStartUtc">Its start; null when unreadable, which makes the stamp unknowable.</param>
@@ -139,7 +137,7 @@ namespace OutlookAI.Core.Com
         }
     }
 
-    /// <summary>One look at Outlook's start from outside - no COM - and the facts a decision takes from it.</summary>
+    /// <summary>One look at Outlook's start from outside, without COM, and the facts a decision takes from it.</summary>
     public sealed class OutlookStartObservation
     {
         internal OutlookStartObservation(
@@ -172,9 +170,9 @@ namespace OutlookAI.Core.Com
         public DateTime? ProcessStartUtc { get; }
 
         /// <summary>
-        /// How long ago it started; null when none runs. The time of its start is on the clock of the PC, which can be set
-        /// back: this Outlook was then "0 s old" for as long as the clock was behind, and no tool reached it. So it is at
-        /// least as old as this process has seen it run, and that is all there is where its start could not be read.
+        /// How long ago it started; null when none runs. The start time is on the clock of the PC, which can be set back,
+        /// and this Outlook would then be "0 s old" for as long as the clock is behind. So it is at least as old as this
+        /// process has seen it run, and that is all there is where its start could not be read.
         /// </summary>
         public long? AgeMilliseconds => Longest(ProcessStartUtc, Seen.OutlookMilliseconds);
 
@@ -197,8 +195,8 @@ namespace OutlookAI.Core.Com
         public OutlookProcessNote? WindowSeen { get; }
 
         /// <summary>
-        /// Whether this Outlook got through its start once already: its add-in stamped it, a window of it was
-        /// seen, or an OutlookAI connection got past the settle wait in it. With no windows now it is closing.
+        /// Whether this Outlook got through its start already: its add-in stamped it, a window of it was seen, or an
+        /// OutlookAI connection got past the settle wait in it. With no windows now it is closing.
         /// </summary>
         public bool FinishedStartingBefore
         {
@@ -224,8 +222,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// How long the connection holding the lock has been in its step, when the record says; null when
-        /// nobody holds it. As with <see cref="AgeMilliseconds"/>, at least as long as this process has seen it there.
+        /// How long the connection holding the lock has been in its step, when the record says; null when nobody holds it.
+        /// As with <see cref="AgeMilliseconds"/>, at least as long as this process has seen it there.
         /// </summary>
         public long? ConnectStepMilliseconds => StepInProgress == null
             ? (long?)null
@@ -234,7 +232,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The record of the connection that holds the lock and is in one of its steps; null when there is none.</summary>
         internal OutlookConnectRecord? StepInProgress => ConnectLockHeldElsewhere && Connect is { InProgress: true } ? Connect : null;
 
-        /// <summary>Whether this Outlook had finished starting and has no windows any more: it is shutting down.</summary>
+        /// <summary>Whether this Outlook had finished starting and now has no windows: it is shutting down.</summary>
         internal bool IsClosing => Windows.State == OutlookLivenessState.Starting && FinishedStartingBefore;
 
         /// <summary>The decision's facts, with the main thread measured or not.</summary>
@@ -281,8 +279,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Counts <see cref="OutlookSeenFor"/> from one look to the next, on <see cref="MonotonicClock"/>. Each thing counts from the
-    /// first look that found it, and anew when it is another one or was gone.
+    /// Counts <see cref="OutlookSeenFor"/> from one look to the next, on <see cref="MonotonicClock"/>. Each thing counts
+    /// from the first look that found it, and anew when it is another one or was gone.
     /// </summary>
     internal sealed class OutlookSeenClock
     {
@@ -325,9 +323,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Looks at Outlook's start without COM: the window walk, the process's start time, the add-in's
-    /// stamp, the start lock and the start record. Each costs microseconds; nothing here can block on
-    /// Outlook, so the gate in front of every request can afford it.
+    /// Looks at Outlook's start without COM: the windows, the process's start time, the add-in's stamp, the start lock and
+    /// the start record. Nothing here can block on Outlook, so the gate in front of every request can afford it.
     /// </summary>
     public static class OutlookStartObserver
     {
@@ -335,8 +332,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>Takes one look.</summary>
         /// <param name="connectLockHeldElsewhere">
-        /// Null to ask whether another connection holds the start lock; the answer, when the caller already
-        /// knows it - false for the connection that holds it, true for one that has just failed to take it.
+        /// Null to ask whether another connection holds the start lock; the answer when the caller knows it: false for the
+        /// connection that holds it, true for one that has just failed to take it.
         /// </param>
         public static OutlookStartObservation Observe(bool? connectLockHeldElsewhere = null)
         {
@@ -362,10 +359,7 @@ namespace OutlookAI.Core.Com
             return look;
         }
 
-        /// <summary>
-        /// When the process started (UTC), read from Windows in UTC by <see cref="ProcessStamp"/>, the session registry's
-        /// reader of the same time; null when it cannot be read.
-        /// </summary>
+        /// <summary>When the process started (UTC); null when it cannot be read.</summary>
         public static DateTime? TryGetProcessStartUtc(int processId)
         {
             long? created = ProcessStamp.CreationUtcTicks(processId);
@@ -395,8 +389,8 @@ namespace OutlookAI.Core.Com
 
         /// <summary>
         /// Whether the thread that owns <paramref name="window"/> answers a message within
-        /// <paramref name="timeoutMilliseconds"/>, and how fast. WM_NULL does nothing; it only has to be
-        /// taken off the queue. Never waits on a hung thread: Windows answers for it at once.
+        /// <paramref name="timeoutMilliseconds"/>, and how fast. WM_NULL does nothing; it only has to be taken off the
+        /// queue. Never waits on a hung thread: Windows answers for it at once.
         /// </summary>
         internal static bool TryPingMainThread(IntPtr window, int timeoutMilliseconds, out long replyMilliseconds)
         {

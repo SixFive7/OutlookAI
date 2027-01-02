@@ -12,15 +12,15 @@ using OutlookAI.Core.Audit;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Which OutlookAI server a process works for. The server reaches Outlook through a COM host child
-    /// it starts with its own process id in the environment; in-process - the live tier, the corpus
-    /// tools - the server and the host are one process.
+    /// Which OutlookAI server a process works for. The server reaches Outlook through a COM host child that it starts with
+    /// its own process id in the environment. In the live tests and the corpus tools the server and the host are one
+    /// process.
     /// </summary>
     public static class ComHostIdentity
     {
         /// <summary>
-        /// The environment variable carrying the server's process id to its COM host. One definition: the
-        /// host's protocol reads its own copy of the name from here.
+        /// The environment variable carrying the server's process id to its COM host. The host's protocol takes the name
+        /// from here.
         /// </summary>
         public const string ParentPidVariable = "OUTLOOKAI_COMHOST_PARENT_PID";
 
@@ -44,29 +44,22 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The start log (Q178 (e), decided by the maintainer 2026-11-18): one line for every step OutlookAI
-    /// takes in starting or attaching to Outlook, every wait for it to settle, and every time it found
-    /// Outlook not responding - under <c>%LOCALAPPDATA%\OutlookAI\outlook-start.log</c>, with no mail
-    /// content.
+    /// The start log: one line for every step OutlookAI takes in starting or attaching to Outlook, every wait for it to
+    /// settle, and every time it found Outlook not responding, in <c>%LOCALAPPDATA%\OutlookAI\outlook-start.log</c>. After
+    /// a hang it says which call was in progress inside Outlook and what started Outlook again, and a user can attach it to
+    /// a report.
     /// <para>
-    /// <b>Why.</b> Nothing OutlookAI wrote recorded the start that hung on 2026-11-15, so the diagnosis
-    /// could not name which call was in progress inside Outlook, nor what started Outlook again 67 ms
-    /// after the hung one was ended. The next hang should leave a trail a user can attach to a report.
+    /// It holds no mail content. A line is a time, an event name and fields whose keys are constants and whose values are
+    /// numbers, times and tokens: every string value is reduced to letters, digits and <c>. _ : / + -</c> and cut at
+    /// <see cref="MaxValueLength"/>. Failures are logged by exception type and HRESULT, never by message, which can name
+    /// folders and stores.
     /// </para>
     /// <para>
-    /// <b>No mail content, by construction.</b> A line is a time, an event name and fields whose keys are
-    /// constants and whose values are numbers, times and tokens: every string value is reduced to letters,
-    /// digits and <c>. _ : / + -</c> and cut at <see cref="MaxValueLength"/>, so a sentence, a subject or a
-    /// store name cannot be written even by mistake. Failures are logged by exception type and HRESULT,
-    /// never by message - messages name folders and stores.
-    /// </para>
-    /// <para>
-    /// Appended through the audit log's own append handle (<c>AuditLogFile</c>), so writers in several
-    /// processes never overwrite each other, and into the audit log's directory, so a test process's
-    /// lines land in its throwaway directory with its audit lines (<c>AuditLog.RedirectThisProcess</c>).
-    /// Kept to about <see cref="RotateAtBytes"/>: past it the file becomes <see cref="PreviousFileName"/>,
-    /// replacing the one before. Never throws, never blocks for long: a log that cannot be written must
-    /// not fail or delay the start it describes.
+    /// Appended through the audit log's own append handle (<c>AuditLogFile</c>), so writers in several processes never
+    /// overwrite each other, and into the audit log's directory, so a test process's lines land in its throwaway directory
+    /// with its audit lines (<c>AuditLog.RedirectThisProcess</c>). Past <see cref="RotateAtBytes"/> the file becomes
+    /// <see cref="PreviousFileName"/>, replacing the one before. Never throws and never blocks for long: a log that cannot
+    /// be written must not fail or delay the start it describes.
     /// </para>
     /// </summary>
     public static class OutlookStartLog
@@ -77,16 +70,16 @@ namespace OutlookAI.Core.Com
         /// <summary>What the log becomes once it passes <see cref="RotateAtBytes"/>.</summary>
         public const string PreviousFileName = "outlook-start.1.log";
 
-        /// <summary>The size past which the log starts again - about 8,000 lines.</summary>
+        /// <summary>The size past which the log starts again, about 8,000 lines.</summary>
         public const long RotateAtBytes = 1024 * 1024;
 
         /// <summary>The longest a field value may be.</summary>
         internal const int MaxValueLength = 120;
 
-        /// <summary>Where a shipped OutlookAI writes the log - for health and the README.</summary>
+        /// <summary>Where a shipped OutlookAI writes the log.</summary>
         public static string DefaultPath => Path.Combine(SharedState.Root, FileName);
 
-        /// <summary>Where THIS process writes it: <see cref="DefaultPath"/>, or a test run's throwaway directory.</summary>
+        /// <summary>Where this process writes it: the shipped place, or a test run's throwaway directory.</summary>
         public static string EffectivePath => Path.Combine(AuditLog.EffectiveDirectory, FileName);
 
         /// <summary>Appends one line. Never throws.</summary>
@@ -131,20 +124,16 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                // Best effort, by design: see the class remarks.
+                // Best effort: see the class summary.
             }
         }
 
-        /// <summary>A field for <see cref="Write"/>.</summary>
         public static KeyValuePair<string, object?> Field(string key, object? value)
         {
             return new KeyValuePair<string, object?>(key, value);
         }
 
-        /// <summary>
-        /// One line of the log, without its line break. Pure, so T1 pins the shape and the rule that
-        /// nothing but tokens gets through.
-        /// </summary>
+        /// <summary>One line of the log, without its line break.</summary>
         internal static string FormatLine(
             DateTime utc, int serverProcessId, int hostProcessId, string eventName, IEnumerable<KeyValuePair<string, object?>> fields)
         {
@@ -189,8 +178,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A value reduced to a token: letters, digits and <c>. _ : / + -</c> survive, anything else becomes
-        /// <c>_</c>, and it is cut at <see cref="MaxValueLength"/>.
+        /// A value reduced to a token: letters, digits and <c>. _ : / + -</c> survive, anything else becomes <c>_</c>, and
+        /// it is cut at <see cref="MaxValueLength"/>.
         /// </summary>
         internal static string Token(string? text)
         {
@@ -213,8 +202,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Starts the log again once it is full. Best effort: another process appending at that moment
-        /// keeps the file open without delete sharing, the rename fails, and the next line tries again.
+        /// Starts the log again once it is full. Another process that appends at that moment keeps the file open without
+        /// delete sharing: the rename then fails, and the next line tries again.
         /// </summary>
         private static void RotateIfFull(string path, string previousPath)
         {

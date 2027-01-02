@@ -9,12 +9,11 @@ using Microsoft.Win32;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The connection that holds the start lock, or held it last: which Outlook it started or attached
-    /// to, which server it works for, and which start-up step it is in, since when.
+    /// The connection that holds the start lock, or held it last: which Outlook it started or attached to, which server it
+    /// works for, and which start-up step it is in, since when.
     /// </summary>
     public sealed class OutlookConnectRecord
     {
-        /// <summary>Creates the record.</summary>
         public OutlookConnectRecord(
             int? outlookProcessId,
             DateTime? outlookStartUtc,
@@ -41,7 +40,7 @@ namespace OutlookAI.Core.Com
         /// <summary>When that OUTLOOK.EXE started (UTC); null before it knows.</summary>
         public DateTime? OutlookStartUtc { get; }
 
-        /// <summary>Whether this connection started Outlook rather than attaching to it.</summary>
+        /// <summary>Whether this connection started Outlook; false when it attached to one that ran.</summary>
         public bool StartedOutlook { get; }
 
         /// <summary>The OutlookAI MCP server the connection works for.</summary>
@@ -68,7 +67,7 @@ namespace OutlookAI.Core.Com
             return new OutlookConnectRecord(outlookProcessId, outlookStartUtc, startedOutlook, ServerProcessId, HostProcessId, step, nowUtc, BeganUtc);
         }
 
-        /// <summary>The record as one registry value - one value, so a reader never sees half of a write.</summary>
+        /// <summary>The record as one registry value, so that a reader never sees half of a write.</summary>
         public string Format()
         {
             return OutlookStartRecordFields.Format(new List<KeyValuePair<string, string?>>
@@ -116,14 +115,12 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// One fact about one OUTLOOK.EXE, noted by whichever OutlookAI process saw it first: that OutlookAI
-    /// started it, that Windows reported it not responding, or that a window of it was on screen. Keyed by
-    /// the process id AND its start time, so a note about an Outlook that has gone never describes the
-    /// next one, even under the same id.
+    /// One fact about one OUTLOOK.EXE, noted by whichever OutlookAI process saw it first: that OutlookAI started it, that
+    /// Windows reported it not responding, or that a window of it was on screen. Keyed by the process id and its start
+    /// time, so a note about an Outlook that has gone never describes the next one, even under the same id.
     /// </summary>
     public sealed class OutlookProcessNote
     {
-        /// <summary>Creates the note.</summary>
         public OutlookProcessNote(int processId, DateTime? processStartUtc, DateTime atUtc, int? serverProcessId, int? hostProcessId = null)
         {
             ProcessId = processId;
@@ -146,16 +143,14 @@ namespace OutlookAI.Core.Com
         public int? ServerProcessId { get; }
 
         /// <summary>
-        /// The process whose connection saw it - the server's COM host, or the server itself when it attaches in
-        /// its own process - when that matters: on the note of who started Outlook, the session list's rows,
-        /// which are those processes, are matched by it (227 (c)).
+        /// The process whose connection saw it, when that matters: the server's COM host, or the server itself when it
+        /// attaches in its own process. By it outlook_health finds the session that started Outlook.
         /// </summary>
         public int? HostProcessId { get; }
 
         /// <summary>
         /// Whether the note is about the Outlook with <paramref name="processId"/> that started at
-        /// <paramref name="processStartUtc"/>. Start times are compared to the second: both come from the
-        /// same system clock, one through the process's creation time and one as it was written down.
+        /// <paramref name="processStartUtc"/>. Start times are compared to the second.
         /// </summary>
         public bool IsAbout(int? processId, DateTime? processStartUtc)
         {
@@ -208,16 +203,16 @@ namespace OutlookAI.Core.Com
     /// <summary>The start-up steps a connection records, in the order it takes them.</summary>
     public static class OutlookStartSteps
     {
-        /// <summary>Asking Windows for Outlook.Application - which starts OUTLOOK.EXE when none runs.</summary>
+        /// <summary>Asking Windows for Outlook.Application, which starts OUTLOOK.EXE when none runs.</summary>
         public const string CreateApplication = "create-application";
 
-        /// <summary>Waiting for Outlook to settle before any mailbox is opened (Q175 (a)).</summary>
+        /// <summary>Waiting for Outlook to settle before any mailbox is opened.</summary>
         public const string Settle = "settle";
 
         /// <summary>Getting the MAPI namespace.</summary>
         public const string Namespace = "namespace";
 
-        /// <summary>Logging on to the profile - the first step that can open a mailbox.</summary>
+        /// <summary>Logging on to the profile, the first step that can open a mailbox.</summary>
         public const string Logon = "logon";
 
         /// <summary>Advising the Quit event sink.</summary>
@@ -230,8 +225,8 @@ namespace OutlookAI.Core.Com
         public const string Failed = "failed";
 
         /// <summary>
-        /// Whether a connection in <paramref name="step"/> had got past the settle wait - so the Outlook it was
-        /// in had finished starting. "failed" does not say where it failed, so it does not count.
+        /// Whether a connection in <paramref name="step"/> had got past the settle wait, so that the Outlook it was in had
+        /// finished starting. "failed" does not say where it failed, so it does not count.
         /// </summary>
         public static bool IsPastSettle(string? step)
         {
@@ -241,7 +236,7 @@ namespace OutlookAI.Core.Com
                 || string.Equals(step, Connected, StringComparison.Ordinal);
         }
 
-        /// <summary>Whether <paramref name="step"/> ends a connection rather than being one of its steps.</summary>
+        /// <summary>Whether <paramref name="step"/> ends a connection.</summary>
         public static bool IsFinal(string? step)
         {
             return string.Equals(step, Connected, StringComparison.Ordinal)
@@ -250,20 +245,17 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The per-user record of the Outlook OutlookAI started (Q176 (c), decided by the maintainer
-    /// 2026-11-18): its process and start time, which server started it, which start-up step the
-    /// connection is in and since when - plus when it was first seen not responding and whether it was
-    /// ever seen with a window, which is what an Outlook that hangs with no window needs reported
-    /// (Q178 (e)). Shared by every OutlookAI process of the user, so the server that did not start an
-    /// Outlook can still say who did, and since when it has been stuck.
+    /// The per-user record of the Outlook OutlookAI started: its process and start time, which server started it, which
+    /// start-up step the connection is in and since when, when it was first seen not responding, and whether it was ever
+    /// seen with a window. Every OutlookAI process of the user shares it, so a server that did not start an Outlook can
+    /// still say who did, and since when it has been stuck.
     /// <para>
-    /// Under <c>HKCU\Software\OutlookAI\OutlookStart</c>, one value per fact, each written whole - a reader
-    /// never sees half of a write. Nothing in it is mail content, and nothing in it is personal beyond
-    /// process ids and times.
+    /// Under <c>HKCU\Software\OutlookAI\OutlookStart</c>, one value per fact, each written whole. It holds process ids and
+    /// times, and no mail content.
     /// </para>
     /// <para>
-    /// Best effort, on purpose: a record that cannot be read or written leaves the report shorter, and
-    /// never fails or slows the request it describes. Every member here swallows registry failures.
+    /// Best effort: a record that cannot be read or written leaves the report shorter, and never fails or slows the request
+    /// it describes.
     /// </para>
     /// </summary>
     public static class OutlookStartRecord
@@ -305,12 +297,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Who started the Outlook <paramref name="processId"/> that started at <paramref name="processStartUtc"/>,
-        /// as the start record says: <paramref name="startedNote"/> - the <see cref="StartedValueName"/> note - when
-        /// it is about that Outlook, else null. The connection that started Outlook writes that note under the start
-        /// lock, as soon as it sees the new OUTLOOK.EXE and before its settle wait, so it stands for a start that
-        /// hung after that. outlook_health's start block and its sessions block both answer from it, and from
-        /// nothing else (227 (c), decided 2026-11-30): until then the session list kept an answer of its own.
+        /// Who started the Outlook <paramref name="processId"/> that started at <paramref name="processStartUtc"/>:
+        /// <paramref name="startedNote"/>, the <see cref="StartedValueName"/> note, when it is about that Outlook, else
+        /// null. The connection that started Outlook writes that note under the start lock, as soon as it sees the new
+        /// OUTLOOK.EXE and before its settle wait, so it also stands for a start that hung after that. outlook_health's
+        /// start block and its sessions block both answer from it alone, so that they cannot differ.
         /// </summary>
         public static OutlookProcessNote? StarterOf(OutlookProcessNote? startedNote, int? processId, DateTime? processStartUtc)
         {
@@ -327,10 +318,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Notes what one look at Outlook saw, for the report and for health: a window on screen, and when it
-        /// was first seen not responding - cleared again once it answers. Whichever OutlookAI process sees it
-        /// first writes it, so the "since" is the earliest any of them saw. Reads one value per call and
-        /// writes only when something changed. Never throws.
+        /// Notes what one look at Outlook saw, for the report and for health: a window on screen, and when it was first
+        /// seen not responding, which is cleared once it answers. Whichever OutlookAI process sees it first writes it, so
+        /// the "since" is the earliest any of them saw. Writes only when something changed. Never throws.
         /// </summary>
         public static void NoteWhatWasSeen(OutlookStartObservation observation, OutlookStartVerdict verdict)
         {
@@ -370,7 +360,7 @@ namespace OutlookAI.Core.Com
 
         private static string? _windowNoted;
 
-        /// <summary>Removes a note - an Outlook that answers again is no longer "not responding since". Never throws.</summary>
+        /// <summary>Removes a note. Never throws.</summary>
         public static void ClearNote(string valueName)
         {
             try
@@ -382,7 +372,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (IsRegistryFailure(ex))
             {
-                // Best effort: a stale note is about an Outlook that answered once, and says when.
+                // Best effort: a stale note is about an Outlook that answered later, and says when it did not.
             }
         }
 
@@ -427,9 +417,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The <c>key=value;key=value</c> shape every value of the start record is written in. Values are
-    /// numbers, round-trip UTC times and step tokens, none of which contains <c>;</c> or <c>=</c>; a value
-    /// that would is refused rather than escaped, because nothing that could carry one belongs here.
+    /// The <c>key=value;key=value</c> shape every value of the start record is written in. Values are numbers, UTC times
+    /// and step names, none of which holds <c>;</c> or <c>=</c>; one that does is refused.
     /// </summary>
     internal static class OutlookStartRecordFields
     {
@@ -482,9 +471,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// A UTC time, round-trip. Every time in the record is UTC when it is made - <c>DateTime.UtcNow</c>,
-        /// a process's creation time, a parsed record - so it is stamped UTC rather than converted, which
-        /// would read the machine's zone.
+        /// A UTC time, round-trip. Every time in the record is UTC when it is made, so it is marked as UTC and not
+        /// converted: a conversion would read the machine's zone.
         /// </summary>
         internal static string? FormatTime(DateTime? utc)
         {

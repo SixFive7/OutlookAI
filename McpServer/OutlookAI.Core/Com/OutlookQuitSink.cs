@@ -7,19 +7,14 @@ using System.Runtime.InteropServices.ComTypes;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// Minimal IDispatch event sink for the Outlook Application source dispinterface,
-    /// advised on the pumped STA (advise sinks need a
-    /// real message pump). Only DISPID 61447 (Quit) is mapped; other event DISPIDs
-    /// resolve to DISP_E_MEMBERNOTFOUND, which COM event sources ignore by design.
-    ///
-    /// Role (SF-2, calibrated by probe 2026-07-23): DEFENSE-IN-DEPTH ONLY. On this
-    /// build the Quit event does NOT reach out-of-process sinks when another client
-    /// drives Application.Quit (measured: advise succeeds, event never fires, Outlook
-    /// parks awaiting the held refs) - the process-exit watcher in OutlookComSession is
-    /// the load-bearing release signal. The sink stays advised because it is nearly
-    /// free and covers any shutdown path that DOES raise the event. If it ever fires,
-    /// the handler must return fast (fast-shutdown discipline), so it only queues the
-    /// notification.
+    /// Hears that Outlook quits, so that a session lets go of it: Outlook's process does not end while a program holds its
+    /// objects. Advised on the pumped STA, because events arrive as window messages.
+    /// <para>
+    /// Outlook raises the event when a person closes its last window. It raises none when another program calls
+    /// <c>Application.Quit</c> while this one is connected; then the end of the process, which
+    /// <see cref="OutlookComSession"/> watches as well, or the supervisor's look at a closing Outlook is the signal. Every
+    /// other event resolves to DISP_E_MEMBERNOTFOUND, which COM event sources ignore.
+    /// </para>
     /// </summary>
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.None)]
@@ -27,24 +22,25 @@ namespace OutlookAI.Core.Com
     {
         private readonly Action _onQuit;
 
-        /// <summary>Creates the sink; <paramref name="onQuit"/> is queued to the thread pool on Quit.</summary>
+        /// <summary>
+        /// Creates the sink; <paramref name="onQuit"/> runs on the thread pool, because Outlook waits for the handler to
+        /// return.
+        /// </summary>
         public OutlookQuitSink(Action onQuit)
         {
             _onQuit = onQuit ?? throw new ArgumentNullException(nameof(onQuit));
         }
 
-        /// <summary>Outlook's Quit event (DISPID 61447): arrives on the pumped STA - return fast.</summary>
+        /// <summary>Outlook's Quit event.</summary>
         public void Quit()
         {
             System.Threading.ThreadPool.QueueUserWorkItem(_ => _onQuit());
         }
 
         /// <summary>
-        /// Advises <paramref name="sink"/> on <paramref name="application"/>'s event
-        /// connection point. Tries the version-specific source dispinterfaces newest
-        /// first (GUIDs verified against the Outlook PIA on this machine, 2026-07-23;
-        /// the Quit DISPID is 61447 in all of them). Returns null when no connection
-        /// point is available (caller degrades to process-exit watching only).
+        /// Advises <paramref name="sink"/> on <paramref name="application"/>'s event connection point, trying the source
+        /// interfaces of each Outlook version, newest first; the id of Quit is the same in all of them. Returns null when
+        /// there is no connection point: then only the end of the process tells.
         /// </summary>
         public static OutlookQuitSinkRegistration? TryAdvise(object application, OutlookQuitSink sink)
         {
@@ -87,9 +83,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Outlook Application events source dispinterface, minimally declared: the CLR
-    /// dispatches incoming Invoke calls by the [DispId] mapping, so declaring only Quit
-    /// is sufficient for a sink that ignores every other event.
+    /// Outlook's Application events, with Quit alone: the runtime maps incoming calls by their <c>DispId</c>, so the others
+    /// need no declaration.
     /// </summary>
     [ComImport]
     [Guid("0006302C-0000-0000-C000-000000000046")]
@@ -101,7 +96,7 @@ namespace OutlookAI.Core.Com
         void Quit();
     }
 
-    /// <summary>Advise cookie holder; Unadvise is best-effort (Outlook may already be gone).</summary>
+    /// <summary>What an advised sink has to give back. Outlook may be gone by then.</summary>
     public sealed class OutlookQuitSinkRegistration
     {
         private IConnectionPoint? _point;
@@ -113,7 +108,7 @@ namespace OutlookAI.Core.Com
             _cookie = cookie;
         }
 
-        /// <summary>Unadvises and releases the connection point (swallow-all: teardown of a possibly-dead server).</summary>
+        /// <summary>Takes the sink back and releases the connection point.</summary>
         public void Unadvise()
         {
             IConnectionPoint? point = _point;
@@ -129,7 +124,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                // Outlook already exited - nothing to unadvise on.
+                // Outlook is gone already: there is nothing to take back.
             }
             finally
             {

@@ -12,12 +12,11 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One Outlook process as the registry knows it: whether OutlookAI has had Word loaded in it, and the hidden
-    /// lifetime pin that keeps it up while it has no window of its own.
+    /// One Outlook process as the registry knows it: whether OutlookAI has had Word loaded in it, and the hidden window
+    /// that keeps it up while it has none of its own (the lifetime pin).
     /// </summary>
     public sealed class RegisteredOutlook
     {
-        /// <summary>Creates the record.</summary>
         public RegisteredOutlook(ProcessStamp outlook)
         {
             Outlook = outlook;
@@ -32,7 +31,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public long PromotedUtcTicks { get; set; }
 
-        /// <summary>True when a draft's editor was refused without a promotion since the last one: the next draft promotes.</summary>
+        /// <summary>True when a draft's editor was refused without a promotion: the next draft promotes.</summary>
         public bool DirectRefused { get; set; }
 
         /// <summary>The window handle of this Outlook's lifetime pin, 0 when it has none.</summary>
@@ -44,7 +43,6 @@ namespace OutlookAI.Core.Com
         /// <summary>When the pin was made (UTC ticks).</summary>
         public long PinSinceUtcTicks { get; set; }
 
-        /// <summary>A copy, so a rule can be tested without sharing state.</summary>
         public RegisteredOutlook Copy()
         {
             return new RegisteredOutlook(Outlook)
@@ -63,7 +61,7 @@ namespace OutlookAI.Core.Com
     {
         /// <summary>
         /// Creates the record. Who started the Outlook is not in it: the start record says that, for every reader
-        /// (<see cref="OutlookStartRecord.StarterOf"/>, 227 (c)).
+        /// (<see cref="OutlookStartRecord.StarterOf"/>).
         /// </summary>
         public RegisteredSession(string key, ProcessStamp process, ProcessStamp outlook, long sinceUtcTicks)
         {
@@ -73,7 +71,9 @@ namespace OutlookAI.Core.Com
             SinceUtcTicks = sinceUtcTicks;
         }
 
-        /// <summary>"pid.processStartTicks.sequence" - unique per session, across processes and PID reuse.</summary>
+        /// <summary>
+        /// "pid.processStartTicks.sequence": unique per session, also when Windows uses a process id again.
+        /// </summary>
         public string Key { get; }
 
         /// <summary>The process the session lives in: an OutlookAI COM host, or a test process.</summary>
@@ -122,18 +122,18 @@ namespace OutlookAI.Core.Com
         }
     }
 
-    /// <summary>The route by which a draft's Word editor is had (Q149 (d), decided as Q208 B on 2026-11-18).</summary>
+    /// <summary>The route by which a draft's Word editor is had.</summary>
     public enum DraftEditorRoute
     {
         /// <summary>
-        /// Read straight from the inspector, never activated; the edit committed by changing the open mail and
+        /// Read straight from the inspector, never activated; the edit is kept by changing the open mail and
         /// <c>Close(olSave)</c> (<see cref="DraftEdit.MarkChanged"/>).
         /// </summary>
         Direct = 0,
 
         /// <summary>
-        /// The promotion: the inspector activated and its window hidden again where it showed; the edit committed by
-        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c>. Once per Outlook process (cells W6 and W7).
+        /// The promotion: the inspector is activated and its window hidden again where it showed; the edit is kept by
+        /// <c>CurrentItem.Save()</c> and <c>Close(olDiscard)</c>.
         /// </summary>
         Promote = 1,
     }
@@ -151,7 +151,7 @@ namespace OutlookAI.Core.Com
         /// <summary>The pin's window to close, 0 when the pin stays (or there is none).</summary>
         public long ClosePinWindow { get; }
 
-        /// <summary>Why, in a few words - for the diagnostics.</summary>
+        /// <summary>Why, in a few words, for the diagnostics.</summary>
         public string Reason { get; }
 
         /// <summary>How many other live sessions are still attached to the same Outlook.</summary>
@@ -159,20 +159,19 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// THE RULES of the per-user session registry (Q118 (a), approved 2026-10-11; Q208 B and Q175 (b), decided
-    /// 2026-11-18). Pure: every function takes the state and returns a decision, so T1 pins each rule without a
-    /// file, a lock or an Outlook.
+    /// The rules of the per-user session registry. Every function takes the state and returns a decision, so a test can pin
+    /// each rule without a file, a lock or an Outlook.
     /// <list type="bullet">
-    /// <item>Every OutlookAI COM session JOINS when it attaches and LEAVES when it ends. A session whose process
-    /// is gone is pruned by the next one that takes the lock.</item>
-    /// <item>An Outlook with no window has ONE lifetime pin, shared by every session, made only when a draft
-    /// first needs it (Q175 (b)) and recorded by its window handle.</item>
-    /// <item>The LAST session out closes the pin, whoever made it and whoever started Outlook; while another
-    /// session lives, the pin stays - a dead session's pin is adopted, never closed under the living.</item>
-    /// <item>A session that hears Outlook's Quit closes the pin whatever else is attached: the user's exit wins
-    /// for every session.</item>
-    /// <item>One promotion per Outlook process: after it, and whenever Outlook shows a window, a draft's editor
-    /// is read directly (Q208 B). A direct read that is refused sends the next draft back to the promotion.</item>
+    /// <item>Every OutlookAI COM session joins when it attaches and leaves when it ends. A session whose process is gone is
+    /// pruned by the next one that takes the lock.</item>
+    /// <item>An Outlook with no window has one lifetime pin, shared by every session, made only when a draft first needs it
+    /// and recorded by its window handle.</item>
+    /// <item>The last session out closes the pin, whoever made it and whoever started Outlook. While another session lives
+    /// the pin stays: a dead session's pin is adopted, never closed under the living.</item>
+    /// <item>A session that hears Outlook's Quit closes the pin whatever else is attached: the user's exit wins for every
+    /// session.</item>
+    /// <item>One promotion per Outlook process: after it, and whenever Outlook shows a window, a draft's editor is read
+    /// directly. A direct read that is refused sends the next draft back to the promotion.</item>
     /// </list>
     /// </summary>
     public static class SessionRegistryRules
@@ -181,9 +180,9 @@ namespace OutlookAI.Core.Com
         public const string Header = "# OutlookAI sessions attached to Outlook, and its lifetime pin (Q118 (a), Q208 B). Rewritten under a lock; safe to delete while no OutlookAI runs.";
 
         /// <summary>
-        /// Drops every session whose process is gone and every Outlook that is gone, and returns how many sessions
-        /// went. A session of THIS process counts as gone when <paramref name="liveInThisProcess"/> does not know
-        /// its key - one that was never left, because its owner never disposed it.
+        /// Drops every session whose process is gone and every Outlook that is gone, and returns how many sessions went. A
+        /// session of this process counts as gone when <paramref name="liveInThisProcess"/> does not know its key: its
+        /// owner never left it.
         /// </summary>
         public static int Prune(
             SessionRegistryState state,
@@ -241,10 +240,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Takes the session with <paramref name="key"/> out and says whether its Outlook's pin goes with it: when
-        /// <paramref name="heardQuit"/>, always (the user's exit wins); otherwise only when no other live session is
-        /// attached to the same Outlook. The pin record is NOT cleared here - <see cref="PinClosed"/> does that once
-        /// the close has happened, so a close that failed leaves the record for the next session to retry.
+        /// Takes the session with <paramref name="key"/> out and says whether its Outlook's pin goes with it: always when
+        /// <paramref name="heardQuit"/>, otherwise only when no other live session is attached to the same Outlook. The
+        /// pin's record stays until <see cref="PinClosed"/>, so that the next session tries again after a close that
+        /// failed.
         /// </summary>
         public static LeaveVerdict Leave(SessionRegistryState state, string key, ProcessStamp outlook, bool heardQuit)
         {
@@ -271,7 +270,10 @@ namespace OutlookAI.Core.Com
                 : new LeaveVerdict(0, "other sessions still attached", others);
         }
 
-        /// <summary>Records that the pin with <paramref name="window"/> is gone (closed, or its window no longer exists).</summary>
+        /// <summary>
+        /// Records that the pin with <paramref name="window"/> is gone: closed, or its window exists no more. 0 stands for
+        /// any pin.
+        /// </summary>
         public static void PinClosed(SessionRegistryState state, ProcessStamp outlook, long window)
         {
             RegisteredOutlook? record = state?.Find(outlook);
@@ -283,7 +285,6 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>Records a new pin of <paramref name="outlook"/>.</summary>
         public static void PinMade(SessionRegistryState state, ProcessStamp outlook, long window, string madeBy, long utcTicks)
         {
             if (state == null)
@@ -298,11 +299,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The route to a draft's Word editor (Q208 B). Direct whenever Outlook shows a window a person could see -
-        /// no per-draft activation at all then (cell B3, 40 of 40) - and in a window-less Outlook once Word was loaded in
-        /// this process: unseen (<see cref="ComposeSurface.LoadWordUnseen"/>, before its first draft) or by a promotion
-        /// (cells W6 and W7, 120 of 120). The promotion otherwise, and after a direct read was refused: that is what puts a
-        /// window on screen.
+        /// The route to a draft's Word editor. Direct whenever Outlook shows a window a person could see, and in an Outlook
+        /// without a window once Word was loaded in this process: unseen (<see cref="ComposeSurface.LoadWordUnseen"/>,
+        /// before its first draft) or by a promotion. The promotion otherwise, and after a direct read was refused: it is
+        /// what puts a window on screen.
         /// </summary>
         public static DraftEditorRoute DecideEditorRoute(bool outlookShowsAWindow, RegisteredOutlook? record)
         {
@@ -346,9 +346,7 @@ namespace OutlookAI.Core.Com
             }
         }
 
-        /// <summary>
-        /// One sentence for outlook_health: what keeps this Outlook running and what will end it. Pure.
-        /// </summary>
+        /// <summary>One sentence for outlook_health: what keeps this Outlook running and what will end it.</summary>
         public static string DescribeWhatEndsOutlook(bool outlookRunning, bool outlookShowsAWindow, RegisteredOutlook? record, int sessionsAttached)
         {
             if (!outlookRunning)
@@ -373,7 +371,7 @@ namespace OutlookAI.Core.Com
                 : "Outlook has no window and no OutlookAI session is attached: it ends on its own some minutes after the last program lets go.";
         }
 
-        /// <summary>The registry file's text. Pure.</summary>
+        /// <summary>The registry file's text.</summary>
         public static string Format(SessionRegistryState state)
         {
             if (state == null)
@@ -419,8 +417,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Reads the registry file's text back. Pure and forgiving: a line it does not understand is dropped, never
-        /// thrown on, so a damaged file costs the records on its damaged lines and nothing else.
+        /// Reads the registry file's text back. A line it does not understand is dropped, so a damaged file costs the
+        /// records on its damaged lines and nothing else.
         /// </summary>
         public static SessionRegistryState Parse(string? text)
         {
@@ -521,14 +519,13 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// THE PER-USER SESSION REGISTRY (Q118 (a)): a small text file under <c>%LOCALAPPDATA%\OutlookAI</c>, read and
-    /// rewritten only under a named mutex, so every OutlookAI process of the user - one COM host per agent
-    /// session - sees the same sessions, the same lifetime pin and the same promotion record. The rules are
-    /// <see cref="SessionRegistryRules"/>; this class only locks, loads, applies and saves.
+    /// The per-user session registry: a small text file under <c>%LOCALAPPDATA%\OutlookAI</c>, read and rewritten only
+    /// under a named mutex. Every OutlookAI process of the user, one COM host per agent session, sees the same sessions,
+    /// the same lifetime pin and the same promotion record. The rules are <see cref="SessionRegistryRules"/>; this class
+    /// only locks, loads, applies and saves.
     /// <para>
-    /// Best-effort by design: a registry that cannot be locked or read never stops a draft. The change is then
-    /// applied to this process's own copy, which keeps the promotion once per process here, and the caller is
-    /// told (<see cref="RegistryAccess"/>).
+    /// A registry that cannot be locked or read never stops a draft. The change is then applied to this process's own copy,
+    /// and the caller is told (<see cref="RegistryAccess"/>).
     /// </para>
     /// </summary>
     public sealed class OutlookSessionRegistry
@@ -539,7 +536,10 @@ namespace OutlookAI.Core.Com
         /// <summary>The lock every OutlookAI process of this logon session shares.</summary>
         public const string DefaultMutexName = @"Local\OutlookAI.OutlookSessions";
 
-        /// <summary>How long a change waits for the lock: well past a promotion (under a second) and a cold pin (a few).</summary>
+        /// <summary>
+        /// How long a change waits for the lock: well past a promotion (under a second) and a pin in an Outlook that just
+        /// started (a few seconds).
+        /// </summary>
         public const int LockWaitMilliseconds = 30_000;
 
         private static long _sequence;
@@ -552,7 +552,6 @@ namespace OutlookAI.Core.Com
         private readonly int _lockWaitMilliseconds;
         private SessionRegistryState _localCopy = new SessionRegistryState();
 
-        /// <summary>Creates a registry over <paramref name="path"/>, locked by <paramref name="mutexName"/>.</summary>
         public OutlookSessionRegistry(string path, string mutexName, Func<ProcessStamp, bool>? isRunning = null, int lockWaitMilliseconds = LockWaitMilliseconds)
         {
             _path = path ?? throw new ArgumentNullException(nameof(path));
@@ -561,15 +560,14 @@ namespace OutlookAI.Core.Com
             _lockWaitMilliseconds = lockWaitMilliseconds;
         }
 
-        /// <summary>The registry every product session uses: <c>%LOCALAPPDATA%\OutlookAI\outlook-sessions.txt</c>.</summary>
+        /// <summary>The registry every product session uses.</summary>
         public static OutlookSessionRegistry Default { get; } = new OutlookSessionRegistry(
             Path.Combine(SharedState.Root, FileName),
             DefaultMutexName);
 
-        /// <summary>The file this registry reads and writes.</summary>
         public string FilePath => _path;
 
-        /// <summary>A key no other session of any process will ever have: this process's stamp and a sequence number.</summary>
+        /// <summary>A key no other session of any process will have: this process's stamp and a sequence number.</summary>
         public static string NewSessionKey(ProcessStamp thisProcess)
         {
             long sequence = Interlocked.Increment(ref _sequence);
@@ -578,7 +576,7 @@ namespace OutlookAI.Core.Com
                 + sequence.ToString(CultureInfo.InvariantCulture);
         }
 
-        /// <summary>Marks <paramref name="key"/> as a session of this process that is still open (or no longer, when false).</summary>
+        /// <summary>Marks <paramref name="key"/> as a session of this process that is open, or that has ended.</summary>
         public static void MarkLiveInThisProcess(string key, bool live)
         {
             lock (LocalLock)
@@ -603,10 +601,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Locks, loads, prunes, applies <paramref name="change"/>, saves and unlocks - or, when the lock or the file
-        /// cannot be had, applies the change to this process's own copy. Runs <paramref name="change"/> exactly once
-        /// either way, on the calling thread, so a change may make COM calls (the lock is a mutex: the thread that
-        /// takes it releases it).
+        /// Locks, loads, prunes, applies <paramref name="change"/>, saves and unlocks. When the lock or the file cannot be
+        /// had, it applies the change to this process's own copy. <paramref name="change"/> runs exactly once either way,
+        /// on the calling thread, so it may make COM calls.
         /// </summary>
         public T Update<T>(Func<SessionRegistryState, T> change, out RegistryAccess access)
         {
@@ -619,7 +616,6 @@ namespace OutlookAI.Core.Com
             ProcessClaim? claim = null;
             try
             {
-                // Where it cannot be had - or cannot be made at all - the change goes to this process's own copy.
                 access = RegistryAccess.LockTimedOut;
                 try
                 {
@@ -674,8 +670,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The registry as the file holds it now, without the lock and without pruning - for outlook_health, which
-        /// must never wait. Null when there is no file or it cannot be read.
+        /// The registry as the file holds it now, without the lock and without pruning, for outlook_health, which must
+        /// never wait. Null when there is no file or it cannot be read.
         /// </summary>
         public SessionRegistryState? TryRead()
         {
@@ -722,9 +718,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Saves <paramref name="state"/> whole, through Core's one file replace (<c>SignatureManager.WriteFileSafely</c>):
-        /// written beside the file and swapped in, so a reader never sees half of it. Only ever under the lock, so its
-        /// one temporary name is never written by two sessions at once. False when the file system refused.
+        /// Saves <paramref name="state"/> whole: written beside the file and swapped in, so a reader never sees half of it.
+        /// Only ever under the lock, because the temporary file has one fixed name. False when the file system refused.
         /// </summary>
         private bool TrySave(SessionRegistryState state)
         {

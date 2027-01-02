@@ -15,7 +15,7 @@ namespace OutlookAI.Core.Com
         /// <summary>No OUTLOOK.EXE for this user.</summary>
         NotRunning = 0,
 
-        /// <summary>Running, but it has not created its windows yet - almost certainly still starting.</summary>
+        /// <summary>Running, but it has not created its windows yet: almost certainly still starting.</summary>
         Starting = 1,
 
         /// <summary>Running and pumping messages.</summary>
@@ -26,10 +26,8 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// One look at Outlook from the outside: Windows' verdict, plus what the same window walk saw on
-    /// the way - the process, the thread that owns Outlook's windows, and whether any of them is on
-    /// screen. Everything the start checks (<see cref="OutlookStartObserver"/>) need from the windows
-    /// comes out of this one walk, so they cost no more than the liveness probe always did.
+    /// One look at Outlook from the outside: Windows' verdict, and what the same walk over the windows saw on the way. The
+    /// start checks (<see cref="OutlookStartObserver"/>) need no second walk.
     /// </summary>
     public sealed class OutlookLivenessSnapshot
     {
@@ -56,15 +54,14 @@ namespace OutlookAI.Core.Com
         public string Detail { get; }
 
         /// <summary>
-        /// The OUTLOOK.EXE this look found, or null when none runs. The first one Windows lists - the
-        /// same rule <c>OutlookComSession</c> watches its process by: Outlook runs once per user.
+        /// The OUTLOOK.EXE this look found, or null when none runs. The first one Windows lists, as
+        /// <c>OutlookComSession</c> does when it watches its process: Outlook runs once per user.
         /// </summary>
         public int? ProcessId { get; }
 
         /// <summary>
-        /// The thread that owns Outlook's UI windows - its main thread - or null before Outlook has
-        /// created any. Preferably the owner of the hidden "Microsoft Outlook" window, which exists in
-        /// an Outlook with no window on screen too.
+        /// Outlook's main thread: the one that owns its windows, or null before Outlook has created any. Read from the
+        /// hidden "Microsoft Outlook" window where there is one, which an Outlook with no window on screen has too.
         /// </summary>
         public int? MainThreadId { get; }
 
@@ -72,27 +69,21 @@ namespace OutlookAI.Core.Com
         internal IntPtr MainWindow { get; }
 
         /// <summary>
-        /// Whether an Explorer or Inspector window of Outlook's is visible - a window the user can see,
-        /// minimised ones included. False for an Outlook started by a program, with no window.
+        /// Whether an Explorer or Inspector window of Outlook's is visible, minimized ones included. False for an Outlook
+        /// started by a program, with no window.
         /// </summary>
         public bool HasVisibleWindow { get; }
     }
 
     /// <summary>
-    /// Answers "is Outlook actually alive?" using only Win32 - no COM, no automation, no
-    /// chance of blocking.
+    /// Answers whether Outlook is alive with Win32 alone: no COM, so nothing that can block.
     /// <para>
-    /// This matters because the expensive way to discover a wedged Outlook is to make a
-    /// COM call and wait out its budget. Measured on 2026-08-16, that cost 30-120 s per
-    /// request. Windows already knows the answer: it tracks whether a window's owning
-    /// thread is servicing its message queue, and will tell us in microseconds through
-    /// <c>IsHungAppWindow</c>. Asking first turns a 30 s discovery into a free one.
+    /// A COM call into a wedged Outlook costs its whole time limit, tens of seconds. Windows already knows whether the
+    /// thread that owns a window reads its messages, and <c>IsHungAppWindow</c> says so at once.
     /// </para>
     /// <para>
-    /// Deliberately conservative. Only <see cref="OutlookLivenessState.Hung"/> is treated
-    /// as a hard "do not call" signal, and it is reported only when Windows flags EVERY
-    /// candidate window as hung - a single busy window during a long operation is normal
-    /// and must not be mistaken for a wedge.
+    /// Only <see cref="OutlookLivenessState.Hung"/> means "do not call", and it is given only when Windows calls every
+    /// candidate window hung. One busy window during a long operation is normal.
     /// </para>
     /// </summary>
     public static class OutlookLiveness
@@ -104,9 +95,8 @@ namespace OutlookAI.Core.Com
         private const string HiddenMainWindowClass = "mspim_wnd32";
 
         /// <summary>
-        /// Window classes that only exist once Outlook's UI thread is genuinely up.
-        /// Checking these rather than every window avoids judging Outlook by helper
-        /// windows that other components create on their own threads.
+        /// Window classes that exist only once Outlook's UI thread is up. Other windows of the process can be helpers that
+        /// other components made on threads of their own.
         /// </summary>
         private static readonly string[] UiWindowClasses =
         {
@@ -114,7 +104,7 @@ namespace OutlookAI.Core.Com
             HiddenMainWindowClass,   // "Microsoft Outlook" hidden top-level window
         };
 
-        /// <summary>Probes Outlook. Never throws, never blocks; worst case a few hundred microseconds.</summary>
+        /// <summary>Probes Outlook. Never throws, never blocks.</summary>
         public static OutlookLivenessState Probe()
         {
             return Probe(out _);
@@ -128,10 +118,7 @@ namespace OutlookAI.Core.Com
             return snapshot.State;
         }
 
-        /// <summary>
-        /// Probes Outlook and keeps what the window walk saw on the way. Never throws, never blocks; the
-        /// same one pass over the windows <see cref="Probe(out string)"/> has always made.
-        /// </summary>
+        /// <summary>Probes Outlook and keeps what the walk over its windows saw. Never throws, never blocks.</summary>
         public static OutlookLivenessSnapshot Snapshot()
         {
             List<int> pids = new List<int>();
@@ -151,7 +138,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception)
             {
-                // Enumeration itself failed; report the safe answer rather than guessing.
+                // Read as no Outlook, so the caller goes on to start or attach to one.
                 return new OutlookLivenessSnapshot(
                     OutlookLivenessState.NotRunning, "process enumeration failed", null, null, IntPtr.Zero, false);
             }
@@ -221,10 +208,8 @@ namespace OutlookAI.Core.Com
 
             if (candidates == 0)
             {
-                // Running with no UI windows yet. On a normal start this lasts a second or
-                // two; treating it as "starting" rather than "hung" is what keeps a cold
-                // start from being misreported as a failure. How long is too long is the
-                // start policy's question (OutlookStartPolicy.StartingLimitMilliseconds).
+                // On a normal start this lasts a second or two. How long is too long is the start policy's question
+                // (OutlookStartPolicy.StartingLimitMilliseconds).
                 return new OutlookLivenessSnapshot(
                     OutlookLivenessState.Starting, "running, no UI windows yet", pids[0], null, IntPtr.Zero, false);
             }

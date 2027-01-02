@@ -10,16 +10,11 @@ using System.Threading.Tasks;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// One dedicated STA thread that runs a REAL Win32 message pump plus a serialized
-    /// work queue, which the ComGateway thread cannot do without: COM
-    /// cross-apartment calls into this STA arrive as window messages, so the thread must dispatch messages while it
-    /// waits for work, not merely block on a queue.
-    ///
-    /// Implementation: <c>MsgWaitForMultipleObjectsEx(QS_ALLINPUT | MWMO_INPUTAVAILABLE)</c>
-    /// over a work-available event; queued work runs between message bursts, and every
-    /// pending window message is translated + dispatched. All Outlook COM objects are
-    /// created and used exclusively on this thread (never marshal
-    /// Outlook objects across threads).
+    /// One STA thread that runs a Win32 message pump and a work queue, one item at a time. COM calls from other apartments
+    /// reach an STA as window messages, so the thread has to dispatch messages while it waits for work.
+    /// <para>
+    /// Every Outlook COM object is created and used on this thread, and never handed to another.
+    /// </para>
     /// </summary>
     internal sealed class PumpedStaRunner : IDisposable
     {
@@ -44,7 +39,7 @@ namespace OutlookAI.Core.Com
             _pumpReady.Wait();
         }
 
-        /// <summary>Runs <paramref name="work"/> on the pumped STA thread and returns its result.</summary>
+        /// <summary>Runs <paramref name="work"/> on the STA thread and returns its result.</summary>
         internal T Run<T>(Func<T> work)
         {
             if (work == null)
@@ -59,8 +54,8 @@ namespace OutlookAI.Core.Com
 
             if (Thread.CurrentThread.ManagedThreadId == _thread.ManagedThreadId)
             {
-                // Re-entrant call from the STA thread itself (e.g. from a future event
-                // sink): execute inline instead of deadlocking on the queue.
+                // A call from the STA thread itself, for example out of an event: run it here, because waiting for the
+                // queue would be a deadlock.
                 return work();
             }
 
@@ -71,7 +66,7 @@ namespace OutlookAI.Core.Com
             return (T)completion.Task.GetAwaiter().GetResult()!;
         }
 
-        /// <summary>Runs <paramref name="work"/> on the pumped STA thread.</summary>
+        /// <summary>Runs <paramref name="work"/> on the STA thread.</summary>
         internal void Run(Action work)
         {
             if (work == null)
@@ -88,15 +83,12 @@ namespace OutlookAI.Core.Com
 
         private void PumpLoop()
         {
-            // Touching the message queue forces its creation before callers may rely on it.
+            // Touching the message queue creates it, before callers rely on it.
             NativeMethods.PeekMessage(out NativeMethods.MSG _, IntPtr.Zero, 0, 0, NativeMethods.PM_NOREMOVE);
 
-            // COM message filter (STA-only API): when Outlook is busy - e.g. its search
-            // UI is populating after Explorer.Search, or a modal state is active - it
-            // rejects incoming automation calls with RPC_E_CALL_REJECTED (0x80010001).
-            // The filter turns those into automatic retries for up to ~30 s instead of
-            // surfacing immediate failures (bit the Phase-3 live run: COM calls right
-            // after driving the search UI were rejected).
+            // While Outlook is busy, for example filling its search window after Explorer.Search, or while it shows a
+            // dialog, it rejects incoming calls (RPC_E_CALL_REJECTED). The filter tries such a call again for up to 30 s.
+            // COM takes a filter only from an STA.
             RetryMessageFilter? filter = null;
             bool filterRegistered = false;
             try
@@ -106,7 +98,7 @@ namespace OutlookAI.Core.Com
             }
             catch (Exception)
             {
-                // A failed registration only loses retry comfort - never block the pump.
+                // Without the filter a rejected call fails at once; the pump still runs.
             }
 
             _pumpReady.Set();
@@ -131,7 +123,7 @@ namespace OutlookAI.Core.Com
                 }
                 else
                 {
-                    // WAIT_FAILED or an unexpected code - bail out rather than spin hot.
+                    // WAIT_FAILED or an unexpected code: end, because trying again would spin.
                     break;
                 }
             }
@@ -147,7 +139,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (Exception)
                 {
-                    // Thread is exiting anyway.
+                    // The thread is ending anyway.
                 }
             }
 
@@ -155,17 +147,10 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Waits roughly <paramref name="milliseconds"/> while KEEPING THE STA MESSAGE
-        /// QUEUE PUMPED - the only kind of wait that lets Outlook finish deferred work
-        /// started by the call in progress.
-        /// <para>
-        /// Soak fix 21: a plain <see cref="Thread.Sleep(int)"/> inside a work item blocks
-        /// this thread's queue, so Outlook cannot complete what it was asked to do and the
-        /// state being waited for never changes - measured on a freshly composed draft
-        /// whose inline signature attachment reported <c>Size = 0</c> for the whole of a
-        /// 400 ms unpumped sleep and read correctly on the very next pumped call. Every
-        /// in-work-item wait for Outlook-side settling must use this, never Thread.Sleep.
-        /// </para>
+        /// Waits about <paramref name="milliseconds"/> while this thread's messages keep flowing. Every wait for Outlook
+        /// inside a work item has to use this. A <see cref="Thread.Sleep(int)"/> there stops the messages, so Outlook
+        /// cannot finish what the call in progress started and the state waited for never changes: the inline picture of a
+        /// fresh draft's signature kept <c>Size = 0</c> through a whole sleep and had its size on the next call.
         /// </summary>
         internal static void PumpedWait(int milliseconds)
         {
@@ -174,7 +159,7 @@ namespace OutlookAI.Core.Com
                 return;
             }
 
-            // Stopwatch, not Environment.TickCount64: Core also targets net48 (D18 v2).
+            // Stopwatch, because .NET Framework, which Core also targets, has no Environment.TickCount64.
             System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
             while (true)
             {
@@ -249,8 +234,8 @@ namespace OutlookAI.Core.Com
             _workAvailable.Set();
             if (!_thread.Join(TimeSpan.FromSeconds(15)))
             {
-                // Background thread; the process may exit with it still parked. Never
-                // abort - a COM call could be mid-flight.
+                // A background thread, so the process can end with it still waiting. It is not aborted: a COM call can be
+                // under way.
             }
 
             _workAvailable.Dispose();
@@ -258,8 +243,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// COM IMessageFilter (ole32) - NOT System.Windows.Forms.IMessageFilter. Governs
-        /// how rejected outgoing COM calls from this STA are retried.
+        /// COM's IMessageFilter (ole32), not the one of Windows Forms. It says how a call that Outlook rejected is tried
+        /// again.
         /// </summary>
         [ComImport]
         [Guid("00000016-0000-0000-C000-000000000046")]
@@ -293,7 +278,7 @@ namespace OutlookAI.Core.Com
             {
                 if (dwRejectType == ServerCallRetryLater && dwTickCount < GiveUpAfterMs)
                 {
-                    // >= 100 means "retry after this many milliseconds".
+                    // 100 or more means "try again after this many milliseconds".
                     return RetryAfterMs;
                 }
 

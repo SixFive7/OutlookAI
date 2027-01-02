@@ -14,7 +14,7 @@ namespace OutlookAI.Core.Com
         /// <summary>Outlook is starting, or has not settled since it started: wait, and open no mailbox yet.</summary>
         Settling = 1,
 
-        /// <summary>Outlook has settled - or started long enough ago that it counts as settled.</summary>
+        /// <summary>Outlook has settled, or started long enough ago that it counts as settled.</summary>
         Ready = 2,
 
         /// <summary>Outlook is not responding, or has not finished starting within the limit.</summary>
@@ -24,7 +24,6 @@ namespace OutlookAI.Core.Com
     /// <summary>What kind of "not responding" an Outlook is in.</summary>
     public enum OutlookStuckKind
     {
-        /// <summary>Not stuck.</summary>
         None = 0,
 
         /// <summary>Windows reports every Outlook UI window as not responding, and Outlook is past its start.</summary>
@@ -41,8 +40,7 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// The facts one start decision rests on, as plain values so T1 can enumerate them. Gathered without
-    /// COM by <see cref="OutlookStartObserver"/>.
+    /// The facts one start decision rests on, as plain values. <see cref="OutlookStartObserver"/> gathers them without COM.
     /// </summary>
     public sealed class OutlookStartFacts
     {
@@ -50,25 +48,27 @@ namespace OutlookAI.Core.Com
         /// <param name="liveness">Windows' view of Outlook (<see cref="OutlookLiveness"/>).</param>
         /// <param name="ageMilliseconds">How long ago OUTLOOK.EXE started; null when not running or unreadable.</param>
         /// <param name="addInStamped">
-        /// Whether the OutlookAI add-in has finished starting inside this Outlook; null when no add-in is
-        /// set to load, so no stamp is coming.
+        /// Whether the OutlookAI add-in has finished starting inside this Outlook; null when no add-in is set to load, so
+        /// no stamp is coming.
         /// </param>
         /// <param name="mainThreadIdle">
-        /// Whether Outlook's main thread was idle when measured; null when not measured. The gate in front
-        /// of every request does not measure it - it takes a sample of a second - and leaves it to the
-        /// connection, which measures it before it opens a mailbox.
+        /// Whether Outlook's main thread was idle when measured; null when not measured. Measuring takes half a second, so
+        /// the gate in front of every request leaves it to the connection, which measures before it opens a mailbox.
         /// </param>
-        /// <param name="connectLockHeldElsewhere">Whether another connection holds the start lock (<see cref="OutlookStartLock"/>).</param>
+        /// <param name="connectLockHeldElsewhere">
+        /// Whether another connection holds the start lock (<see cref="OutlookStartLock"/>).
+        /// </param>
         /// <param name="connectStepMilliseconds">
-        /// How long that connection has been in its current start-up step, from the start record; null
-        /// when no connection holds the lock or the record does not say.
+        /// How long that connection has been in its current start-up step, from the start record; null when no connection
+        /// holds the lock or the record does not say.
         /// </param>
         /// <param name="finishedStartingBefore">
-        /// Whether this Outlook got through its start once already - its add-in stamped it, a window of it
-        /// was seen, or a connection got past the settle wait in it. One with no windows then is closing,
-        /// not stuck starting.
+        /// Whether this Outlook got through its start already: its add-in stamped it, a window of it was seen, or a
+        /// connection got past the settle wait in it. One with no windows then is closing, not stuck starting.
         /// </param>
-        /// <param name="closingMilliseconds">For how long it has been seen closing; null when it is not, or nobody counted.</param>
+        /// <param name="closingMilliseconds">
+        /// For how long it has been seen closing; null when it is not, or nobody counted.
+        /// </param>
         public OutlookStartFacts(
             OutlookLivenessState liveness,
             long? ageMilliseconds,
@@ -89,28 +89,20 @@ namespace OutlookAI.Core.Com
             ClosingMilliseconds = closingMilliseconds;
         }
 
-        /// <summary>Windows' view of Outlook.</summary>
         public OutlookLivenessState Liveness { get; }
 
-        /// <summary>How long ago OUTLOOK.EXE started; null when not running or unreadable.</summary>
         public long? AgeMilliseconds { get; }
 
-        /// <summary>Whether the add-in has stamped this Outlook's start; null when no stamp is coming.</summary>
         public bool? AddInStamped { get; }
 
-        /// <summary>Whether Outlook's main thread was idle; null when not measured.</summary>
         public bool? MainThreadIdle { get; }
 
-        /// <summary>Whether another connection holds the start lock.</summary>
         public bool ConnectLockHeldElsewhere { get; }
 
-        /// <summary>How long that connection has been in its current step; null when unknown.</summary>
         public long? ConnectStepMilliseconds { get; }
 
-        /// <summary>Whether this Outlook got through its start once already.</summary>
         public bool FinishedStartingBefore { get; }
 
-        /// <summary>For how long it has been seen closing; null when it is not, or nobody counted.</summary>
         public long? ClosingMilliseconds { get; }
     }
 
@@ -126,13 +118,12 @@ namespace OutlookAI.Core.Com
             RetryAfterSeconds = retryAfterSeconds;
         }
 
-        /// <summary>The state.</summary>
         public OutlookStartState State { get; }
 
         /// <summary>What kind of stuck, when <see cref="State"/> is <see cref="OutlookStartState.NotResponding"/>.</summary>
         public OutlookStuckKind Stuck { get; }
 
-        /// <summary>A short token for the start log - never a sentence, so the log stays machine-readable.</summary>
+        /// <summary>A short token for the start log, which programs read.</summary>
         public string ReasonCode { get; }
 
         /// <summary>The same, in words, for a caller and for health.</summary>
@@ -147,48 +138,43 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// When OutlookAI may open a mailbox in an Outlook that has just started, and when an Outlook that is
-    /// starting has become one that is stuck. Pure and total, so T1 pins every branch with plain values.
+    /// When OutlookAI may open a mailbox in an Outlook that has just started, and when an Outlook that is starting has
+    /// become one that is stuck.
     /// <para>
-    /// <b>Why it exists - the hang of 2026-11-15.</b> OutlookAI's server started Outlook over COM, which
-    /// starts it with no window, and opened mailboxes within the first second, while Outlook's add-ins were
-    /// still starting. The Teams Meeting add-in called back into Outlook from a background thread while
-    /// Outlook was opening an Exchange store for OutlookAI, and Outlook's main thread deadlocked on itself.
-    /// The user could neither see that Outlook nor close it, and every launch of Outlook was handed to it.
-    /// The maintainer decided on 2026-11-18 (Q175 (a)) that OutlookAI waits for Outlook to settle before it
-    /// opens a mailbox: Outlook at least about 20 s old, the add-in's start-up stamp present, and Outlook's
-    /// main thread idle. That narrows the race; it cannot close it, because another add-in's own calls are
-    /// outside OutlookAI's reach.
+    /// Outlook loads its add-ins while it starts. An add-in that calls back into Outlook from a background thread, while
+    /// Outlook opens an Exchange store for OutlookAI, can deadlock Outlook's main thread: the Teams Meeting add-in did. An
+    /// Outlook that a program started has no window, so the user can neither see nor close it, and Windows hands it every
+    /// new start of Outlook. So OutlookAI waits until Outlook has settled before it opens a mailbox. That narrows the race
+    /// and cannot close it, because what other add-ins do is outside OutlookAI's reach.
     /// </para>
     /// <para>
-    /// <b>And when starting has gone on too long</b> (Q176 (c)): an Outlook that has not created its windows
-    /// <see cref="StartingLimitMilliseconds"/> after it started, or an OutlookAI connection that has waited
-    /// that long in one step, is reported as not responding, where it used to read as "starting" for ever.
-    /// Until then an Outlook whose windows do not answer is starting too: it loads its add-ins on the thread that
-    /// answers for them, and Windows calls a window hung after five seconds of that. One of 7 s was reported as
-    /// hung, with how to end it, and answered 17 s later (measured 2026-12-29, the first start after an update).
-    /// An Outlook that responds but has not met every settle condition by then - its add-in disabled, say -
-    /// is used anyway: the conditions narrow a start-up race, and there is no start-up left to race. An Outlook that
-    /// closes gets the same limit: one that hung on its way out used to be waited for by every call, and nobody was
-    /// told of the process that kept a new Outlook from starting.
+    /// An Outlook that has not created its windows <see cref="StartingLimitMilliseconds"/> after it started, or an
+    /// OutlookAI connection that has waited that long in one step, is reported as not responding. Before that, an Outlook
+    /// whose windows do not answer counts as starting: it loads its add-ins on the thread that answers for them, and
+    /// Windows calls a window hung after five seconds of that.
+    /// </para>
+    /// <para>
+    /// An Outlook that responds and has not met every settle condition by then, because its add-in is disabled, for
+    /// example, is used anyway: there is no start-up left to race. An Outlook that is closing gets the same limit. A
+    /// process that hangs on its way out keeps a new Outlook from starting, and somebody has to be told.
     /// </para>
     /// </summary>
     public static class OutlookStartPolicy
     {
-        /// <summary>How old Outlook must be before a mailbox is opened in it (Q175 (a): "at least about 20 s old").</summary>
+        /// <summary>How old Outlook must be before a mailbox is opened in it.</summary>
         public const int MinimumAgeMilliseconds = 20_000;
 
         /// <summary>
-        /// How long "starting" may last (Q176 (c): "about 120 s"). The connect budget is 180 s
-        /// (<see cref="ComOperationBudgets.ConnectDeadlineMs"/>), so a connection that gives up at this limit
-        /// still answers with a report of its own before the server would reclaim it as a timeout.
+        /// How long "starting" may last. Less than the connect budget
+        /// (<see cref="ComOperationBudgets.ConnectDeadlineMs"/>), so a connection that gives up at this limit still answers
+        /// with a report of its own, before the server reclaims it as a timeout.
         /// </summary>
         public const int StartingLimitMilliseconds = 120_000;
 
         /// <summary>
-        /// How long a connection waits for another one to finish starting or attaching to Outlook (Q175 (e):
-        /// one starter at a time, the others wait). Longer than <see cref="StartingLimitMilliseconds"/> -
-        /// the holder may spend that long settling - and shorter than the 180 s connect budget.
+        /// How long a connection waits for another one to finish starting or attaching to Outlook. Longer than
+        /// <see cref="StartingLimitMilliseconds"/>, which the holder may spend settling, and shorter than the connect
+        /// budget.
         /// </summary>
         public const int ConnectLockWaitMilliseconds = 150_000;
 
@@ -196,9 +182,8 @@ namespace OutlookAI.Core.Com
         public const int IdleSampleMilliseconds = 500;
 
         /// <summary>
-        /// The most CPU time the main thread may use over <see cref="IdleSampleMilliseconds"/> and still count
-        /// as idle: a tenth of the sample. A thread waiting for messages uses none; one loading add-ins or
-        /// opening stores uses most of it.
+        /// The most CPU time the main thread may use over <see cref="IdleSampleMilliseconds"/> and still count as idle. A
+        /// thread waiting for messages uses none; one loading add-ins or opening stores uses most of the sample.
         /// </summary>
         public const int IdleCpuMilliseconds = 50;
 
@@ -209,8 +194,7 @@ namespace OutlookAI.Core.Com
         public const int SettlePollMilliseconds = 500;
 
         /// <summary>
-        /// The retry guidance for a request that has just started Outlook: the settle wait plus the
-        /// connection after it. It was 15 s before the settle wait existed.
+        /// The retry guidance for a request that has just started Outlook: the settle wait plus the connection after it.
         /// </summary>
         public const int StartRetryAfterSeconds = 25;
 
@@ -267,8 +251,8 @@ namespace OutlookAI.Core.Com
 
             if (facts.Liveness == OutlookLivenessState.Starting && facts.FinishedStartingBefore)
             {
-                // Windows gone from an Outlook that had them: it is shutting down, as after the user closes
-                // it. Wait for it to go; the request after that starts or finds the next one.
+                // Windows gone from an Outlook that had them: it is shutting down. The request after that starts or finds
+                // the next one.
                 return facts.ClosingMilliseconds is long closing && closing >= StartingLimitMilliseconds
                     ? Stuck(OutlookStuckKind.NotClosed, "not-closed",
                         "it closed its windows at least " + Seconds(closing) + " s ago and its process still runs")
@@ -326,9 +310,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// When to come back to an Outlook that is settling: the rest of the minimum age plus a few seconds
-        /// for the connection, or 10 s once the age is not what is being waited for. Never under 5 s or over
-        /// 30 s - a number an agent will actually wait out.
+        /// When to come back to an Outlook that is settling: the rest of the minimum age plus a few seconds for the
+        /// connection, or 10 s when the age is not what is being waited for. Between 5 s and 30 s, which an agent will
+        /// actually wait out.
         /// </summary>
         public static int SettlingRetryAfterSeconds(long? ageMilliseconds)
         {
