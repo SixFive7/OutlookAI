@@ -198,7 +198,7 @@ public sealed class MoveBatchFailureTests
         Assert.Equal(MutationOutcome.Applied, items[0].Outcome);
         Assert.Contains("WAS moved", items[0].Error!, StringComparison.Ordinal);
         Assert.Equal((Mails[0], Mails[0] + "11"), (items[0].OldEntryId, items[0].NewEntryId));
-        Assert.NotNull(items[0].FromFolderId);
+        Assert.Equal(TestFolders.FolderId("Work", "Inbox"), items[0].FromFolderId);
         Assert.Equal((1, 2), (all.Moved, all.Failed));
         Assert.Equal(new[] { MailService.MoveEntryIdAdvice }, all.Advice);
         Assert.All(items.Skip(1), item =>
@@ -349,7 +349,8 @@ public sealed class MoveBatchFailureTests
 
                     string id = (string)args![0]!;
                     return new ComMoveItemResult(
-                        id, moves == 2 && secondWithoutItsId ? null : id + "11", "Work", "Inbox", "Projects", Array.Empty<string>());
+                        id, moves == 2 && secondWithoutItsId ? null : id + "11", "Work", "Inbox", "Projects", Array.Empty<string>(),
+                        TestFolders.FolderEntryId("Work", "Inbox"));
                 default:
                     return null;
             }

@@ -1431,7 +1431,7 @@ public sealed class SendWaysTests
                 case nameof(IOutlookSession.TryReadItem):
                     ProxyArgs.SetOut(method, args, "error", null);
                     return new ComItemDetail(
-                        EntryId, "Work", @"\\Work\Drafts", 43, Subject, null, null, null, null, Recipients, (bool)args![3]! ? Body : string.Empty, Body.Length,
+                        EntryId, "Work", @"\\Work\Drafts", 43, Subject, null, null, null, null, Recipients, (bool)args![3]! ? Body : string.Empty,
                         "plain", Attachments ?? [], null, null, null, null, null);
 
                 case nameof(IOutlookSession.TryGetSendableDraftState):
