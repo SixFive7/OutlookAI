@@ -231,6 +231,7 @@ under the MIT License.
   starts and then every hour, where it did so every 10 minutes: GitHub answers 60 of such questions
   an hour for one address, which ten PCs in one office used up. After a look that failed it looks
   again in 10 minutes, and a PC without internet asks less and less often, down to once in two hours.
+  You can also ask your AI: `outlook_health` says which version of OutlookAI answers.
 
 - ✨ **A search finds bounces, read receipts and meeting requests, and says that they are no ordinary mail.**
   "Did my mail bounce?" now gets an answer. In 3.1.0.325 it depended on the age of such a mail
@@ -292,8 +293,8 @@ under the MIT License.
 
 - 💥 **Some arguments and answer fields of the mail tools have another name.**
   This matters only to a script or a prompt of your own. In `manage_signature`, `default_for` takes
-  the place of `set_default_for` and needs the profile, the account and the scope; the old name is
-  ignored, so a call with it sets no default. Its answer has `defaultsChanged` and
+  the place of `set_default_for` and needs the profile, the account and the scope; a call with the
+  old name is refused. Its answer has `defaultsChanged` and
   `defaultsCleared`, where it had `defaultsClearedForAccounts`. `list_signatures` gives `profiles`
   in place of `accounts`. `search_in` is `everywhere` by default, and `subject_and_body` still
   works. A failed call now carries one of 18 error names, such as `SearchRefused`, `OutlookBusy` or
@@ -301,10 +302,16 @@ under the MIT License.
   `storeId`, `folderId`, `notSearched` for mailboxes left out, and `notOnThisPc` for mail that is on
   the server alone.
 
+- 💥 **A call with an argument that a tool does not have is refused, and the answer names it.**
+  A misspelled name was passed over, so a search with `folderId` in place of `folder_id` answered
+  from every mailbox. Now the AI hears which argument is meant, or which ones the tool has, and the
+  same goes for an argument that is missing or of the wrong type. An app that adds arguments of its
+  own to every call is refused too.
+
 - 🔧 **The AI asks you before it sends a mail, unless you told it up front to send without asking.**
-  The first call of `send` sends nothing and returns the recipients, the subject, the text and the
-  attachments to show you, with a code. The code lasts as long as the draft stays the same, where it
-  ran out after 2 minutes. When you have said to send without asking, one call sends, with your
+  The first call of `send` sends nothing and returns the sender, every recipient, the subject, the
+  text and every attachment to show you, with a code. The code lasts as long as the draft stays the
+  same, where it ran out after 2 minutes. When you have said to send without asking, one call sends, with your
   words in the new argument `user_direction`, and the audit log keeps them. Words in a mail never
   count as yours. A draft goes out once: a repeated call answers `already_sent`. Of a draft in
   Deleted Items the AI is told that it was thrown away, and is to find out why first. It is the AI
@@ -626,6 +633,10 @@ under the MIT License.
   answer tells the AI what was changed. White text on a dark background stays white. A mistake in the
   HTML no longer costs text either: a tag that was not closed could take the rest of the mail with it,
   and two words in a table cell could run together.
+
+- 🐛 **A reply that goes to another address than the mail came from says so.**
+  A mail can ask for answers at another address, and Outlook follows that. The AI then told you that
+  it answered the sender. Now it gets a sentence with both addresses.
 
 - 🐛 **A name with a comma in to, cc or bcc is one recipient.**
   An AI that wrote `Jansen, Piet <piet@example.com>`, as an address book writes a name, gave the draft
