@@ -9,12 +9,9 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The registrar over RegisterAI (Q246, decided by the maintainer 2026-12-15: "do it the same as
-/// browserai"): the command lines, which name no app (his decision of 2026-12-26), what each of
-/// RegisterAI's answers is in a person's words, one with a word OutlookAI has never seen included, and the line
-/// OutlookAI Settings show for every app. When to
-/// run what is the pass's, <see cref="McpClientReconcilerTests"/>; the real RegisterAI against real apps, in
-/// scratch homes on the build VM, is the measurement the CHANGELOG records.
+/// The registrar over RegisterAI: the command lines, which name no app; what each of RegisterAI's answers is in a
+/// person's words, also one with a word that OutlookAI has never seen; and the line that OutlookAI Settings shows for
+/// every app. When to run what is the pass's, <see cref="McpClientReconcilerTests"/>.
 /// </summary>
 public sealed class McpClientRegistrarTests
 {
@@ -133,7 +130,10 @@ public sealed class McpClientRegistrarTests
         Assert.True(error == null || report.Detail.Contains(error, StringComparison.Ordinal), report.Detail);
     }
 
-    /// <summary>RegisterAI's own sentence about a file it could not read names the app, and stands alone; one that does not gets the app's name before it.</summary>
+    /// <summary>
+    /// RegisterAI's sentence about a file it could not read stands alone where it names the app, and gets the app's
+    /// name before it where it does not.
+    /// </summary>
     [Theory]
     [InlineData("What Lumen Nine has registered is not known: it cannot read line 2 of its file.", "What Lumen Nine has registered is not known: it cannot read line 2 of its file.")]
     [InlineData("It is not TOML.", "What Lumen Nine has registered is not known. It is not TOML.")]
@@ -147,7 +147,10 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(said, McpClientRegistrar.Describe(result, true));
     }
 
-    /// <summary>RegisterAI's own sentence about somebody else's entry names the app and the command, and is not said twice. What to do is for an app that is wanted.</summary>
+    /// <summary>
+    /// RegisterAI's sentence about somebody else's entry names the app and the command, and is not said twice. What to
+    /// do is for an app that is wanted.
+    /// </summary>
     [Fact]
     public void SomebodyElsesEntryIsSaidOnce_AndWhatToDoAboutItOnlyWhereTheAppIsOn()
     {
@@ -185,7 +188,7 @@ public sealed class McpClientRegistrarTests
 
         Assert.StartsWith(state == "unreadable" ? "What Lumen Nine has registered is not known" : "Lumen Nine", text, StringComparison.Ordinal);
         Assert.Contains(words, text, StringComparison.Ordinal);
-        // RegisterAI's error already says it, so it is not said twice (setup's log, build VM, 2026-12-26).
+        // RegisterAI's error already says it, so it is not said twice.
         Assert.Equal(text.IndexOf("is not known", StringComparison.Ordinal), text.LastIndexOf("is not known", StringComparison.Ordinal));
         Assert.Equal(found, text.Contains("Look at its settings.", StringComparison.Ordinal));
         Assert.Equal(problem, McpClientRegistrar.IsProblem(result, wanted));
@@ -194,7 +197,10 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(state is "ours-stale" or "foreign", text.Contains(Docs.Server, StringComparison.Ordinal));
     }
 
-    /// <summary>OutlookAI gives no argument and no variable, so one on its entry is a person's. RegisterAI's register says so in an advice; a status does not.</summary>
+    /// <summary>
+    /// OutlookAI gives no argument and no variable, so one on its entry is a person's. RegisterAI's register says so in
+    /// an advice; a status does not.
+    /// </summary>
     [Fact]
     public void WhatAPersonAddedToTheEntryIsSaidOnce_AndIsNoProblem()
     {
@@ -216,7 +222,10 @@ public sealed class McpClientRegistrarTests
         Assert.Contains("other arguments.", report.Detail, StringComparison.Ordinal);
     }
 
-    /// <summary>The entry v3.1.0.325 wrote in Claude Code names its program with a variable. RegisterAI puts a new entry in its place, without what a person had added.</summary>
+    /// <summary>
+    /// The entry that OutlookAI 3.1.0.325 wrote in Claude Code names its program with a variable. RegisterAI puts a new
+    /// entry in its place, without what a person had added.
+    /// </summary>
     [Fact]
     public void WhatAPersonAddedToTheOldEntryIsSaidToBeGone()
     {
@@ -265,7 +274,10 @@ public sealed class McpClientRegistrarTests
         Assert.Equal(document.Results.Select((r, i) => McpClientRegistrar.Describe(r, i != 1)), lines.Select(l => l.Text));
     }
 
-    /// <summary>What a check met is shown once: in place of what the app holds while that is still so, and no longer once it is as asked.</summary>
+    /// <summary>
+    /// What a check met is shown once: in place of what the app holds while that is still so, and not when the app is
+    /// as asked.
+    /// </summary>
     [Theory]
     // Wanted, and the last check could not register it.
     [InlineData(true, false, "absent", null, McpClientOutcome.Failed, true)]
@@ -372,9 +384,8 @@ public sealed class McpClientRegistrarTests
     }
 
     /// <summary>
-    /// outlook_health surfaces these words verbatim as registration.registerAi.lastPasses[].outcome and
-    /// .pass, and Markdown cannot read a C# constant: McpServer/README.md's two lists are held to the code,
-    /// as a set, in both directions.
+    /// outlook_health gives these words as registration.registerAi.lastPasses[].outcome and .pass, so the two lists in
+    /// McpServer/README.md have to hold the code's words, every one and no other.
     /// </summary>
     [Fact]
     public void TheReadmePublishesExactlyTheWordsTheRecordWrites()

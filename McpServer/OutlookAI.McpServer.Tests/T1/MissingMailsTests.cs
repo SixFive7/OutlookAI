@@ -8,7 +8,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
 
-/// <summary>Naming a folder's missing mails (question 260): pairing Outlook's own rows with the index's.</summary>
+/// <summary>Naming a folder's missing mails: pairing Outlook's own rows with the index's.</summary>
 public sealed class MissingMailsTests
 {
     private static readonly DateTime Noon = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -103,9 +103,10 @@ public sealed class MissingMailsTests
     }
 
     /// <summary>
-    /// The whole list of the index a second time, as it was read before 2026-12-31, against the few times that are open: the same mails are
-    /// missing and the same entries are left over. In folders with few subjects and few seconds, so that mails are alike, stand side by side and
-    /// take each other's entries, while the index takes in, drops and reads again between the two questions.
+    /// The index is asked a second time only about the few times that are still open, and that has to find the same
+    /// missing mails and the same left-over entries as its whole list would. The folders are made up with few subjects
+    /// and few seconds, so that mails are alike, stand side by side and take each other's entries, while the index
+    /// takes in, drops and reads again between the two questions.
     /// </summary>
     [Fact]
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "The numbers make up folders to compare two ways with, the same ones in every run.")]

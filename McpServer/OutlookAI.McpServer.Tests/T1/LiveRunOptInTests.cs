@@ -10,28 +10,20 @@ using Xunit.Sdk;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The live tier's per-run opt-in (<see cref="LiveRunOptIn"/>): what it decides, what it says,
-/// and - the half that matters - that NO <c>Category=Live</c> test can start without passing it.
+/// The opt-in that every live run needs (<see cref="LiveRunOptIn"/>): what it decides, what it says, and that no
+/// <c>Category=Live</c> test can start without it. Live tests work in a real Outlook profile, and a name filter can
+/// select them by accident.
 /// <para>
-/// <b>WHY THE PROOF IS STRUCTURAL.</b> The live tier never runs in CI, so nothing about it is
-/// checked by running it; and a gate that one live class can walk around is a gate in name only.
-/// So this reads the compiled code. xunit builds a test collection's fixture before any test in
-/// it, and when that constructor throws, every test in the collection fails with that exception
-/// without its class being constructed or its method run - observed on 2026-09-24, when three
-/// live tests stopped in 1 ms at <c>LiveMoveArchiveFixture</c>'s first line. So the funnel is:
-/// every live class sits in a collection whose fixture's constructor reaches the gate before it
-/// calls ANYTHING of ours or any framework method (<see cref="EveryLiveTestClass_StartsBehindTheGate"/>),
-/// and the gate is the first thing <see cref="LiveTestSettings.Load"/> does
-/// (<see cref="LoadAsksTheGateBeforeAnythingElse"/>). The stdio tier is inside that: its live
-/// classes sit in the same guarded collections, so the server process they spawn is never started
-/// by a run that did not opt in.
+/// The live tests do not run here, so the proof reads the compiled code. xunit builds a collection's fixture before any
+/// test in it, and when that constructor throws, every test of the collection fails without its class being made or its
+/// method being run. So every live class has to sit in a collection whose fixture passes the gate before it calls
+/// anything of ours and any framework method (<see cref="EveryLiveTestClass_StartsBehindTheGate"/>), and the gate has to
+/// be the first thing <see cref="LiveTestSettings.Load"/> does (<see cref="LoadAsksTheGateBeforeAnythingElse"/>). The
+/// live tests that start the real server sit in the same collections, so without the opt-in no server starts either.
 /// </para>
 /// <para>
-/// <b>THE CONTROL.</b> <see cref="Control_TheFunnelCheck_CatchesEveryWayAroundTheGate"/> runs the same
-/// check over fixtures and classes built to get around the gate - one that never calls it, one that
-/// calls our code first, one that reaches COM through the framework first, one with a static
-/// initializer, one class with no collection, one naming a collection nobody defines, one with an
-/// ungated class fixture - and each must be caught for the reason it was built to fail.
+/// <see cref="Control_TheFunnelCheck_CatchesEveryWayAroundTheGate"/> runs the same check over fixtures and classes built
+/// to get around the gate, and each has to be caught for its own reason.
 /// </para>
 /// </summary>
 public sealed class LiveRunOptInTests
@@ -62,8 +54,7 @@ public sealed class LiveRunOptInTests
     [InlineData("  OAI-INDEXED ")]
     public void AnOptInNamingThisMachine_Opens(string value)
     {
-        // NetBIOS names are case-insensitive, and a trailing space from a copied line is not a
-        // different machine.
+        // Windows does not tell computer names apart by case, and a space copied along names no other machine.
         Assert.Equal(LiveRunOptIn.Verdict.Open, LiveRunOptIn.Evaluate(value, null, null, ThisGuest));
     }
 
@@ -74,8 +65,7 @@ public sealed class LiveRunOptInTests
     [InlineData("yes")]
     public void AnOptInNamingAnythingElse_Refuses(string value)
     {
-        // The whole point of a machine-name value: a boolean left in a profile, or a value carried
-        // to another machine, opens nothing.
+        // A "true" left in a profile, or a value carried to another machine, opens nothing.
         Assert.Equal(LiveRunOptIn.Verdict.OtherMachine, LiveRunOptIn.Evaluate(value, null, null, ThisGuest));
     }
 
@@ -86,8 +76,7 @@ public sealed class LiveRunOptInTests
     [InlineData(null, null, "anything")]
     public void AnOptInSavedInTheEnvironment_Refuses_EvenOnItsOwnMachine(string? process, string? user, string? machine)
     {
-        // A saved value opens every later run on this machine - the accidental ones included -
-        // which is exactly what a per-run opt-in exists to prevent.
+        // A saved value would open every later run on this machine, the accidental ones too.
         Assert.Equal(LiveRunOptIn.Verdict.Persisted, LiveRunOptIn.Evaluate(process, user, machine, ThisGuest));
     }
 
@@ -107,7 +96,7 @@ public sealed class LiveRunOptInTests
         Assert.Contains("real Outlook profile", message, StringComparison.Ordinal);
         Assert.Contains("by accident", message, StringComparison.Ordinal);
 
-        // How to set it for a deliberate run on a test guest.
+        // How a wanted run on a test guest gives it.
         Assert.Contains("TEST GUEST", message, StringComparison.Ordinal);
         Assert.Contains("$env:" + LiveRunOptIn.Variable + " = ", message, StringComparison.Ordinal);
         Assert.Contains("$env:COMPUTERNAME", message, StringComparison.Ordinal);
@@ -116,7 +105,7 @@ public sealed class LiveRunOptInTests
         Assert.Contains("Testbed/README.md, section 4c", message, StringComparison.Ordinal);
         Assert.Contains("setx", message, StringComparison.Ordinal);
 
-        // That the maintainer's workstation runs no live test (Q116 (a)), and where the Exchange tests run.
+        // That the workstation runs no live test, and where the Exchange tests run.
         Assert.Contains("WORKSTATION RUNS NO LIVE TEST", message, StringComparison.Ordinal);
         Assert.Contains("makes no test read-only", message, StringComparison.Ordinal);
         Assert.Contains(LiveRunFilters.ExchangeGuest, message, StringComparison.Ordinal);
@@ -135,8 +124,7 @@ public sealed class LiveRunOptInTests
     [Fact]
     public void TheSectionTheRefusalPointsAt_ExistsAndGivesTheOptIn()
     {
-        // The message sends a refused run to Testbed/README.md section 4c. A pointer at a
-        // heading that was renamed or never written is a refusal that explains nothing.
+        // The message sends a refused run to this section, so the section has to be there and give the opt-in.
         string readme = File.ReadAllText(Path.Combine(RepoPaths.RepoRoot(), "Testbed", "README.md"));
 
         Assert.Contains("## 4c.", readme, StringComparison.Ordinal);
@@ -158,8 +146,8 @@ public sealed class LiveRunOptInTests
     [Fact]
     public void Load_RefusesBeforeItReadsAnything()
     {
-        // The door itself: without the opt-in, Load throws the gate's refusal - not "settings
-        // not found", not a JSON error - so no settings are read and nothing after it runs.
+        // The gate's own refusal, not "settings not found" and no JSON error: no settings are read, and nothing after
+        // it runs.
         WithoutTheOptIn(() =>
         {
             InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => LiveTestSettings.Load());
@@ -172,8 +160,9 @@ public sealed class LiveRunOptInTests
     [Fact]
     public void LoadRefusesTheWorkstation_AfterParsingAndBeforeReturning()
     {
-        // Q116 (a): the refusal is in Load, so no fixture - census, Outlook attach, MCP server - starts on
-        // the workstation. Read from the compiled code: Load calls RefuseTheWorkstation, and only after Parse.
+        // The workstation's Outlook has real mailboxes. The refusal is in Load, so no fixture there takes a census,
+        // attaches to Outlook or starts a server. Read from the compiled code: Load calls RefuseTheWorkstation, and
+        // after Parse.
         MethodInfo load = typeof(LiveTestSettings).GetMethod(nameof(LiveTestSettings.Load), BindingFlags.Public | BindingFlags.Static)
             ?? throw new InvalidOperationException("LiveTestSettings.Load is gone - this pin proves nothing.");
 
@@ -195,7 +184,7 @@ public sealed class LiveRunOptInTests
         Assert.Contains("Testbed/README.md section 4c", refused.Message, StringComparison.Ordinal);
         Assert.Contains("section 4e", refused.Message, StringComparison.Ordinal);
 
-        // A settings file that declares no profile - the workstation's own - is refused too.
+        // A settings file that names no profile, as the workstation's does not, is refused too.
         Assert.Throws<InvalidOperationException>(() => LiveTestSettings.RefuseTheWorkstation(LiveTestSettings.Parse(
             "{ \"testHubStoreDisplayName\": \"hub@example.test\", \"expectedStoreDisplayNames\": [\"hub@example.test\"], "
             + "\"probeTerm\": \"x\", \"subjectOnlyProbe\": { \"storeDisplayName\": \"hub@example.test\", \"folderPath\": \"Inbox\", "
@@ -239,23 +228,22 @@ public sealed class LiveRunOptInTests
 
         Assert.Empty(problems);
 
-        // A scan that found nothing reports no problems, which reads exactly like a gated tier.
+        // A scan that finds nothing reports no problems, which reads like a tier behind the gate.
         Assert.True(liveClasses.Count > 0, "no Category=Live class found - this pin is scanning nothing");
         Assert.True(fixtures.Count > 0, "no live fixture found - this pin is scanning nothing");
 
-        // The stdio tier is in the scan: its live classes spawn the real server, so they must be
-        // among the classes proven to start behind the gate, not assumed to.
+        // The live tests that start the real server are in the scan too.
         Assert.Contains(liveClasses, t => t.Namespace == typeof(T3.McpStdioClient).Namespace);
     }
 
     [Fact]
     public void Control_TheFunnelCheck_CatchesEveryWayAroundTheGate()
     {
-        // The shape every real fixture has passes...
+        // The shape that every real fixture has passes.
         Assert.Empty(ConstructorProblems(typeof(GatedControlFixture)));
         Assert.Empty(ConstructorProblems(typeof(RequireFirstControlFixture)));
 
-        // ...and every way around it is caught, for the reason it was built to fail.
+        // Every way around it is caught, for its own reason.
         Assert.Contains("never reaches the opt-in gate", Assert.Single(ConstructorProblems(typeof(UngatedControlFixture))),
             StringComparison.Ordinal);
         Assert.Contains(nameof(LiveCollections.IsGuarded), Assert.Single(ConstructorProblems(typeof(OursBeforeGateControlFixture))),
@@ -269,23 +257,22 @@ public sealed class LiveRunOptInTests
         Assert.Contains("no collection definition", Assert.Single(FunnelProblems(typeof(UnknownCollectionControlClass))),
             StringComparison.Ordinal);
 
-        // Sits in a real guarded collection (declaring a collection of its own would fail the
-        // inventory pin), so only the class-fixture problem is asserted, not a count - a broken
-        // real fixture is the main test's to report.
+        // It sits in a real collection, because LiveTierInventoryTests refuses a collection of its own. So only the
+        // problem of the class fixture is asserted and no count: a real fixture that is broken is for the main test to
+        // report.
         Assert.Contains(
             FunnelProblems(typeof(UngatedClassFixtureControlClass)),
             p => p.Contains("(class fixture): " + nameof(UngatedControlFixture), StringComparison.Ordinal));
 
-        // And the whole-assembly assertion itself fails on them, so it is not decoration.
+        // And the assertion over the whole assembly fails on it.
         Assert.ThrowsAny<XunitException>(() => Assert.Empty(FunnelProblems(typeof(UngatedClassFixtureControlClass))));
     }
 
     // ------------------------------------------------------------------ the check
 
     /// <summary>
-    /// Everything that stops one live class from starting behind the gate: no collection, a
-    /// collection nobody defines, a collection that builds no fixture, or a fixture - collection
-    /// or class - whose construction can do anything before the gate.
+    /// Everything that lets one live class start without the gate: no collection, a collection nobody defines, one that
+    /// builds no fixture, or a fixture, of the collection or of the class, that can do something before the gate.
     /// </summary>
     private static List<string> FunnelProblems(Type liveClass)
     {
@@ -317,8 +304,8 @@ public sealed class LiveRunOptInTests
             }
         }
 
-        // A class fixture is built by the class runner on its own account, so it is not covered by
-        // the collection fixture having refused: it has to reach the gate itself.
+        // xunit builds a class fixture whether or not the collection's fixture refused, so it has to pass the gate
+        // itself.
         foreach (Type fixture in FixturesOf(liveClass, typeof(IClassFixture<>)))
         {
             problems.AddRange(ConstructorProblems(fixture).Select(p => liveClass.Name + " (class fixture): " + p));
@@ -332,8 +319,8 @@ public sealed class LiveRunOptInTests
     {
         List<string> problems = new();
 
-        // Static initializers run before any constructor, so before any gate can. A live fixture
-        // may build framework objects there and nothing else.
+        // Static initializers run before any constructor, and so before any gate. They may make framework objects and do
+        // nothing else.
         ConstructorInfo? typeInitializer = fixture.TypeInitializer;
         if (typeInitializer != null)
         {
@@ -366,11 +353,10 @@ public sealed class LiveRunOptInTests
     }
 
     /// <summary>
-    /// Null when the first thing a constructor does - past its field initializers building
-    /// framework objects, and its framework base constructor - is to pass the gate. Anything of
-    /// ours before it, and any framework METHOD outside <see cref="InertBeforeTheGate"/>, is a way
-    /// for a live run to reach a mailbox without having opted in: COM activation
-    /// (<c>Type.GetTypeFromProgID</c>, <c>Activator</c>) and starting the server are framework calls.
+    /// Null when a constructor passes the gate before it does anything but make framework objects and call its framework
+    /// base constructor. Anything of ours before the gate, and any framework method outside
+    /// <see cref="InertBeforeTheGate"/>, could reach a mailbox in a run without the opt-in: a framework call
+    /// (<c>Type.GetTypeFromProgID</c>, <c>Activator</c>) is enough to start Outlook or the server.
     /// </summary>
     private static string? GateProblem(MethodBase constructor)
     {
@@ -398,10 +384,8 @@ public sealed class LiveRunOptInTests
     }
 
     /// <summary>
-    /// The framework types whose methods a field initializer may call before the gate - the comparer
-    /// family that dictionary and set initializers take, and nothing else. A REVIEWED list, not a
-    /// guess about what is harmless: a new entry needs a reason, the way <c>LivePhase1Fixture</c>'s
-    /// <c>StringComparer.OrdinalIgnoreCase</c> has one (it builds a dictionary, it reaches nothing).
+    /// The framework types whose methods a field initializer may call before the gate: the comparers that a dictionary
+    /// or a set takes, which reach nothing. A new entry needs a reason as good as that.
     /// </summary>
     private static readonly Type[] InertBeforeTheGate =
     {
@@ -411,9 +395,8 @@ public sealed class LiveRunOptInTests
     };
 
     /// <summary>
-    /// What may run before the gate: building a framework object - a field initializer's
-    /// collection, a Lazy that runs nothing yet, the base constructor - or asking one of
-    /// <see cref="InertBeforeTheGate"/> for a comparer.
+    /// What may run before the gate: making a framework object, such as a collection or a <c>Lazy</c> that runs nothing
+    /// yet, the base constructor, and asking one of <see cref="InertBeforeTheGate"/> for a comparer.
     /// </summary>
     private static bool IsInertBeforeTheGate(OpCode op, MethodBase? target)
     {
@@ -484,9 +467,8 @@ public sealed class LiveRunOptInTests
     }
 
     /// <summary>
-    /// The call, callvirt and newobj instructions of one method body, in order, with what each
-    /// one calls. A real opcode walk rather than a byte search: a byte search reads operand bytes
-    /// as opcodes, and a pin built on that can be green by accident.
+    /// The call, callvirt and newobj instructions of one method, in order, with what each one calls. The instructions are
+    /// decoded: a search over the bytes would take operands for instructions and could pass by accident.
     /// </summary>
     private static IEnumerable<(OpCode Op, MethodBase? Target)> CallsIn(MethodBase method)
     {
@@ -499,9 +481,8 @@ public sealed class LiveRunOptInTests
     // ------------------------------------------------------------------ plumbing
 
     /// <summary>
-    /// Runs <paramref name="body"/> with the opt-in cleared for this process, and puts it back.
-    /// Safe beside other tests: collections run one at a time here (xunit.runner.json), and
-    /// nothing in a non-live run reads the variable.
+    /// Runs <paramref name="body"/> without the opt-in in this process, and puts it back. Safe beside other tests: the
+    /// collections run one at a time (xunit.runner.json), and no other test outside the live ones reads the variable.
     /// </summary>
     private static void WithoutTheOptIn(Action body)
     {
@@ -519,12 +500,12 @@ public sealed class LiveRunOptInTests
 
     // ------------------------------------------------------------------ controls: never constructed
 
-    // None of these is a test class or a collection definition, so xunit never builds one. They
-    // exist to be READ by the check above, which must pass the first two and catch the rest.
+    // None of these is a test class or a collection definition, so xunit never makes one. The check above reads them:
+    // it has to pass the first two and catch the rest.
 
     private sealed class GatedControlFixture
     {
-        // The shape of LivePhase1Fixture's field initializers: framework objects and a comparer.
+        // Framework objects and a comparer, as in LivePhase1Fixture's field initializers.
         private readonly Dictionary<string, int> _counts = new(StringComparer.OrdinalIgnoreCase);
 
         public GatedControlFixture()
@@ -551,7 +532,7 @@ public sealed class LiveRunOptInTests
     {
         public UngatedControlFixture()
         {
-            // Only framework construction, so the check walks the whole body and finds no gate.
+            // Makes framework objects alone, so the check walks the whole constructor and finds no gate.
             Notes = new List<string>();
         }
 

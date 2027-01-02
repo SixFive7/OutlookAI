@@ -13,8 +13,8 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// What a search knows of a mail that has just come in and that the index does not hold yet: who it is from and to, its
-/// categories, the names of its attachments, and which of them Outlook did not give. A mail that was not read whole is never
-/// "no match" (question 260).
+/// categories, the names of its attachments, and which of them Outlook did not give. A mail that was not read whole is
+/// never "no match".
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class NewMailFieldsTests
@@ -137,8 +137,9 @@ public sealed class NewMailFieldsTests
     }
 
     /// <summary>
-    /// A newsletter shows a text in the place of whom it is to, and its list of recipients is empty: nobody more can be looked for in
-    /// it. Until 2026-12-28 each one made every search that it did not match refuse, until the index had it.
+    /// A newsletter shows a text in the place of whom it is to, and its list of recipients is empty: nobody more can be
+    /// looked for in it. Taken for a mail not read whole, it would make every search that it does not match refuse
+    /// until the index has it.
     /// </summary>
     [Fact]
     public void AMailToUndisclosedRecipients_IsNotInDoubt_WhereOutlookGivesItsEmptyList()

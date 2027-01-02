@@ -7,7 +7,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The thread that asks mailboxes something through MAPI (question 260). What mailboxes answer is measured live.
+/// The threads that ask mailboxes something through MAPI. What a real mailbox answers is for the live tests.
 /// </summary>
 public sealed class MapiQuestionTests
 {
@@ -138,7 +138,9 @@ public sealed class MapiQuestionTests
         Assert.Equal(mailboxes, told.Order());
     }
 
-    /// <summary>A mailbox that Outlook closed is not asked any more, and its data file has to come free though others still are.</summary>
+    /// <summary>
+    /// A mailbox that Outlook closed is not asked any more, and its data file has to come free though others still are.
+    /// </summary>
     [Fact]
     public void AMailboxNobodyAsksAnyMore_IsLetGoOf_WhileAnotherIsAskedOn()
     {
@@ -176,8 +178,9 @@ public sealed class MapiQuestionTests
     }
 
     /// <summary>
-    /// Outlook's copy of a shared mailbox is refused to a program that asks to read alone, and opens with all the access the account has (measured
-    /// 2026-12-31). One the profile lists twice stays refused: its id could then open its other entry.
+    /// Outlook's copy of a shared mailbox is refused to a program that asks to read alone, and opens with all the
+    /// access the account has (measured). One that the profile lists twice stays refused: its id could then open its
+    /// other entry.
     /// </summary>
     [Theory]
     [InlineData(false, false, false, 0x81u)]
@@ -191,7 +194,10 @@ public sealed class MapiQuestionTests
         Assert.Equal(how, MapiQuestions.HowToOpen(new ComMailboxToCount("0A", "0B", onlyTheCopyHere, isShared), onTheServer));
     }
 
-    /// <summary>The answer of a shared mailbox takes seconds, so two are asked side by side, and one that fails takes no other's session with it.</summary>
+    /// <summary>
+    /// A shared mailbox takes seconds to answer, so two are asked side by side, and one that fails takes no other's
+    /// session with it.
+    /// </summary>
     [Fact]
     public void TheUsersOwnMailboxesAreAskedByOneThread_AndEachSharedOneByItsOwn()
     {

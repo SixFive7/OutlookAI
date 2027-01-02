@@ -7,28 +7,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Keeps the live tier's waits on a clock that only goes forward.
+/// Keeps the waits of the live tests on a clock that only goes forward. The wall clock jumps: after a correction over
+/// the network, when somebody sets the time, when a VM resumes. A jump back makes a wait longer by as much, which looks
+/// like a hang; a jump forward ends a wait for mail before the mail could arrive. So a wait uses
+/// <see cref="LiveWaitBudget"/>.
 /// <para>
-/// Thirteen live-tier loops measured their own timeout as
-/// <c>DateTime deadline = DateTime.UtcNow + timeout; while (DateTime.UtcNow &lt; deadline)</c>.
-/// That is a DURATION on the wall clock, and the wall clock jumps - an NTP correction, a
-/// person setting the time, a VM resuming. A backwards jump lengthens every wait by the size
-/// of the jump, which on this suite is indistinguishable from the hang that already cost a
-/// night; a forwards jump ends a wait for real mail before it could have arrived. They now
-/// use <see cref="LiveWaitBudget"/>, and this test is what stops the fourteenth copy.
-/// </para>
-/// <para>
-/// Deliberately scoped to the live fixtures (T2/T3). The server and add-in halves were swept
-/// separately and their remaining wall-clock reads are ABSOLUTE INSTANTS on purpose - a DASL
-/// window base, a screenshot filename, an audit stamp - so a scan there would be mostly
-/// exceptions. It is also text-based on purpose: no compiler can see this rule.
+/// Only the live tests are scanned. In the product the wall clock is also read for moments, such as an audit stamp,
+/// where it is the right clock. No compiler sees this rule, so the scan reads text.
 /// </para>
 /// </summary>
 public sealed class LiveTierClockDriftTests
 {
     /// <summary>
-    /// Directories scanned. A live-tier directory that stops existing is a failure, not a
-    /// pass: a guard that quietly finds nothing to check has switched itself off.
+    /// The folders scanned. One that is missing is a failure: a scan that finds nothing to read proves nothing.
     /// </summary>
     private static readonly string[] ScannedDirectories = { "T2", "T3" };
 
@@ -73,14 +64,13 @@ public sealed class LiveTierClockDriftTests
     [Fact]
     public void TheDetectorRecognisesTheShapeItWasWrittenFor()
     {
-        // A scan that passes because its pattern no longer matches anything is a scan that
-        // has switched itself off. These are the exact lines this guard replaced.
+        // A pattern that matches nothing would let the scan pass, so it is held to lines it has to find.
         Assert.True(MeasuresElapsedOnTheWallClock("        DateTime deadline = DateTime.UtcNow + timeout;"));
         Assert.True(MeasuresElapsedOnTheWallClock("        DateTime deadline = DateTime.UtcNow.AddSeconds(180);"));
         Assert.True(MeasuresElapsedOnTheWallClock("        while (DateTime.UtcNow < deadline)"));
         Assert.True(MeasuresElapsedOnTheWallClock("            while (hitId == null && DateTime.UtcNow < deadline)"));
 
-        // ...and leaves the absolute instants alone, which is why it is a shape and not a ban.
+        // It leaves single moments alone.
         Assert.False(MeasuresElapsedOnTheWallClock("        DateTime sentUtc = DateTime.UtcNow;"));
         Assert.False(MeasuresElapsedOnTheWallClock("            $\"phase3-search-{DateTime.Now:yyyyMMdd-HHmmss}.png\");"));
         Assert.False(MeasuresElapsedOnTheWallClock("            ReceivedOnOrAfterUtc = DateTime.UtcNow.AddDays(-30),"));
@@ -103,10 +93,9 @@ public sealed class LiveTierClockDriftTests
     }
 
     /// <summary>
-    /// A wall-clock read that is part of measuring how long something has been going: a
-    /// deadline built from "now", or a loop that keeps re-reading "now" to decide whether to
-    /// stop. Absolute instants - a send time, a screenshot filename, a sweep window base -
-    /// are left alone, because for those the wall clock is the correct clock.
+    /// True for a wall-clock read that measures how long something takes: a deadline made from "now", or a loop that
+    /// reads "now" to decide whether to stop. A send time, a file name or the start of a window is a moment, and the
+    /// wall clock is right for it.
     /// </summary>
     private static bool MeasuresElapsedOnTheWallClock(string line)
     {
@@ -129,9 +118,8 @@ public sealed class LiveTierClockDriftTests
     }
 
     /// <summary>
-    /// The test project's own directory, taken from this file's compile-time path. The same
-    /// checkout builds and runs the tests (locally and in the McpServer workflow), so the
-    /// path is the real one rather than a guess relative to the output folder.
+    /// The test project's folder, from this file's path at compile time. The tests run on the machine that built them,
+    /// so that path is a real one.
     /// </summary>
     private static string TestsProjectDirectory([CallerFilePath] string thisFile = "")
     {

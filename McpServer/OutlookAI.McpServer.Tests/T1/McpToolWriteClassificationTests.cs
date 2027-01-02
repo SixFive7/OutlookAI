@@ -10,22 +10,20 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins Q74 layer 3: on the read-only machine the test-side MCP client refuses every tool not
-/// classified read-only BEFORE it is sent, so a write through the MCP server process - which the
-/// in-process <see cref="StoreWriteAllowlist"/> cannot see - is refused too.
+/// Holds the gate that the tests' MCP client puts before every call. Where a live run may write nothing, the client
+/// refuses a tool that is not classified as read-only before it sends it. That covers a write in the server's own
+/// process, which <see cref="StoreWriteAllowlist"/>, working in this one, cannot see.
 /// <para>
-/// Three things are pinned: the classification is COMPLETE against the tools the server assembly
-/// actually declares (so a new tool is a deliberate classification - the Q93 audit-log reader is
-/// the first); the gate's decision for every posture; and that the shipped client consults it in
-/// front of the wire. No server is started and no Outlook is touched: the client tests use a client
-/// whose process never started, so anything the gate lets through fails at the transport.
+/// Held are three things: every tool that the server declares is classified, so a new one cannot be forgotten; the gate's
+/// decision for every posture; and that the client asks the gate before it sends. No server is started and no Outlook is
+/// touched: the client here has no process behind it, so a call that the gate lets through fails at the transport.
 /// </para>
 /// </summary>
 public sealed class McpToolWriteClassificationTests
 {
     /// <summary>
-    /// The read-only set, by value. Moving a tool INTO it is the one change that widens what the
-    /// read-only machine may send, so it fails here until somebody writes the new name down on purpose.
+    /// The read-only tools, written out. One more in this set is one more that may be sent where nothing may be
+    /// written, so that takes a change here too.
     /// </summary>
     private static readonly string[] ReadOnlyTools =
     {
@@ -61,7 +59,7 @@ public sealed class McpToolWriteClassificationTests
             + nameof(McpToolEffect.Writes) + " otherwise. Until then the read-only machine refuses it (Q74 layer 3).");
         Assert.True(stale.Count == 0, "classified but no longer declared by the server: " + string.Join(", ", stale));
 
-        // A reflection walk that found nothing would pass both checks above.
+        // A scan that finds nothing would pass both checks above.
         Assert.True(declared.Count >= 21, "found only " + declared.Count + " [McpServerTool] methods - the scan stopped working");
     }
 
@@ -114,8 +112,8 @@ public sealed class McpToolWriteClassificationTests
     [InlineData(null)]
     public void UnderTheReadOnlyPosture_AnUnclassifiedToolIsRefused_LikeAWrite(string? tool)
     {
-        // A tool added after the list was last read, a misspelling, a name in the wrong case: none
-        // of them has been shown to change nothing, so none of them goes out.
+        // A new tool, a misspelled name, a name in the wrong case: none has been shown to change nothing, so none goes
+        // out.
         string? refusal = McpToolWriteClassification.RefusalFor(StdioWritePosture.ReadOnly, tool);
 
         Assert.NotNull(refusal);
@@ -149,9 +147,6 @@ public sealed class McpToolWriteClassificationTests
     [InlineData("read_audit_log")]
     public async Task OnTheReadOnlyMachine_TheClientRefusesBeforeSending(string tool)
     {
-        // Control: before Q74 the client had no write gate, so the call went to the transport and
-        // failed there instead ("StandardIn has not been redirected" on this never-started process),
-        // and the assertion on the refusal phrase failed.
         await using McpStdioClient client = McpStdioClient.Unstarted(StdioWritePosture.ReadOnly, outlookReachingToolsAllowed: true);
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -163,8 +158,8 @@ public sealed class McpToolWriteClassificationTests
     [Fact]
     public async Task OnTheReadOnlyMachine_ARawToolsCallEnvelope_IsRefusedToo()
     {
-        // The supervision and availability tests build their own envelopes and hand them to
-        // RoundTripAsync; the gate sits there, not in the convenience helpers.
+        // Some live tests build their own envelope and hand it to RoundTripAsync. So the gate sits there, and not in the
+        // helpers above it.
         await using McpStdioClient client = McpStdioClient.Unstarted(StdioWritePosture.ReadOnly, outlookReachingToolsAllowed: true);
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -183,8 +178,8 @@ public sealed class McpToolWriteClassificationTests
     [InlineData(StdioWritePosture.NotALiveRun, "new_draft")]
     public async Task WhatTheGateLetsThrough_ReachesTheTransport(StdioWritePosture posture, string tool)
     {
-        // The other half: the gate is selective. These pass it and fail only because no server
-        // process stands behind this client - which is also the proof that nothing was sent.
+        // These pass the gate and fail only because no server process stands behind this client, which also shows that
+        // nothing was sent.
         await using McpStdioClient client = McpStdioClient.Unstarted(posture, outlookReachingToolsAllowed: true);
 
         InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -196,8 +191,8 @@ public sealed class McpToolWriteClassificationTests
     [Fact]
     public async Task TheWriteGate_ComesBeforeTheContactGate()
     {
-        // A client that did NOT declare mailbox contact, asked for a write-capable tool on the
-        // read-only machine, is refused for the write - the more fundamental of the two reasons.
+        // A client that did not declare contact with a mailbox is refused for the write first, the graver of the two
+        // reasons.
         await using McpStdioClient client = McpStdioClient.Unstarted(StdioWritePosture.ReadOnly, outlookReachingToolsAllowed: false);
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -213,9 +208,9 @@ public sealed class McpToolWriteClassificationTests
     [Fact]
     public void TheShippedClient_TakesItsPostureFromTheMachine_NeverFromTheTest()
     {
-        // StartAndInitializeAsync is the only way a test gets a client that talks to a server, and
-        // it must read LiveWriteAccess.CurrentStdioPosture itself: a posture a test could pass in is
-        // a posture a test could pass wrong. Read out of the compiled state machine.
+        // StartAndInitializeAsync is the only way to a client that talks to a server. It has to read
+        // LiveWriteAccess.CurrentStdioPosture itself, because a test could hand in a wrong posture. Read from the
+        // compiled code.
         MethodInfo start = typeof(McpStdioClient).GetMethod(nameof(McpStdioClient.StartAndInitializeAsync))!;
         Assert.DoesNotContain(start.GetParameters(), p => p.ParameterType == typeof(StdioWritePosture));
 
@@ -230,9 +225,9 @@ public sealed class McpToolWriteClassificationTests
     [Fact]
     public void NoLiveTestSpawnsTheServer_OutsideTheGatedClient()
     {
-        // The gate covers McpStdioClient and its callers. A live class that started the server exe
-        // itself would reach it around the gate, so no live class may name the exe path at all -
-        // neither the assembly-metadata key nor the client's property for it.
+        // The gate covers McpStdioClient and what goes through it. A live class that started the server itself would
+        // get around it, so none may name the path of the server's program: neither the key in the assembly's metadata
+        // nor the client's property for it.
         List<string> problems = new();
         foreach (Type type in typeof(LiveCollections).Assembly.GetTypes().Where(Traits.IsLiveClass))
         {

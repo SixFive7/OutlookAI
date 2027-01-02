@@ -6,9 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="LiveWriteAccess"/>, the one decision every Q74 write gate asks: which machine
-/// profile may write at all, and what the test-side MCP client may send in a given process.
-/// Pure, so every branch is driven here on a runner with no Outlook and no settings file.
+/// Holds <see cref="LiveWriteAccess"/>, the one decision that every gate on writing asks: on which machine profiles a
+/// live test may write, and what the tests' MCP client may send in a process. Pure, so every branch runs here without
+/// Outlook and without a settings file.
 /// </summary>
 public sealed class LiveWriteAccessTests
 {
@@ -24,8 +24,8 @@ public sealed class LiveWriteAccessTests
     [Fact]
     public void AnyProfileNobodyHasThoughtAbout_IsReadOnly()
     {
-        // "machineProfile": 7 parses - the enum is numeric underneath - and so would a value added
-        // later. Every one of them is a machine nobody decided may write.
+        // "machineProfile": 7 parses, because the enum is a number underneath, and so would a value added later. Nobody
+        // has decided that such a machine may write.
         foreach (int value in new[] { -1, 4, 7, int.MaxValue })
         {
             Assert.True(LiveWriteAccess.RefusesEveryWrite((LiveMachineProfile)value), "profile value " + value);
@@ -95,7 +95,7 @@ public sealed class LiveWriteAccessTests
     [Fact]
     public void AnOptedInRun_WhoseSettingsCannotBeRead_IsReadOnly()
     {
-        // A posture nobody could establish must not be the one that writes.
+        // What could not be established must not be the answer that writes.
         Assert.Equal(
             StdioWritePosture.ReadOnly,
             LiveWriteAccess.StdioPostureFor(
@@ -105,7 +105,7 @@ public sealed class LiveWriteAccessTests
     [Fact]
     public void TheZeroPosture_IsTheReadOnlyOne()
     {
-        // default(StdioWritePosture) is what a field nobody assigned holds.
+        // default(StdioWritePosture) is what a field holds that nobody set.
         Assert.Equal(StdioWritePosture.ReadOnly, default(StdioWritePosture));
     }
 }

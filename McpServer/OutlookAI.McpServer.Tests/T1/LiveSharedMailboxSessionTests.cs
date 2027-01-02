@@ -21,7 +21,7 @@ public sealed class LiveSharedMailboxSessionTests
             Assert.Contains("only in the Exchange VM's test account", LiveKeptItems.RefusalFor(profile, recorded: true), StringComparison.Ordinal);
         }
 
-        // Nothing in this process ever asked for it, so every other run sweeps.
+        // Nothing in this process asked for it, so a run sweeps.
         Assert.Null(LiveKeptItems.Why);
         string line = LiveKeptItems.Line("oair20261228170000", "the next run reads them");
         Assert.StartsWith(LiveKeptItems.Kept + ":", line, StringComparison.Ordinal);

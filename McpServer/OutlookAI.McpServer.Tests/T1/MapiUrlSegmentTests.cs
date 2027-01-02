@@ -6,14 +6,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1: the percent-encoding Outlook applies to a store or folder NAME inside a Windows Search
-/// MAPI URL (<see cref="MapiUrlSegment"/>) - five characters, documented by Microsoft and
-/// measured on the indexed test guest, for a store (Q99) and for folders
-/// (<c>T2/LiveFolderNameEncodingTests</c>; <c>Docs/live-tier-on-the-vm.md</c> section 8 item 26).
+/// How Outlook writes the name of a store or a folder in an address of the Windows Search index
+/// (<see cref="MapiUrlSegment"/>): five characters get a percent code. Microsoft documents it, and it was measured on
+/// stores and, by <c>T2/LiveFolderNameEncodingTests</c>, on folders.
 /// <para>
-/// The pins that matter most are the two quiet ones: a name WITHOUT any of the five characters
-/// must come back byte for byte - that is every folder name the product has ever searched - and
-/// both directions must be single-pass, so a name that merely looks like an escape survives.
+/// A name without any of the five has to come back as it was, because nearly every folder's is one. And each way goes
+/// through the name once, so that a name that looks like a code stays itself.
 /// </para>
 /// </summary>
 public sealed class MapiUrlSegmentTests
@@ -51,8 +49,7 @@ public sealed class MapiUrlSegmentTests
     [InlineData("")]
     public void ANameWithNoneOfTheFive_IsReturnedUnchanged_InBothDirections(string name)
     {
-        // Byte-identical, and the SAME instance: every ordinary name builds exactly the scope it
-        // always did, with nothing even copied.
+        // The same instance: for an ordinary name not even a copy is made.
         Assert.Same(name, MapiUrlSegment.Encode(name));
         Assert.Same(name, MapiUrlSegment.Decode(name));
         Assert.Same(name, MapiUrlSegment.EncodePath(name));
@@ -61,7 +58,7 @@ public sealed class MapiUrlSegmentTests
     [Fact]
     public void TheMeasuredStoreName_IsSpelledAsTheIndexFiledIt()
     {
-        // Q99, measured on OutlookAI-Indexed: 'q99 50% off*?x' is filed 'q99 50%25 off%2A%3Fx($5159380d)'.
+        // Measured: the index files a store of this name as 'q99 50%25 off%2A%3Fx($5159380d)'.
         Assert.Equal("q99 50%25 off%2A%3Fx", MapiUrlSegment.Encode("q99 50% off*?x"));
         Assert.Equal("q99 50% off*?x", MapiUrlSegment.Decode("q99 50%25 off%2A%3Fx"));
     }
@@ -85,8 +82,7 @@ public sealed class MapiUrlSegmentTests
     [InlineData("%5C%3F", "%255C%253F")]
     public void ANameThatLooksLikeAnEscape_RoundTripsAsItself(string name, string encoded)
     {
-        // The chain-of-Replace bug, pinned in both directions: '%' must be encoded in the SAME pass
-        // as the others, and a decoded '%25' must never be decoded again.
+        // To replace the characters one after the other would write a '%' of a code again, and read a '%25' twice.
         Assert.Equal(encoded, MapiUrlSegment.Encode(name));
         Assert.Equal(name, MapiUrlSegment.Decode(encoded));
     }
@@ -112,16 +108,14 @@ public sealed class MapiUrlSegmentTests
     [InlineData("100% sure")]
     public void AnythingButTheFiveEscapes_IsLeftAsItIs(string segment)
     {
-        // Outlook is documented and measured to write those five and nothing else, so a '%' that
-        // starts no such escape is kept rather than guessed at - no worse than before the decode.
+        // Outlook writes those five codes and no other, so a '%' that starts none of them is kept.
         Assert.Equal(segment, MapiUrlSegment.Decode(segment));
     }
 
     [Fact]
     public void DecodeInvertsEncode_ForEveryStringOverTheTrickyAlphabet()
     {
-        // Deterministic sweep: every string up to length 4 over an alphabet holding the five
-        // characters and the letters and digits their escapes are spelled with.
+        // Every text of up to four characters, from the five and the letters and digits of their codes.
         char[] alphabet = { '%', '/', '\\', '*', '?', '2', '5', 'A', 'F', 'C', '3', 'a', ' ' };
         int checkedCount = 0;
         foreach (string s in Strings(alphabet, 4))

@@ -6,34 +6,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the refusal of a live test to report success having iterated an empty set.
+/// Holds that a live test with nothing to go over does not pass without a word.
 /// <para>
-/// <b>The defect.</b> Reading every <c>foreach</c> in the live tier on 2026-08-25, after the
-/// identity-draft pair was found doing exactly this, turned up three more places where a live test
-/// walks a machine-dependent list with no non-empty guard. Two are fixed here, and they are
-/// different shapes of one failure:
-/// </para>
-/// <list type="number">
-/// <item><c>T2/LiveDelegateFolderScopeTests.DelegateFirstLevelFolders_StillResolve_AndTheWholeMailboxIsUnfiltered</c> (in
-/// <c>T2/LiveFolderScopeTests</c> until Q74 B1)
-/// - a bare <c>foreach</c> over <c>expectedDelegateStoreDisplayNames</c>, which is <c>[]</c> on
-/// every Portable machine including the VM. Its SIBLING two methods up has asserted that same list
-/// is non-empty since the day it was written, so the omission was visibly an oversight.</item>
-/// <item><c>T2/LiveSignatureTests.ListSignatures_SeesTestSignature_WithExcerpt_AndAccountRows</c> -
-/// an <c>Assert.All</c> over the account rows <c>list_signatures</c> returned, which an EMPTY list
-/// satisfies with no element ever examined.</item>
-/// </list>
-/// <para>
-/// <b>Why it is pinned HERE.</b> Both callers are <c>Category=Live</c>: CI has no Outlook, no
-/// profile and no settings file, so it can never run them, and a cleverer live test would be a
-/// promise nobody can check. The decision - is there anything to test, and what does the run say
-/// when there is not - lives in <see cref="LivePopulationCoverage"/>, which is pure, and every
-/// branch of it is exercised here. What CI cannot reach is one line per call site, and
-/// <see cref="BothCallSitesStillGoThroughTheGuard"/> reads those out of the sources.
+/// A <c>foreach</c> or an <c>Assert.All</c> over an empty list asserts nothing and still passes, and which list is empty
+/// depends on the machine: <c>expectedDelegateStoreDisplayNames</c> is empty on a machine without a shared mailbox, and
+/// <c>list_signatures</c> can return no account rows.
 /// </para>
 /// <para>
-/// Synthetic names throughout. Nothing touches Outlook, a mailbox or a machine-local settings file,
-/// and no real store or account name appears (S6).
+/// The live tests do not run here. What they say about an empty list is decided in <see cref="LivePopulationCoverage"/>,
+/// which is pure, and every branch of it runs here. That they ask it is read out of their source
+/// (<see cref="BothCallSitesStillGoThroughTheGuard"/>).
+/// </para>
+/// <para>
+/// Made-up names throughout. Nothing touches Outlook, a mailbox or this machine's settings file.
 /// </para>
 /// </summary>
 public sealed class LivePopulationCoverageTests
@@ -53,7 +38,7 @@ public sealed class LivePopulationCoverageTests
             HubOnlyLiveSettings.For(LiveMachineProfile.Portable), Array.Empty<string>(),
             Population, WhatWouldNotRun, Remedy, lines.Add);
 
-        // Empty, and NOT a failure - this machine was never meant to run this test.
+        // Empty, and no failure: this machine was never meant to run this test.
         Assert.Empty(found);
 
         string provedNothing = Assert.Single(lines, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
@@ -65,10 +50,8 @@ public sealed class LivePopulationCoverageTests
     [Fact]
     public void AProductionProfileWithNothingToIterateRefusesTheRun()
     {
-        // The other half of the same emptiness: on the profile these tests were written for, an
-        // empty population means the machine or the settings have drifted, and a test that
-        // shrugged would hide it. Same idiom as IdentityDraftCoverage, LiveManageSignatureTests
-        // and LiveStaleIndexRowTests - throw here, say it there.
+        // On the profile the test is written for, an empty list means that the machine or its settings have changed,
+        // and a green test would hide that.
         List<string> lines = new();
 
         InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(
@@ -79,8 +62,7 @@ public sealed class LivePopulationCoverageTests
         Assert.Contains(Population, refusal.Message, StringComparison.Ordinal);
         Assert.Contains("Production", refusal.Message, StringComparison.Ordinal);
 
-        // It refused BEFORE announcing anything: the coverage line is out, the PROVED NOTHING line
-        // is not, because nothing on a Production machine may read as an acceptable emptiness.
+        // It refuses before it announces anything: on a Production machine nothing may read as an acceptable emptiness.
         Assert.Single(lines);
         Assert.DoesNotContain(lines, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
     }
@@ -98,8 +80,7 @@ public sealed class LivePopulationCoverageTests
 
         Assert.Equal(stores, found);
 
-        // The coverage line is printed on EVERY run, not only the empty ones: a reader of a
-        // passing test should not have to infer from its NAME how much it visited.
+        // The line is printed in every run, so a reader of a passed test sees how much it went over.
         string coverage = Assert.Single(lines);
         Assert.Contains("coverage: 2 " + Population, coverage, StringComparison.Ordinal);
         Assert.DoesNotContain("PROVED NOTHING", coverage, StringComparison.Ordinal);
@@ -108,9 +89,7 @@ public sealed class LivePopulationCoverageTests
     [Fact]
     public void ANullPopulationIsTheSameAsAnEmptyOne()
     {
-        // list_signatures returns a NULLABLE account list, so null and empty both reach this and
-        // both mean "nothing was examined". Collapsing them here means the call site needs no
-        // second opinion about which kind of nothing it has.
+        // list_signatures can return no account list at all, and that means the same as an empty one.
         List<string> lines = new();
 
         IReadOnlyList<string> found = LivePopulationCoverage.Require<string>(
@@ -137,8 +116,8 @@ public sealed class LivePopulationCoverageTests
     [Fact]
     public void TheProvedNothingLineSaysWhatAGreenResultHereDoesAndDoesNotMean()
     {
-        // The whole value of the line. "PROVED NOTHING" on its own is a label; what a reader needs
-        // is that the assertions did not run, that green therefore means nothing, and what to do.
+        // A reader needs to know that the assertions did not run, that green therefore says nothing, and what to do
+        // about it.
         string line = LivePopulationCoverage.Assess(Population, WhatWouldNotRun, 0, Remedy).ProvedNothing();
 
         Assert.StartsWith("PROVED NOTHING:", line, StringComparison.Ordinal);
@@ -155,9 +134,7 @@ public sealed class LivePopulationCoverageTests
     [InlineData(Population, WhatWouldNotRun, "  ")]
     public void ACoverageLineThatWouldNameNothingIsRefused(string population, string what, string remedy)
     {
-        // A guard reads as coverage in every report it appears in, so it has to say WHICH
-        // population and WHICH test, or the line it prints is worth less than nothing. An unnamed
-        // population would also reach RequireProductionPopulation's refusal message as a blank.
+        // A line that does not name what was looked for and which test did not run tells a reader nothing.
         Assert.Throws<ArgumentException>(() => LivePopulationCoverage.Assess(population, what, 0, remedy));
     }
 
@@ -201,17 +178,14 @@ public sealed class LivePopulationCoverageTests
         string folderScope = SourceText.LiveSource("LiveDelegateFolderScopeTests");
         Assert.Equal(0, Occurrences(SourceText.LiveSource("LiveFolderScopeTests"), "ExpectedDelegateStoreDisplayNames"));
 
-        // Exactly one read of the settings list in the whole file: the guard's own. Two would mean
-        // the delegate tests could answer the same question differently again, which is how
-        // one of them came to have no guard at all. And every test there asks it.
+        // One read of the settings list in the whole file, the guard's own, and every test there asks the guard.
         Assert.Equal(1, Occurrences(folderScope, "ExpectedDelegateStoreDisplayNames"));
         Assert.Equal(Occurrences(folderScope, "    [Fact]"), Occurrences(folderScope, "DelegateStores(\""));
 
         string signatures = SourceText.LiveSource("LiveSignatureTests");
         Assert.Contains("LivePopulationCoverage.Require(", signatures, StringComparison.Ordinal);
 
-        // The exact line that was vacuous. Asserting over the raw nullable list is what an empty
-        // list satisfied without examining anything.
+        // An empty list satisfies this line without a look at any row.
         Assert.DoesNotContain("Assert.All(outcome.Accounts", signatures, StringComparison.Ordinal);
     }
 

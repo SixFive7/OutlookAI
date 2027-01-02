@@ -7,11 +7,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="LiveMailboxIdentity.Judge"/>: the Exchange VM's test mailbox by identity (2026-11-17). The
-/// profile there holds that mailbox twice - its own cached store and an online entry automapped through the
-/// bystander's Full Access, both with one <c>PR_STORE_RECORD_KEY</c> - and the tier may run only while the hub's
-/// name is the test account's own store, no watched store or bystander is the same mailbox under another entry,
-/// and no two watched stores are one mailbox.
+/// Holds <see cref="LiveMailboxIdentity.Judge"/>, which keeps a live run on the Exchange VM from taking one mailbox for
+/// two. The profile there has the test mailbox twice: as an own cached store, and as an online entry that Exchange adds
+/// because the bystander's account has full access to it. Both have the same <c>PR_STORE_RECORD_KEY</c>. A run may
+/// start only when the hub is the test account's own store, no watched store or bystander is that mailbox under its
+/// other entry, and no two watched stores are one mailbox.
 /// </summary>
 public sealed class MailboxIdentityTests
 {
@@ -21,7 +21,7 @@ public sealed class MailboxIdentityTests
     private const string HubKey = "0000000038A1BB1005E5101AA1BB08002B2A56C20000454D534D44422E444C4C00000000";
     private const string BystanderKey = "0000000038A1BB1005E5101AA1BB08002B2A56C20000454D534D44422E444C4C00000001";
 
-    /// <summary>The VM as measured on 2026-11-17: the bystander's primary, the hub, and the hub automapped.</summary>
+    /// <summary>The stores as the VM has them: the bystander's own, the hub, and the hub as Exchange adds it.</summary>
     private static MailboxIdentityReading Measured(
         string? hubEntryKey = HubKey,
         int? hubEntryType = 4,

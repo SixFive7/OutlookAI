@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The rows of a mailbox's own table of folders as folders, and as the count of it (question 260): what a row does not have is not
+/// The rows of a mailbox's own table of folders, as folders and as the count of its mail: what a row does not say is not
 /// known, and never 0.
 /// </summary>
 public sealed class MailboxTablesTests
@@ -20,7 +20,7 @@ public sealed class MailboxTablesTests
     {
         List<TableFolder> folders = MailboxTables.FoldersIn(new[]
         {
-            // The one below stands first: the table's order says nothing.
+            // The one below stands first: the order of the table says nothing.
             Row(2, above: 1, "2025", 7),
             Row(1, above: 9, "Inbox", 40),
         }, Top);
@@ -62,7 +62,9 @@ public sealed class MailboxTablesTests
         Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), Row(2, above: 2, "Loop", 1) }, Top));
     }
 
-    /// <summary>Its true place is not known, so Outlook is asked, folder by folder.</summary>
+    /// <summary>
+    /// The folder's true place is not known, so this is no answer and Outlook is asked, folder by folder.
+    /// </summary>
     [Fact]
     public void AFolderInOneThatIsNotInTheTable_IsNotPutAtTheTop()
     {
@@ -73,7 +75,9 @@ public sealed class MailboxTablesTests
         Assert.Throws<InvalidOperationException>(() => MailboxTables.FoldersIn(new[] { Row(1, 9, "Inbox", 1), withoutParent }, Top));
     }
 
-    /// <summary>An Exchange mailbox gives the folders of every depth at once, a data file those right below alone.</summary>
+    /// <summary>
+    /// An Exchange mailbox gives the folders of every depth at once, a data file only those right below.
+    /// </summary>
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 3)]
@@ -109,8 +113,9 @@ public sealed class MailboxTablesTests
     }
 
     /// <summary>
-    /// The table of an Exchange mailbox gives an id that is good for the session alone and one that lasts, which is Outlook's. Where it gives
-    /// none that lasts, Outlook is asked for the mailbox: a mail read from a folder without an id is in no folder's number.
+    /// The table of an Exchange mailbox gives an id that is good for the session alone and one that lasts, which is
+    /// Outlook's. Where it gives none that lasts, Outlook is asked for the mailbox: mail read from a folder without an
+    /// id counts for no folder.
     /// </summary>
     [Fact]
     public void AFolderOfAnExchangeMailbox_GoesByTheIdThatLasts_AndWithoutOneTheTableIsNoCount()
@@ -134,8 +139,9 @@ public sealed class MailboxTablesTests
     }
 
     /// <summary>
-    /// The list of a shared mailbox is its server's. The number of a folder that Outlook's copy holds is the copy's, which has a mail that was filed there
-    /// a moment ago, and one the copy does not say is not known. The number of a folder it does not hold is the one the copy's table read from the server.
+    /// The list of a shared mailbox is its server's. The number of a folder that Outlook's copy holds is the copy's,
+    /// which has a mail that was filed there a moment ago, and one that the copy does not say is not known. The number
+    /// of a folder that the copy does not hold is the one its table read from the server.
     /// </summary>
     [Fact]
     public void OfASharedMailbox_TheListIsTheServers_AndEachNumberThatOfTheCopy()
@@ -151,9 +157,10 @@ public sealed class MailboxTablesTests
     }
 
     /// <summary>
-    /// The copy says which folders it has in the top and in each it holds. Where they are not the server's the list does not count: a folder made here a
-    /// moment ago would be passed over, and one Outlook does not list would stand for one it does. For the contacts, with a folder in them the copy does not
-    /// hold, that would take seconds, so they are not asked.
+    /// The copy says which folders it has at the top and in each folder it holds. Where they are not the server's, the
+    /// list does not count: a folder made here a moment ago would be passed over, and one that Outlook does not list
+    /// would stand for one it does. The contacts are not asked when they hold a folder that the copy does not have,
+    /// because that takes seconds.
     /// </summary>
     [Fact]
     public void OfASharedMailbox_TheListCounts_OnlyWhereTheCopyHasTheSameFolders()
@@ -182,7 +189,9 @@ public sealed class MailboxTablesTests
         Assert.Throws<InvalidOperationException>(() => new SharedCopy().Compare(folders));
     }
 
-    /// <summary>The Inbox names "Sync Issues", and Outlook a folder, by ids in other forms than the one that lasts, which is the list's (measured 2026-12-31).</summary>
+    /// <summary>
+    /// The Inbox names "Sync Issues", and Outlook a folder, by ids in other forms than the lasting one that the list has.
+    /// </summary>
     [Fact]
     public void AFolderOfASharedMailbox_IsOneFolder_WhateverTheFormOfItsId()
     {
@@ -215,7 +224,10 @@ public sealed class MailboxTablesTests
             Convert.FromHexString(SharedId(9)));
     }
 
-    /// <summary>Outlook's copy of that mailbox: which folders it holds, by number, and which stand in each. Its tables name a folder in a form of their own.</summary>
+    /// <summary>
+    /// Outlook's copy of that mailbox: how many items each folder has that it holds, and which folders stand in each.
+    /// Its tables name a folder by an id in a form of their own.
+    /// </summary>
     private sealed class SharedCopy
     {
         internal Dictionary<byte, int?> Numbers { get; } = new() { [1] = 1, [2] = 1, [3] = 1 };

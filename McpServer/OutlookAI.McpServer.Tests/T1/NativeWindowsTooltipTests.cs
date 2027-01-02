@@ -6,23 +6,22 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A tooltip is not a window anybody looks at (Q230 (a)): <see cref="NativeWindows.IsTooltipOrItsShadow"/>,
-/// which the mail server's count of the windows a user can see and the live tests' count both ask. These
-/// cases stood with the add-in's question about registering in Claude Code until 2026-12-15, where the rule
-/// lived then; the question is gone (Q250, Q252), and the rule and its cases moved here unchanged.
+/// Nobody looks at a tooltip as a window. So the mail server's count of the windows a user can see, and the live tests'
+/// count, leave out a tooltip and its shadow, which <see cref="NativeWindows.IsTooltipOrItsShadow"/> knows by their
+/// class.
 /// </summary>
 public sealed class NativeWindowsTooltipTests
 {
     [Theory]
-    // comctl32's tooltip, the class Outlook's own carried on the test machines (runbook section 2.3).
+    // The tooltip of Windows' comctl32, which Outlook's own tooltips are.
     [InlineData("tooltips_class32")]
     // The shadow Windows draws under it.
     [InlineData("SysShadow")]
     // Windows compares class names without case.
     [InlineData("TOOLTIPS_CLASS32")]
     [InlineData("sysshadow")]
-    // A WinForms tooltip - the add-in's pane and settings use them - as read from a System.Windows.Forms.ToolTip
-    // under .NET Framework 4.8 on 2026-12-15; the part after "tooltips_class32." differs per process.
+    // A WinForms tooltip, as in the add-in's pane and settings, read under .NET Framework 4.8. The part after
+    // "tooltips_class32." differs per process.
     [InlineData("WindowsForms10.tooltips_class32.app.0.1055771_r10_ad1")]
     public void TooltipsAndTheirShadowsAreKnownByTheirClass(string className)
     {

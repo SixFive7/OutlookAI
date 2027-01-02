@@ -9,70 +9,50 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Which tests can read the machine's time zone (Q144, decided by the maintainer 2026-10-11). The
-/// build VM runs the suite in UTC (Q126 (a)), where the machine's zone and UTC are the same zone, so
-/// a test that builds a local value and compares it with a UTC one proves only the identity there.
-/// Every test this finds must carry <c>[Trait("TimeZone", "Machine")]</c>, and the build-VM runner
-/// runs those tests a second time with the VM in W. Europe Standard Time (Testbed/README.md section
-/// 1c). <see cref="TimeZoneMarkerTests"/> is the check.
+/// Finds the tests that can read the machine's time zone. The build VM runs the tests in UTC, where the machine's zone
+/// and UTC are the same, so a test that compares a local value with a UTC one proves nothing there. Every test found
+/// here must carry <c>[Trait("TimeZone", "Machine")]</c>, and the build VM's runner runs those a second time in W.
+/// Europe Standard Time (Testbed/README.md section 1c). <see cref="TimeZoneMarkerTests"/> is the check.
 /// <para>
-/// <b>How.</b> A walk over the compiled IL of this solution - every assembly named <c>OutlookAI.*</c>,
-/// the product as well as the tests - from everything xunit runs for a test: the test method, its
-/// class's constructors, static constructor and teardown, its fixtures, and the members its
-/// <c>[MemberData]</c> and <c>[ClassData]</c> name. Every call, <c>newobj</c>, <c>ldftn</c> and
-/// <c>ldvirtftn</c> into this solution is followed, so lambdas, local functions and async and
-/// iterator state machines are walked too; so is the static constructor of every type of ours whose
-/// member or static field a walked body touches; and an interface or virtual member of ours is
-/// followed into every implementation in this test assembly, which is where the fakes a T1 test runs
-/// against live. A test reads the machine's zone when the walk reaches one of the framework members
-/// <see cref="ReadOf"/> lists. Run on 2026-11-17 it walked 11,667 methods in about a second.
+/// <b>How.</b> It walks the compiled code of every assembly named <c>OutlookAI.*</c>, from everything that xunit runs
+/// for a test: the method, its class's constructors, static constructor and teardown, its fixtures, and the members
+/// that its <c>[MemberData]</c> and <c>[ClassData]</c> name. It follows every call, <c>newobj</c>, <c>ldftn</c> and
+/// <c>ldvirtftn</c> into this solution, and so lambdas, local functions, async methods and iterators too; the static
+/// constructor of every type of ours whose member or static field is touched; and an interface or virtual member of
+/// ours into every implementation in this test assembly, where the stand-ins are. A test reads the zone when the walk
+/// reaches one of the framework members that <see cref="ReadOf"/> lists.
 /// </para>
 /// <para>
-/// <b>What it counts as a read</b> is a framework member that reads the machine's zone for a value of
-/// the default kind, <see cref="DateTimeKind.Unspecified"/> - what <c>new DateTime(...)</c> makes - or
-/// for any value: <see cref="TimeZoneInfo.Local"/>, <see cref="DateTime.Now"/>, <c>ToLocalTime</c>,
-/// <c>ToUniversalTime</c>, a parse with no <see cref="DateTimeStyles"/>, local-time formatting with
-/// <c>z</c> or <c>U</c>, and the rest of the list. A member that reads it only for a value already
-/// marked <see cref="DateTimeKind.Local"/> - formatting with <c>o</c> or <c>K</c>,
-/// <see cref="DateTime.ToBinary"/> - is not counted: the round-trip format <c>o</c> is written 33 times
-/// in this solution's source, almost always for a UTC value.
+/// <b>What counts as a read</b> is a framework member that reads the zone for a value of the default kind,
+/// <see cref="DateTimeKind.Unspecified"/>, which is what <c>new DateTime(...)</c> makes, or for any value. A member that
+/// reads it only for a value already marked <see cref="DateTimeKind.Local"/> does not count: formatting with <c>o</c> or
+/// <c>K</c>, and <see cref="DateTime.ToBinary"/>. The format <c>o</c> stands in many places here, nearly always for a UTC
+/// value.
 /// </para>
 /// <para>
-/// <b>It over-counts, on purpose.</b> A walk cannot see a value's kind, so a test is counted when it
-/// can reach a read, not only when it does: on 2026-11-17, 145 of the 323 tests it found reach the
-/// zone only through a product conversion that reads it for a Local value alone -
-/// <c>WsSqlBuilder.FormatUtc</c>, <c>DaslDateLiteral.FormatUtc</c>, <c>IndexRowMapper.AsUtcDateTime</c>,
-/// <c>IndexSearchService.GetStaleness</c> and <c>ComDateValue.FromTableValue</c> - four since the code-sharing
-/// refactor's stage S6, when <c>WsSqlBuilder</c> began rendering its dates through
-/// <c>DaslDateLiteral.FormatUtc</c>, and two since 2026-12-29, when the two of the index stopped asking for the kind of a value that never
-/// has one. Running such a test
-/// in a second zone costs milliseconds and proves nothing wrong; missing one is what the second pass
-/// exists to prevent.
+/// <b>It finds too many.</b> The walk does not see a value's kind, so a test counts when it can reach a read, also one
+/// that happens for a Local value alone, as in <c>DaslDateLiteral.FormatUtc</c>. Such a test costs milliseconds in the
+/// second zone; a test that is missed would go unproven.
 /// </para>
 /// <para>
-/// <b>What it cannot see, said once:</b>
+/// <b>What it cannot see:</b>
 /// </para>
 /// <list type="bullet">
-/// <item>a product interface or virtual member reached through the interface is followed only into
-/// this test assembly's implementations, never into the product's own - following those as well would
-/// have added 75 tests on 2026-11-17, every one only through <c>OutlookComSession</c>, the real COM
-/// session, which no T1 test constructs;</item>
-/// <item>a framework virtual member - <c>object.ToString</c>, <c>IComparer&lt;T&gt;.Compare</c> -
-/// dispatched to an override of ours, and a delegate built in the framework and invoked here;</item>
-/// <item>reflection, <c>dynamic</c>, and code in another process: a T3 test's server, a self-test's
-/// script;</item>
-/// <item>composite formatting - <c>string.Format("{0:zzz}", value)</c> - and a format string that is
-/// not a literal, and a <see cref="DateTimeStyles"/> argument, which is taken as the caller's
-/// decision even when it is <c>AssumeLocal</c>;</item>
-/// <item>a serializer that writes or reads a <see cref="DateTime"/> (System.Text.Json, XmlConvert),
-/// and a Windows function reached through P/Invoke - none in this solution reads the zone today;</item>
-/// <item>a value already marked Local - <c>DateTime.SpecifyKind(x, DateTimeKind.Local)</c>,
-/// <c>new DateTime(..., DateTimeKind.Local)</c> - handed to a member that reads the zone only for a
-/// Local value.</item>
+/// <item>an implementation in the product of a product interface or virtual member. Following those would add tests only
+/// through <c>OutlookComSession</c>, the real session with Outlook;</item>
+/// <item>a framework virtual member, such as <c>object.ToString</c> or <c>IComparer&lt;T&gt;.Compare</c>, that leads to an
+/// override of ours, and a delegate made in the framework and called here;</item>
+/// <item>reflection, <c>dynamic</c>, and code in another process, such as a T3 test's server or a self-test's script;</item>
+/// <item>composite formatting, as in <c>string.Format("{0:zzz}", value)</c>, and a format string that is not a literal;</item>
+/// <item>a <see cref="DateTimeStyles"/> argument, which is taken as the caller's decision even when it is
+/// <c>AssumeLocal</c>;</item>
+/// <item>a serializer that writes or reads a <see cref="DateTime"/> (System.Text.Json, XmlConvert), and a Windows function
+/// reached through P/Invoke;</item>
+/// <item>a value already marked Local, from <c>DateTime.SpecifyKind</c> or the constructor, that goes to a member which
+/// reads the zone for a Local value only.</item>
 /// </list>
 /// <para>
-/// A test that reads the zone in one of these ways can be marked by hand: the check never fails a
-/// test for carrying the marker.
+/// A test that reads the zone in one of these ways is marked by hand: the check never fails a test for carrying the mark.
 /// </para>
 /// </summary>
 internal static class MachineZoneReads
@@ -109,12 +89,14 @@ internal static class MachineZoneReads
     internal sealed record ZoneSurvey(IReadOnlyList<ZoneReadingTest> Tests, int MethodsWalked);
 
     /// <summary>
-    /// Every test xunit runs from this assembly that is not <c>Category=Live</c> - the build VM's
-    /// suite - with the chain by which each reaches a read of the machine's zone. Computed once.
+    /// Every test of this assembly that is not <c>Category=Live</c>, with the chain by which it reaches a read of the
+    /// machine's zone. Worked out once.
     /// </summary>
     internal static ZoneSurvey Survey() => Surveyed.Value;
 
-    /// <summary>The chain from <paramref name="roots"/> to a read of the machine's zone, or null - what the controls walk.</summary>
+    /// <summary>
+    /// The chain from <paramref name="roots"/> to a read of the machine's zone, or null. For the controls.
+    /// </summary>
     internal static IReadOnlyList<string>? ChainFrom(IEnumerable<(MethodBase Root, string Label)> roots)
     {
         List<(MethodBase Root, string Label)> list = roots.ToList();
@@ -129,9 +111,8 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// What xunit runs for one test - <see cref="WritePathAnalyzer.RootsOf"/>: the method, its class's
-    /// constructors and teardown, its fixtures' - and, besides those, every static constructor of the
-    /// class and its bases, and the members its data attributes name.
+    /// What xunit runs for one test: what <see cref="WritePathAnalyzer.RootsOf"/> gives, and besides that every static
+    /// constructor of the class and its bases, and the members that its data attributes name.
     /// </summary>
     internal static List<(MethodBase Root, string Label)> RootsOf(Type testClass, MethodInfo test)
     {
@@ -187,9 +168,9 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// Every test xunit runs from this assembly, live or not: each method carrying <see cref="FactAttribute"/>
-    /// or an attribute derived from it (<see cref="TheoryAttribute"/>), in each class xunit discovers -
-    /// public, and not abstract unless static - including methods it inherits.
+    /// Every test that xunit runs from this assembly, live or not: each method with <see cref="FactAttribute"/> or an
+    /// attribute derived from it, inherited ones too, in each class that xunit discovers: public, and not abstract
+    /// unless static.
     /// </summary>
     internal static IEnumerable<(Type TestClass, MethodInfo Test)> AllTests()
     {
@@ -204,8 +185,8 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// Every value of the trait <paramref name="name"/> on a test, read where xunit reads it: the
-    /// assembly, the method and the methods it overrides, and the class and its base classes.
+    /// Every value of the trait <paramref name="name"/> on a test, from every place where xunit reads it: the assembly,
+    /// the method and the one it overrides, the class and its bases.
     /// </summary>
     internal static IReadOnlyList<string> TraitValues(Type testClass, MethodInfo test, string name)
     {
@@ -231,9 +212,9 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// The read of the machine's time zone that calling <paramref name="member"/> is, or null. For a
-    /// member that formats a <see cref="DateTime"/>, <paramref name="format"/> is the string literal
-    /// pushed just before the call, if there was one.
+    /// Which read of the machine's time zone a call of <paramref name="member"/> is, or null. For a member that formats
+    /// a <see cref="DateTime"/>, <paramref name="format"/> is the string literal pushed just before the call, if there
+    /// was one.
     /// </summary>
     internal static string? ReadOf(MethodBase member, string? format)
     {
@@ -352,10 +333,9 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// Whether a <see cref="DateTime"/> format reads the machine's zone for an Unspecified or Local value:
-    /// the standard format <c>U</c>, which converts to UTC, or a custom format with an unquoted
-    /// <c>z</c>, which writes the offset. <c>o</c> and <c>K</c> read it only for a Local value and do
-    /// not count (see the class remarks).
+    /// Whether a <see cref="DateTime"/> format reads the machine's zone for an Unspecified or Local value: the standard
+    /// format <c>U</c>, which converts to UTC, or a custom one with an unquoted <c>z</c>, which writes the offset.
+    /// <c>o</c> and <c>K</c> read it for a Local value only and do not count (see the class's remarks).
     /// </summary>
     internal static bool FormatWritesTheMachinesOffset(string format)
     {
@@ -427,10 +407,9 @@ internal static class MachineZoneReads
     }
 
     /// <summary>
-    /// The call graph of this solution's code reachable from the roots added, and for each method the
-    /// next step towards a read of the machine's zone. Built forwards, then answered backwards from the
-    /// methods that read the zone themselves, so a cycle cannot hide a read and every chain is a
-    /// shortest one.
+    /// The calls within this solution that can be reached from the roots, and for each method the next step towards a
+    /// read of the machine's zone. Built forwards, then answered backwards from the methods that read the zone
+    /// themselves. So a cycle cannot hide a read, and every chain is a shortest one.
     /// </summary>
     private sealed class Graph
     {
@@ -593,10 +572,9 @@ internal static class MachineZoneReads
         }
 
         /// <summary>
-        /// The format a formatting call at <paramref name="at"/> is given: the string literal pushed
-        /// just before it, or just before the one call that may stand between them - the culture
-        /// getter of <c>ToString(format, CultureInfo.InvariantCulture)</c>, the span conversion of
-        /// <c>TryFormat</c>.
+        /// The format that a formatting call at <paramref name="at"/> is given: the string literal pushed just before
+        /// it, or just before the one call that may stand between them, which is the culture's getter in
+        /// <c>ToString(format, CultureInfo.InvariantCulture)</c> and the conversion to a span in <c>TryFormat</c>.
         /// </summary>
         private static string? FormatBefore(IReadOnlyList<IlInstruction> body, int at)
         {

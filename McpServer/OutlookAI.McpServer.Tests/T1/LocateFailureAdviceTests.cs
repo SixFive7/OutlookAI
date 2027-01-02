@@ -6,17 +6,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the orphan-index-row messages (soak fix 16, part B2). The shipped text said
-/// "Re-run search - the item may have moved" for EVERY locate failure, which is the one
-/// remedy that provably cannot help a stale row: the next search returns the same row.
+/// Holds what the AI is told when a hit of a search cannot be opened. A new search does not help with every cause: an
+/// entry of the index whose folder is gone comes back in every search.
 /// </summary>
 public sealed class LocateFailureAdviceTests
 {
     [Fact]
     public void FolderNotFound_SaysStaleIndexRow_AndDoesNotPromiseARetry()
     {
-        // The measured case: ~460 rows in one delegate store filed under a leaf path with
-        // no COM folder - returned by search, openable by nothing.
+        // The index can hold mails of a shared mailbox under a folder that Outlook does not have. A search gives them,
+        // and nothing can open them.
         string message = LocateFailureAdvice.Describe("url:FolderNotFound fallback:FolderNotFound");
 
         Assert.Contains("no longer exists in Outlook", message, StringComparison.Ordinal);
@@ -32,7 +31,7 @@ public sealed class LocateFailureAdviceTests
         string message = LocateFailureAdvice.Describe("url:StoreNotFound fallback:StoreNotFound");
 
         Assert.Contains("not open in this Outlook profile", message, StringComparison.Ordinal);
-        // The argument search takes: it refuses the retired 'store' (Q135 (i)), which this remedy still named.
+        // The argument that search takes. It refuses one called 'store'.
         Assert.Contains("storeId from list_accounts as store_id", message, StringComparison.Ordinal);
         Assert.DoesNotContain("store=", message, StringComparison.Ordinal);
     }
@@ -40,7 +39,7 @@ public sealed class LocateFailureAdviceTests
     [Fact]
     public void ItemGoneFromAnExistingFolder_StillRecommendsRerunning()
     {
-        // Here re-running IS the right answer: the folder is fine, the item moved.
+        // Here a new search does help: the folder is there, and the mail has moved.
         string message = LocateFailureAdvice.Describe("url:NoSubjectTimeMatch fallback:NoSubjectTimeMatch");
 
         Assert.Contains("moved or deleted", message, StringComparison.Ordinal);

@@ -7,11 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins how the live tier finds an indexed store's scope (<see cref="LiveIndexScopes"/>): the
-/// 2000-row sample, then mail addressed to an address-named store, then the index's store-root
-/// listing. The first live run with the 160,000-item Corpus A (OutlookAI-Indexed, 2026-10-03)
-/// sampled another profile's store 1,941 times and Corpus A not once, and 13 tests failed before
-/// measuring anything; the listing is what finds a store no sample reaches and no address names.
+/// Holds how the live tests find an indexed store's scope (<see cref="LiveIndexScopes"/>): in a sample of 2,000 rows,
+/// then by mail addressed to a store that is named after an address, then in the index's list of store roots. The sample
+/// has no order, so even the largest store can be missing from it; the list finds a store that no sample reaches and no
+/// address names.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class LiveIndexScopesTests
@@ -38,7 +37,7 @@ public sealed class LiveIndexScopesTests
     [Fact]
     public void AStoreNoAddressNamesAndTheSampleMissed_IsFoundByTheRootListing()
     {
-        // The guest-one shape: the sample is all another profile's store and the hub.
+        // Every row of the sample is of another profile's store or of the hub.
         var client = new IndexStandIn(
             sample: new[] { Item(OtherProfilesStore), Item(OtherProfilesStore), Item(OtherProfilesStore), Item(Hub) },
             roots: new[] { OtherProfilesStore, Hub, CorpusA },
@@ -84,7 +83,7 @@ public sealed class LiveIndexScopesTests
     [Fact]
     public void ARootWithNothingIndexedBelowIt_DoesNotCount()
     {
-        // A catalog reset or a rename can bring the root back before anything below it.
+        // After a reset of the index or a rename of the store, the root can be back before anything below it.
         var client = new IndexStandIn(
             sample: new[] { Item(Hub) },
             roots: new[] { Hub, CorpusA },
@@ -107,8 +106,8 @@ public sealed class LiveIndexScopesTests
     private static string Item(string storePrefix) => storePrefix + "/0/Inbox/가각";
 
     /// <summary>
-    /// Answers the discovery sample, the root listing and SCOPE probes; every other statement -
-    /// the address probes - finds nothing.
+    /// Answers the sample, the root listing and the SCOPE probes. Every other statement, such as the search by address,
+    /// finds nothing.
     /// </summary>
     private sealed class IndexStandIn : IIndexClient
     {

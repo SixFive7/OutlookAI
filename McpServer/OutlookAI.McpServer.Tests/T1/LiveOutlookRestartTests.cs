@@ -6,10 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the shared way the live tests end Outlook and start it again (<see cref="LiveOutlookRestart"/>, stream K2,
-/// 2026-11-18) - AGENTS.md's mailbox-safety rule 7 in one place. The helper runs only against a live Outlook, so what
-/// T1 can hold is its pure halves and the order of its rungs, read out of the source as
-/// <c>LiveEarlyReturnGuardTests</c> reads the disconnect test's. Nothing here touches Outlook or a mailbox.
+/// Holds the one way the live tests end Outlook and start it again (<see cref="LiveOutlookRestart"/>), which keeps
+/// AGENTS.md's mailbox-safety rule 7: Outlook is never killed, and it is ended only when no compose window is open and
+/// the Outbox is empty. The helper needs a live Outlook, so what is held here is its pure parts, and the order of its
+/// steps as its source has them. Nothing touches Outlook or a mailbox.
 /// </summary>
 public sealed class LiveOutlookRestartTests
 {
@@ -85,7 +85,7 @@ public sealed class LiveOutlookRestartTests
         Assert.True(LiveOutlookRestart.IsSessionGone(new System.Runtime.InteropServices.COMException("gone", unchecked((int)0x800706BA))));
         Assert.True(LiveOutlookRestart.IsSessionGone(new System.Runtime.InteropServices.COMException("gone", unchecked((int)0x80010108))));
 
-        // Any other failure is a failure of the step, and the stop says so instead of moving on.
+        // Any other failure is the step's own, and the stop says so instead of going on.
         Assert.False(LiveOutlookRestart.IsSessionGone(new System.Runtime.InteropServices.COMException("refused", unchecked((int)0x80004005))));
         Assert.False(LiveOutlookRestart.IsSessionGone(new InvalidOperationException("no")));
         Assert.False(LiveOutlookRestart.IsSessionGone(new TimeoutException("wedged")));
@@ -97,8 +97,8 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void ABoundedStepThatFailsThrowsItsOwnFailure_NotAWrapper()
     {
-        // The stop's catches and the Q149 cells' own look for the step's own failure. Task.Wait handed it on inside
-        // an AggregateException, which none of them looked for (the Q149 smoke on OutlookAI-Indexed, 2026-11-18).
+        // The callers catch the step's own failure. Task.Wait would hand it on inside an AggregateException, which none
+        // of them catches.
         Assert.Throws<ObjectDisposedException>(() =>
             LiveOutlookRestart.Bounded<int>("a step", TimeSpan.FromSeconds(30), () => throw new ObjectDisposedException("session")));
 
@@ -155,7 +155,7 @@ public sealed class LiveOutlookRestartTests
         Assert.Contains("if (!WaitForNoOutlook(RungBudget))", text, StringComparison.Ordinal);
     }
 
-    /// <summary>A call of the gateway while Outlook ends would start another Outlook, and one did (2026-12-29).</summary>
+    /// <summary>A call of the gateway while Outlook ends would start another Outlook.</summary>
     [Fact]
     public void TheDisconnectTestReleasesAPin_ThroughTheCloseThatStartsNoOutlook()
     {
@@ -166,7 +166,7 @@ public sealed class LiveOutlookRestartTests
         Assert.True(ends > 0 && ends < release, "Outlook gets the time to end by itself before anything asks it for its hidden windows");
     }
 
-    // ------------------------------------------------------------------ rule 7, in the order of the rungs
+    // ------------------------------------------------------------------ the steps that end Outlook, in their order
 
     [Fact]
     public void TheStopCountsInspectorsAndOutboxesBeforeItLooksAtAWindow()
@@ -229,8 +229,8 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void TheStartGoesThroughTheShell_SoOutlookInheritsNoHandleOfTheTestHost()
     {
-        // An Outlook the test host created itself inherited the suite's output pipe and held the guest task open
-        // for 50 minutes after the suite had finished (Exchange VM, 2026-11-18).
+        // An Outlook that the test host starts without the shell inherits the output pipe of the tests and holds it open
+        // after they are done. The guest's task then waits for the end of that pipe until its time limit.
         string start = SourceText.MemberBody(
             SourceText.Lines(SourceText.LiveSource("LiveOutlookRestart")), "internal static void StartWindowed(", "    ", "LiveOutlookRestart");
 
@@ -242,8 +242,8 @@ public sealed class LiveOutlookRestartTests
     [Fact]
     public void OutlookStartsInItsOwnFolder_NeverInTheTestHostsWhichTheNextSwapRenames()
     {
-        // Run 20261216-112226 (Exchange VM): an Outlook a test had started ran in the test assembly's folder, under the
-        // guest's src, and was still running when the next run's swap came to rename src.
+        // Windows renames no folder that is some process's current one. An Outlook started in the test assembly's folder,
+        // under the guest's src, and left running would keep the next run from renaming src.
         Assert.Equal(
             @"C:\Program Files\Microsoft Office\root\Office16",
             LiveOutlookRestart.StartFolder(@"C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE"));
@@ -269,7 +269,7 @@ public sealed class LiveOutlookRestartTests
         Assert.Throws<InvalidOperationException>(() => LiveOutlookRestart.QuotedArgument("a\"b"));
     }
 
-    // ------------------------------------------------------------------ one copy (Q154)
+    // ------------------------------------------------------------------ one copy
 
     [Fact]
     public void TheMeasurementStopsAndStartsOutlookThroughTheSharedHelper()
@@ -282,7 +282,7 @@ public sealed class LiveOutlookRestartTests
         Assert.Contains("LiveOutlookRestart.Stop(", stop, StringComparison.Ordinal);
         Assert.Contains("LiveOutlookRestart.EnsureWindowed(", windowed, StringComparison.Ordinal);
 
-        // And no second copy of a rung is left behind there: no Quit, no Explorer closed.
+        // No second copy of a step stands there: no Quit, no Explorer closed.
         string source = string.Join("\n", lines);
         Assert.DoesNotContain("QuitFromAnEmptyClient", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CloseHiddenExplorers", source, StringComparison.Ordinal);

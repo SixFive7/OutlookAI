@@ -6,29 +6,17 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what the first live run on a test guest (2026-10-03, <c>OutlookAI-Unindexed</c>) found
-/// about mail delivery through the guests' local sink, so neither half can quietly come back.
+/// Holds how the live tests wait for mail they send to themselves.
 /// <para>
-/// <b>The arming defect.</b> The mail-sink probe, the Outbox-drained check and the corpus
-/// freshness check were armed by <c>LivePhase1Fixture</c> and nowhere else. Every Phase-1 test
-/// needs the search index, so the unindexed guest's filter selects none of them: that run never
-/// probed its sink, never checked its Outbox and - because the probe is what switches it on -
-/// never let an arrival wait nudge Outlook to fetch. One <c>SendAndReceive</c> per send then
-/// raced the submission, and the sink's own log showed the POP3 fetch closing before the message
-/// was stored, three times; three tests timed out with their mail sitting in the sink. They are
-/// armed now in <see cref="LiveStoreCountTripwire.EnsureBaseline"/>, the funnel every guarded
-/// collection's fixture passes.
+/// On a test guest mail goes to a local sink and comes back through a POP3 fetch. One <c>SendAndReceive</c> right after
+/// a send can finish its fetch before the sink has stored the mail, and then nothing asks again in time: the test times
+/// out while its mail lies in the sink. So every wait asks Outlook again while it waits
+/// (<see cref="LiveInboxArrival"/>). It does that only once the sink has been probed, and the probe stands in
+/// <see cref="LiveStoreCountTripwire.EnsureBaseline"/>, which the fixture of every guarded collection calls, whatever
+/// tests the filter selects.
 /// </para>
 /// <para>
-/// <b>The copy defect.</b> Two of those three waited through PRIVATE copies of the arrival loop
-/// that never nudged at all - the sixth and seventh copies of a loop already consolidated once
-/// into <see cref="LiveInboxArrival"/>. Every live test that sends mail now waits through it, or
-/// through <see cref="LiveInboxArrival.NudgeIfDue"/> where it looks for the arrival through the
-/// product instead.
-/// </para>
-/// <para>
-/// Read out of the sources, as <c>LiveEarlyReturnGuardTests</c> does, because the callers are
-/// <c>Category=Live</c> and CI can never run them. Nothing here touches Outlook or a mailbox.
+/// The live tests do not run here, so these tests read their source. Nothing touches Outlook or a mailbox.
 /// </para>
 /// </summary>
 public sealed class LiveDeliveryGuardTests
@@ -49,9 +37,9 @@ public sealed class LiveDeliveryGuardTests
         Assert.True(sink >= 0, "EnsureBaseline no longer arms the mail-sink probe (and with it the delivery nudge)");
         Assert.True(outbox >= 0, "EnsureBaseline no longer checks the Outbox is drained before anything sends");
 
-        // The settings soundness gate stays FIRST (the two Tripwire*Tests reach it from CI only
-        // because nothing ahead of it touches the machine); the sink is probed before COM; the
-        // Outbox is read once COM is up and before the census - before any collection sends.
+        // The check of the settings comes first and touches nothing of the machine, so the T1 tests of it can reach it.
+        // The sink is probed before Outlook is connected. The Outbox is read once Outlook is, and before the census:
+        // before any collection sends.
         Assert.True(soundness >= 0 && soundness < freshness && soundness < sink, "the soundness gate must run first");
         Assert.True(sink < connect, "the sink must be probed before Outlook is connected");
         Assert.True(connect < outbox && outbox < census, "the Outbox must be checked after connecting and before the baseline census");
@@ -123,8 +111,8 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void TheArrivalNudge_FiresOnTheFirstPollAndOnItsCadence()
     {
-        // NudgeIfDue is a no-op unless the machine declares a sink, so what can be pinned without
-        // one is the cadence it gates on: the first poll and every NudgeEveryPolls-th after it.
+        // NudgeIfDue does nothing on a machine without a sink, so only its cadence can be held here: the first poll and
+        // every NudgeEveryPolls-th after it.
         Assert.Equal(5, LiveInboxArrival.NudgeEveryPolls);
         string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static void NudgeIfDue(", "    ", "LiveInboxArrival");
         Assert.Contains("pollsSoFar % NudgeEveryPolls == 0", body, StringComparison.Ordinal);
@@ -134,9 +122,9 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void AMailThatStaysAway_IsLookedForInTheWholeStore_BeforeAnyCleanUpTakesItAway()
     {
-        // A seed stayed away on the Exchange VM on 2026-12-28, and the clean-up after the timeout left nothing to tell
-        // a mail Outlook never sent from one the mail server kept. So the wait itself says where the mail is: at the
-        // time Outlook is asked to deliver again, and in the message of the timeout.
+        // The clean-up after a timeout takes the mail away, and with it the answer to where it stayed: with Outlook,
+        // which never sent it, or on the mail server. So the wait itself says where the mail is: when it asks Outlook
+        // to deliver again, and in the message of the timeout.
         Assert.True(LiveInboxArrival.RealServerDeadlineSeconds > LiveInboxArrival.DeadlineSeconds);
         string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static ComMailBrief WaitFor(", "    ", "LiveInboxArrival");
         Assert.Equal(3, body.Split("WhereItIs(hubStore, subject)").Length);

@@ -12,9 +12,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// One mail of a <c>move_mail</c> or <c>archive_mail</c> batch fails in a way no refusal names, and the answer still
-/// says what became of every mail. Until 2026-12-28 such a failure ended the whole call: a mail Outlook refused to
-/// move for lack of rights lost the new ids of the mails moved before it.
+/// One mail of a <c>move_mail</c> or <c>archive_mail</c> batch fails in a way that no refusal names, and the answer
+/// still says what became of every mail. If such a failure ended the whole call, the new ids of the mails moved before
+/// it would be lost.
 /// </summary>
 public sealed class MoveBatchFailureTests
 {

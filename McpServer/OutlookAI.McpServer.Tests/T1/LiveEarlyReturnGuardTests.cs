@@ -9,55 +9,27 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the maintainer's decision Q76 (2026-09-27): live test classes that could report
-/// GREEN having proved nothing now say so, and cannot quietly go back.
+/// Holds that a live test which finds nothing to test says so. A test that prints a line and returns counts as passed,
+/// so a run that checked nothing would read like one that checked everything.
 /// <para>
-/// <b>The defect.</b> Every one of these printed a line and returned - on every machine, so a run
-/// that exercised nothing read exactly like one that exercised everything:
-/// </para>
-/// <list type="bullet">
-/// <item><c>T2/LiveStaleIndexRowTests</c> - the return taken when the delegate folder tree does not
-/// list the probe folder nested right now, so the locator assertion never ran.</item>
-/// <item><c>T2/LiveDisconnectRecoveryTests</c> - the <c>SKIP:</c> taken when the Outbox is not
-/// provably empty.</item>
-/// </list>
-/// <para>
-/// <b>The fix is the repository's own idiom, not a new one.</b> The first obtains its
-/// population through <see cref="LivePopulationCoverage.Require"/> - a refusal on a Production
-/// profile, a <c>PROVED NOTHING:</c> line on a Portable one, the answer decision 57 settled. The
-/// Outbox branch FAILS on every profile instead, for the reason
-/// <see cref="LiveDisconnectRecoveryTests.OutboxRefusal"/> documents.
+/// A test that misses what it needs asks <see cref="LivePopulationCoverage.Require"/>: it refuses on a Production
+/// profile and prints a <c>PROVED NOTHING:</c> line on a Portable one. A test that stops to protect a person asks
+/// <see cref="LivePopulationCoverage.StandAsideForAUser"/>: it skips with a line on Production, where somebody may be at
+/// the keyboard, and fails everywhere else. An Outbox that is not known to be empty fails on every profile.
 /// </para>
 /// <para>
-/// <b>How it is pinned.</b> The callers are <c>Category=Live</c>, so CI can never run them. What a
-/// pure function can carry is exercised here with the strings the live tests really use. What no
-/// pure function can pin - that the live tests still ASK - is read out of their sources, the
-/// substitute <see cref="LivePopulationCoverageTests"/> already uses. Those reads are exact about
-/// how many guards each method holds, so removing any single guard fails this file; a control
-/// against the pre-Q76 sources fails it too.
+/// The live tests do not run here. What a pure function decides is run here, with the live tests' own strings. That the
+/// live tests call it is read out of their source, with the exact number of guards in each method, so one guard taken
+/// out fails a test here.
 /// </para>
 /// <para>
-/// <b>The maintainer's decision Q101 (2026-10-03) extends it to the rest.</b> The Q57 pattern for
-/// <c>T3/OutlookAvailabilityLiveTests</c> (a healthy Outlook; and a search error, of which only a refusal
-/// passes - question 260), <c>T3/ComHostSupervisionLiveTests</c>
-/// (no COM host spawned), <c>T2/LiveUiSearchBackendTests</c> (a policy-hive value) and
-/// <c>T2/LiveHeadlessGuaranteeTests</c> (no openable hub hit, no conversation). Its INVERSE for the
-/// user-protection stops of <c>T2/LiveDisconnectRecoveryTests</c>:
-/// <see cref="LivePopulationCoverage.StandAsideForAUser"/> skips with a line on Production, where a
-/// person may be at the keyboard, and fails everywhere else. That test also takes its Inspector
-/// and Outbox counts before it looks at windows at all (3(a)), and
-/// <c>T2/LiveStaleIndexRowTests</c> waits a bounded time for the delegate tree before refusing (2(b)).
-/// </para>
-/// <para>
-/// Synthetic names throughout. Nothing touches Outlook, a mailbox or a machine-local settings
-/// file (S6).
+/// Made-up names throughout. Nothing touches Outlook, a mailbox or this machine's settings file.
 /// </para>
 /// </summary>
 public sealed class LiveEarlyReturnGuardTests
 {
     /// <summary>
-    /// A guard call, as it appears at the start of its own line: the
-    /// shared helper, its user-protection inverse, or the bare Production check the older guards call.
+    /// A guard call: the shared helper, the one for a person's protection, or the bare check of the Production profile.
     /// </summary>
     private static readonly Regex GuardCall = new(
         @"\bLivePopulationCoverage\.Require\(|\bLivePopulationCoverage\.StandAsideForAUser\(|\bRequireProductionPopulation\(",
@@ -81,11 +53,7 @@ public sealed class LiveEarlyReturnGuardTests
     private static readonly Regex TestSignature = new(
         @"^    public (?:void|async Task) (?<name>\w+)\(", RegexOptions.CultureInvariant);
 
-    /// <summary>
-    /// A bare <c>return;</c> on its own line - with or without a comment after it. The comment form
-    /// is how two of the returns Q101 converted were written (<c>return; // Outlook was healthy
-    /// here...</c>), and the Q76 reader, which matched only the bare form, could not see them.
-    /// </summary>
+    /// <summary>A bare <c>return;</c> on its own line, with or without a comment after it.</summary>
     private static readonly Regex EarlyReturnLine = new(@"^\s*return;\s*(?://.*)?$", RegexOptions.CultureInvariant);
 
     private static bool IsEarlyReturn(string line)
@@ -102,16 +70,15 @@ public sealed class LiveEarlyReturnGuardTests
     [InlineData("            returned = true;", false)]
     public void TheEarlyReturnReaderSeesTheCommentedFormToo(string line, bool isReturn)
     {
-        // The reader every source-order check here rests on, held to the shapes it must and must
-        // not match - a reader that stopped matching would turn those checks into vacuous passes.
+        // The checks of the order in the sources rest on this reader. One that matched nothing would let them all pass.
         Assert.Equal(isReturn, IsEarlyReturn(line));
     }
 
-    // ================================ 2. the delegate nested-folder probe, with its real decision
+    // ================================ the nested folder of a shared mailbox, with the live test's own decision
 
     /// <summary>
-    /// The guard fires on exactly the leaf-match shapes the old test skipped on, and on no other.
-    /// Each case is <c>|</c>-separated matches of <c>/</c>-separated path segments; empty is none.
+    /// The guard fires when no match lies inside another folder, and only then. Each case is <c>|</c>-separated matches
+    /// of <c>/</c>-separated folder names; empty is no match.
     /// </summary>
     [Theory]
     [InlineData("", 0)]
@@ -126,7 +93,7 @@ public sealed class LiveEarlyReturnGuardTests
             ? Array.Empty<IReadOnlyList<string>>()
             : shape.Split('|').Select(m => (IReadOnlyList<string>)m.Split('/')).ToList();
 
-        // The condition the test used to log "skipped this run" on and return green.
+        // Nothing found, or only folders at the top of the tree: nothing the live test could check.
         bool oldSkip = matches.Count == 0 || matches.All(m => m.Count <= 1);
 
         IReadOnlyList<IReadOnlyList<string>> found = LiveStaleIndexRowTests.NestedPaths(matches);
@@ -166,7 +133,7 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Throws<ArgumentNullException>(() => LiveStaleIndexRowTests.NestedPaths(null!));
     }
 
-    // ============================================================== 3. the Outbox, on every profile
+    // ============================================================== the Outbox, on every profile
 
     [Fact]
     public void AnEmptyOutboxLetsTheScenarioRun()
@@ -196,8 +163,8 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void AnUnreadableOutboxCountFailsTheSameWay()
     {
-        // -1 is CountOutboxItems' "the walk itself failed". Unknown is unsafe under S7, the rule
-        // LiveMailSink.EnsureOutboxDrained keeps as well.
+        // -1 is what CountOutboxItems answers when it could not count. Not known counts as not empty, as in
+        // LiveMailSink.EnsureOutboxDrained.
         string? refusal = LiveDisconnectRecoveryTests.OutboxRefusal(-1);
 
         Assert.NotNull(refusal);
@@ -210,8 +177,8 @@ public sealed class LiveEarlyReturnGuardTests
     {
         string source = SourceText.LiveSource("LiveDisconnectRecoveryTests");
 
-        // The branch: from the S7 Outbox count to the first look at Outlook's windows, which since
-        // Q101 3(a) comes straight after the two counts. Both anchors are code, not comments.
+        // From the count of the Outbox to the first look at Outlook's windows, which comes straight after the two counts.
+        // Both marks are code, not comments.
         int count = source.IndexOf("CountOutboxItems()", StringComparison.Ordinal);
         int close = source.IndexOf(WindowsBaseline, StringComparison.Ordinal);
         Assert.True(count >= 0 && close > count, "the Outbox branch of LiveDisconnectRecoveryTests was not found");
@@ -220,18 +187,19 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Contains("OutboxRefusal(outboxItems)", branch, StringComparison.Ordinal);
         Assert.Contains("Assert.Fail(outboxRefusal)", branch, StringComparison.Ordinal);
 
-        // Neither a skip nor the Production/Portable split: both would let a Portable run pass here.
+        // Neither a skip nor a split by profile: either would let a Portable run pass here.
         Assert.DoesNotContain("return;", branch, StringComparison.Ordinal);
         Assert.DoesNotContain("SKIP", branch, StringComparison.Ordinal);
         Assert.DoesNotContain("RequireProductionPopulation", branch, StringComparison.Ordinal);
         Assert.DoesNotContain("LivePopulationCoverage", branch, StringComparison.Ordinal);
     }
 
-    // ======================================== 4. the population guards: read out of the sources
+    // ======================================== the guards, read out of the sources
 
     /// <summary>
-    /// How many guards each of these test methods holds - EXACT, so removing any single one fails.
-    /// The delegate test has three: its probe can be missing or unlisted, and its folder can be on the server alone.
+    /// The exact number of guards in each of these tests, so that one taken out fails. The test of the shared mailbox has
+    /// three: its probe can be missing from the settings, its folder can be on the server alone, and the folder tree can
+    /// leave it out.
     /// </summary>
     [Theory]
     [InlineData("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName", 3)]
@@ -274,8 +242,7 @@ public sealed class LiveEarlyReturnGuardTests
                     continue;
                 }
 
-                // The k-th early return needs k guards before it. Anything less is a return that
-                // was not preceded by its own refusal-or-announcement: the pre-Q76 shape.
+                // The k-th early return needs k guards before it. With fewer, a test returns without a word.
                 returnsSoFar++;
                 if (guardsSoFar < returnsSoFar)
                 {
@@ -320,8 +287,7 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void TheDelegateGuardIsFedTheNestedPaths()
     {
-        // The delegate test hands the helper the decision this file exercises above, not a second
-        // opinion about which leaf matches count.
+        // The live test hands the helper the decision that the tests above run, not one of its own.
         string delegateTest = string.Join(
             "\n", TestMethodBody("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName"));
         Assert.Contains("NestedPaths(matches)", delegateTest, StringComparison.Ordinal);
@@ -347,11 +313,11 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.DoesNotContain(oldLine, SourceText.LiveSource(type), StringComparison.Ordinal);
     }
 
-    // ============================ 5. Q101, the Q57 pattern: the real strings, through the real helper
+    // ============================ what the live tests hand over, through the real helper
 
     /// <summary>
-    /// Every population Q101 put behind <see cref="LivePopulationCoverage.Require"/>, as the live test
-    /// passes it: the population, what would not run, the remedy, and one phrase the remedy must keep.
+    /// What the live tests hand to <see cref="LivePopulationCoverage.Require"/>: what they look for, what does not run
+    /// without it, the remedy, and one phrase the remedy must keep.
     /// </summary>
     public static IEnumerable<object[]> Q101Populations()
     {
@@ -416,8 +382,8 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     /// <summary>
-    /// Each live guard is fed ITS population, remedy and description - not a neighbour's - so the
-    /// two tests above exercise the strings the live run really prints.
+    /// Each live guard is handed its own strings and not a neighbour's, so the two tests above run what a live run
+    /// prints.
     /// </summary>
     [Theory]
     [InlineData("T3/OutlookAvailabilityLiveTests", "ATransientOutlookState_AnswersFastAndCarriesRetryGuidance",
@@ -457,7 +423,7 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.DoesNotContain(body, l => l.Contains("read.ConversationId != null", StringComparison.Ordinal));
     }
 
-    // ========================================= 6. Q101, the real bug: an error from search passed whatever it was
+    // ========================================= an error of search is no pass
 
     [Fact]
     public void ASearchThatNeitherAnsweredNorWasRefused_Fails()
@@ -471,11 +437,11 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.Contains("Assert.Equal(\"SearchRefused\", error.GetProperty(\"type\").GetString())", joined, StringComparison.Ordinal);
     }
 
-    // ================================ 7. Q101, the inverse: a user-protection stop skips only for a user
+    // ================================ a stop that protects a person skips only where a person may be
 
     /// <summary>
-    /// The user-protection stops of <c>LiveDisconnectRecoveryTests</c>: what the live test says it
-    /// saw (shaped as it builds it), what did not run, and what it means where nobody is.
+    /// The stops of <c>LiveDisconnectRecoveryTests</c> that protect a person: what the test says it saw, what did not
+    /// run, and what the same sight means where nobody is.
     /// </summary>
     public static IEnumerable<object[]> UserProtectionStops()
     {
@@ -550,8 +516,7 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void OnlyAProductionProfileMayHaveAUserAtTheKeyboard()
     {
-        // The one place the inverse decision reads the profile. A value added to LiveMachineProfile
-        // later, before anybody decides what it means, gets the louder answer - a failure.
+        // Any other value, also one added to LiveMachineProfile later, gets the louder answer: a failure.
         foreach (LiveMachineProfile profile in Enum.GetValues<LiveMachineProfile>())
         {
             Assert.Equal(profile == LiveMachineProfile.Production, HubOnlyLiveSettings.For(profile).AUserMayBeAtTheKeyboard);
@@ -577,14 +542,13 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void EveryUserProtectionStopInTheDisconnectTestGoesThroughTheInverse()
     {
-        // Five stops, each through the shared inverse and none through the Production/Portable split
-        // the other way round, and no hand-written SKIP line left anywhere in the scenario.
+        // Five stops, each through the shared helper, and no SKIP line of the test's own.
         string[] body = TestMethodBody(
             "LiveDisconnectRecoveryTests", "OutlookExit_ReleasesHeldRefsInBackground_HealthProbes_GatewayReattaches");
 
         Assert.Equal(5, body.Count(l => l.Contains("LivePopulationCoverage.StandAsideForAUser(", StringComparison.Ordinal)));
 
-        // And no population guard: nothing this scenario needs is a property of the machine.
+        // Nothing this test needs is a property of the machine, so it has no population guard.
         Assert.DoesNotContain(body, l => l.Contains("LivePopulationCoverage.Require(", StringComparison.Ordinal));
         Assert.DoesNotContain(body, l => l.Contains("\"SKIP", StringComparison.Ordinal) || l.Contains("$\"SKIP", StringComparison.Ordinal));
         foreach (string meaning in new[]
@@ -597,14 +561,14 @@ public sealed class LiveEarlyReturnGuardTests
             Assert.Single(body, l => l.Contains(meaning, StringComparison.Ordinal));
         }
 
-        // Our own window is closed before the stop that follows a second one, so a failure on a guest
-        // does not leave it behind.
+        // The test's own window is closed before the stop for a second one, so a failure on a guest leaves no window
+        // behind.
         int close = Array.FindIndex(body, l => l.Contains("WindowProbe.PostClose(ourWindow);", StringComparison.Ordinal));
         int extraWindowStop = Array.FindIndex(body, l => l.Contains("ExtraWindowOnAnUnattendedMachine,", StringComparison.Ordinal));
         Assert.True(close >= 0 && close < extraWindowStop, "our window must be closed before the extra-window stop can fail");
     }
 
-    // ========================================= 8. Q101 3(a): the S7 counts come before the window branch
+    // ========================================= the counts come before the look at the windows
 
     [Fact]
     public void TheInspectorAndOutboxCountsAreTakenBeforeTheTestLooksAtWindows()
@@ -617,23 +581,21 @@ public sealed class LiveEarlyReturnGuardTests
         int baseline = Assert.Single(Enumerable.Range(0, body.Length), i => body[i].Contains(WindowsBaseline, StringComparison.Ordinal));
         int branch = Assert.Single(Enumerable.Range(0, body.Length), i => body[i].Contains("if (baselineWindows.Count > 0)", StringComparison.Ordinal));
 
-        // Exactly once each, and both before the scenario looks at windows: a start with no window
-        // open used to drive Outlook to exit with neither count taken.
+        // Once each, and both before the look at the windows: the test makes Outlook exit whether or not a window is
+        // open, and an unsent compose or a queued mail has to be seen before that.
         Assert.True(inspectors < baseline && outbox < baseline && baseline < branch,
             $"expected both counts before the windows baseline; found inspectors at {inspectors}, outbox at {outbox}, "
             + $"baseline at {baseline}, branch at {branch}");
 
-        // And taken UNCONDITIONALLY: each is a statement at the method body's own indentation, exactly
-        // as written - not nested in a block, and not behind a condition folded into the same line.
+        // Each at the method's own indentation: inside no block, and behind no condition on the same line.
         Assert.Equal("        IReadOnlyList<ComInspectorInfo> inspectors = clock.Step(", body[inspectors - 2]);
         Assert.Equal("        int outboxItems = clock.Step(", body[outbox - 2]);
 
-        // And the Inspector stop is the inverse, not a skip of its own.
         int inspectorStop = Array.FindIndex(body, l => l.Contains("OpenInspectorOnAnUnattendedMachine,", StringComparison.Ordinal));
         Assert.True(inspectorStop > inspectors && inspectorStop < outbox, "the Inspector stop must sit between the two counts");
     }
 
-    // ======================================== 9. Q101 2(b): the delegate tree is waited for, boundedly
+    // ======================================== the wait for the shared mailbox's folder tree
 
     [Fact]
     public void ATreeThatListsTheFolderNestedAtOnceCostsNoWait()
@@ -675,7 +637,7 @@ public sealed class LiveEarlyReturnGuardTests
         Assert.All(clock.Slept, s => Assert.True(s <= Poll));
         Assert.Equal(Budget, listing.Waited);
 
-        // And what it hands on is still empty, so the Production refusal is exactly as before.
+        // What it hands on is still empty, so the refusal on Production still comes.
         IReadOnlyList<IReadOnlyList<string>> nested = LiveStaleIndexRowTests.NestedPaths(listing.Matches);
         Assert.Throws<InvalidOperationException>(() => LivePopulationCoverage.Require(
             HubOnlyLiveSettings.For(LiveMachineProfile.Production), nested, LiveStaleIndexRowTests.NestedPathPopulation,
@@ -717,8 +679,8 @@ public sealed class LiveEarlyReturnGuardTests
     [Fact]
     public void TheBoundIsTheOneDocumented()
     {
-        // The values the runbook and the constants' own justification name. A change is a decision
-        // about how long a Production run waits on Exchange before refusing, so it shows up here.
+        // Exchange can list a shared mailbox's folders minutes late, so a Production run waits this long before it
+        // refuses. Docs/magic-numbers.md names the same values.
         Assert.Equal(300, LiveStaleIndexRowTests.NestedListingWaitSeconds);
         Assert.Equal(15, LiveStaleIndexRowTests.NestedListingPollSeconds);
         Assert.True(LiveStaleIndexRowTests.NestedListingPollSeconds < LiveStaleIndexRowTests.NestedListingWaitSeconds);
@@ -732,7 +694,7 @@ public sealed class LiveEarlyReturnGuardTests
         string[] body = TestMethodBody("LiveStaleIndexRowTests", "DelegateHitsInANestedFolder_AreReadable_ViaTheFlatLeafName");
         string joined = string.Join("\n", body);
 
-        // The live run's own bound, its own clock and a real sleep - each handed to the wait.
+        // The live test hands the wait its own bound, its own clock and a real sleep.
         Assert.Contains("LiveWaitBudget wait = LiveWaitBudget.OfSeconds(NestedListingWaitSeconds);", joined, StringComparison.Ordinal);
         Assert.Contains("            wait.Budget,", body);
         Assert.Contains("            TimeSpan.FromSeconds(NestedListingPollSeconds),", body);
@@ -766,8 +728,8 @@ public sealed class LiveEarlyReturnGuardTests
     }
 
     /// <summary>
-    /// A walk that answers each listing in turn and then repeats the last one - and refuses a
-    /// thousandth call, so a wait that lost its bound fails here instead of hanging the suite.
+    /// A walk that answers each listing in turn and then repeats the last one. It refuses a thousandth call, so a wait
+    /// without a bound fails here instead of hanging the tests.
     /// </summary>
     private static Func<IReadOnlyList<IReadOnlyList<string>>> Walks(params IReadOnlyList<IReadOnlyList<string>>[] listings)
     {
@@ -780,7 +742,7 @@ public sealed class LiveEarlyReturnGuardTests
         };
     }
 
-    /// <summary><c>|</c>-separated matches of <c>/</c>-separated segments, as in the shape theory above.</summary>
+    /// <summary><c>|</c>-separated matches of <c>/</c>-separated folder names, as in the cases above.</summary>
     private static IReadOnlyList<IReadOnlyList<string>> Paths(string shape)
     {
         return shape.Length == 0
@@ -791,8 +753,8 @@ public sealed class LiveEarlyReturnGuardTests
     // ================================================================================== helpers
 
     /// <summary>
-    /// The line where <c>LiveDisconnectRecoveryTests</c> first looks at Outlook's windows - code, not
-    /// a comment, and since Q101 3(a) the line straight after the two S7 counts.
+    /// The line where <c>LiveDisconnectRecoveryTests</c> first looks at Outlook's windows, straight after the two counts.
+    /// Code, not a comment.
     /// </summary>
     private const string WindowsBaseline = "IReadOnlyList<IntPtr> baselineWindows = WindowProbe.VisibleOutlookWindows();";
 

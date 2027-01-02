@@ -6,9 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The pure half of the live runner's <c>-SignatureSettings</c> step as the live tier reads it (Q200 (a), Q201):
-/// which scenario a run's variable names, and how a compose window is told apart against the signatures the step
-/// names. The live test that uses them needs a guest whose Outlook started under the setting; these need nothing.
+/// What needs no Outlook of the live runner's <c>-SignatureSettings</c> step: which scenario a run's variable names, and
+/// which of the step's signatures a compose window holds. The live test that uses it needs a guest whose Outlook started
+/// under the setting.
 /// </summary>
 public sealed class LiveSignatureSettingsStepTests
 {

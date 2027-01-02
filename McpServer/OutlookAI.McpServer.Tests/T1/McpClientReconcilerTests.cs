@@ -11,11 +11,10 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The one pass setup's helper, the add-in at every Outlook start and OutlookAI Settings run, against a
-/// RegisterAI played by its own contract, so no app and no configuration is touched. What it holds is the
-/// maintainer's decision of 2026-12-26: "register the default registerai way (all harnesses no specific
-/// timeouts) by default. Only if the user goes into the gui [...] and there specify a specific harness to be
-/// enabled/disabled do I want these apps to use the advanced registerai options to set that."
+/// The one pass that keeps OutlookAI registered in the AI apps: setup's helper, the add-in at every Outlook start and
+/// OutlookAI Settings run it. By default it registers in every app that RegisterAI knows, and names none. Only an app
+/// that a person switched off is named. RegisterAI is played by <see cref="SimulatedRegisterAi"/>, which keeps to its
+/// contract, so no app and no configuration is touched.
 /// </summary>
 public sealed class McpClientReconcilerTests
 {
@@ -81,7 +80,9 @@ public sealed class McpClientReconcilerTests
 
         public int Forgotten { get; private set; }
 
-        /// <summary>How often a pass said that the copy v3.1.0.325 kept may go.</summary>
+        /// <summary>
+        /// How often a pass said that the copy of Claude Code's configuration that 3.1.0.325 left may go.
+        /// </summary>
         public int OldCopyDropped { get; private set; }
 
         public List<McpClientReconcileResult> Recorded { get; } = new();
@@ -222,7 +223,7 @@ public sealed class McpClientReconcilerTests
         Assert.Equal((install.Server, "prompt", 1200.0), (tool.Codex.Command, tool.Codex.Line, tool.Codex.ToolTimeout!.Value));
     }
 
-    // ===== The copy of Claude Code's configuration that v3.1.0.325 kept (question 289 (a)) =====
+    // ===== The copy of Claude Code's configuration that OutlookAI 3.1.0.325 left =====
 
     /// <summary>Written, already there, or there without its approval: Claude Code has the entry, and the old copy may go.</summary>
     [Theory]
@@ -248,8 +249,8 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
-    /// While Claude Code has no entry of this install's, the copy is let be, also where the other apps got theirs: the
-    /// next pass that registers there takes it away.
+    /// While Claude Code has no entry of this install's, the copy stays, also where the other apps got theirs. The next
+    /// pass that registers there takes it away.
     /// </summary>
     [Theory]
     [InlineData("switched off")]
@@ -296,9 +297,8 @@ public sealed class McpClientReconcilerTests
     // ===== An app nobody here has heard of =====
 
     /// <summary>
-    /// "If at a later date we add more providers and harnesses to registerai I do not want to have to change the
-    /// code of browserai or outlookai other than including the latest registerai." A RegisterAI that knows one app
-    /// more: OutlookAI registers there, and its name, its error and its advice reach everything that shows them.
+    /// A RegisterAI that knows one app more needs no change of OutlookAI's code: OutlookAI registers there, and the
+    /// app's name, its error and its advice reach everything that shows them.
     /// </summary>
     [Fact]
     public void AnAppALaterRegisterAiAddsIsRegisteredAndShown_WithItsNameItsErrorAndItsAdvice()
@@ -343,7 +343,7 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(report.Detail.IndexOf(newcomer.SettingsFail, StringComparison.Ordinal), report.Detail.LastIndexOf(newcomer.SettingsFail, StringComparison.Ordinal));
     }
 
-    // ===== The one seam: the switches become arguments =====
+    // ===== The one place where the switches become arguments =====
 
     [Fact]
     public void TheSwitchesBecomeArgumentsInOneMethod()
@@ -353,7 +353,10 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(new[] { "--except-harness", "codex", "--except-harness", "lumen-9" }, McpClientReconciler.HarnessArguments(new[] { "codex", "lumen-9" }));
     }
 
-    /// <summary>And only there: the option is one constant, one method builds it, and the pass asks the seam once. An app is named for two calls about one app.</summary>
+    /// <summary>
+    /// And nowhere else, so that no other code decides where OutlookAI registers: each option stands in one constant
+    /// that is used once, and the pass asks for the switches' arguments once.
+    /// </summary>
     [Fact]
     public void NoOtherCodeTurnsASwitchIntoAnArgument()
     {
@@ -374,12 +377,12 @@ public sealed class McpClientReconcilerTests
             Assert.DoesNotContain(code, line => line.Contains(gone, StringComparison.Ordinal));
     }
 
-    // ===== A switch per app (the maintainer's choice of 2026-12-27) =====
+    // ===== A switch per app =====
 
     /// <summary>
-    /// The whole life of a switch, in an app nobody here has heard of as much as in Codex: off, the register leaves the
-    /// app out, one unregister for it follows, and a status says what every app holds after it; a later start finds nothing to take out and writes nothing; on, the
-    /// call names nothing again.
+    /// The whole life of a switch, in Codex and in an app that no code here knows. Off: the register leaves the app
+    /// out, one unregister for it follows, and a status says what every app holds after that. A later start finds
+    /// nothing to take out and writes nothing. On: the call names nothing again.
     /// </summary>
     [Theory]
     [InlineData("codex")]
@@ -428,7 +431,10 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(install.Server, app.Command);
     }
 
-    /// <summary>A person's click takes the entry out once, whatever a register read there, and none of what it can meet is a problem.</summary>
+    /// <summary>
+    /// A person's click takes the entry out once, whatever a register read there, and none of what it can meet is a
+    /// problem.
+    /// </summary>
     [Theory]
     [InlineData("nothing", null, McpClientOutcome.NothingToUnregister)]
     [InlineData("somebody else's", @"C:\Tools\outlookai-wrapper.exe", McpClientOutcome.NothingToUnregister)]
@@ -524,7 +530,10 @@ public sealed class McpClientReconcilerTests
         Assert.Empty(switches.Owed);
     }
 
-    /// <summary>A word for a state that this OutlookAI does not know says of an app that is off neither that it holds nothing of ours nor that somebody else's is there.</summary>
+    /// <summary>
+    /// A later RegisterAI can have a word for a state that this OutlookAI does not know. Such an entry may be
+    /// OutlookAI's, so it is taken out of an app that is off.
+    /// </summary>
     [Fact]
     public void AnEntryInAStateALaterRegisterAiAddsIsTakenOutOfAnAppThatIsOff()
     {
@@ -558,8 +567,9 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
-    /// "An id that RegisterAI does not know is a usage error, and then no harness is registered." A switch of an app a
-    /// later RegisterAI added stays as it is when an older OutlookAI is put back, and goes into no call.
+    /// RegisterAI refuses a call with an id that it does not know, and then registers in no app. When an older
+    /// OutlookAI is put back, a switch can be for an app that only the later RegisterAI knew: it goes into no call, and
+    /// stays as it is.
     /// </summary>
     [Fact]
     public void ASwitchOfAnAppThisRegisterAiDoesNotKnowGoesIntoNoCall()
@@ -582,7 +592,10 @@ public sealed class McpClientReconcilerTests
         Assert.Null(tool.Codex.Command);
     }
 
-    /// <summary>Without the list of apps no switch can be passed safely, and a register without it would put an entry back a person switched off.</summary>
+    /// <summary>
+    /// Without the list of apps no switch can be passed safely, and a register without it would put back an entry that
+    /// a person switched off.
+    /// </summary>
     [Fact]
     public void ADescribeWithoutAnAnswerRegistersNothing()
     {
@@ -666,7 +679,10 @@ public sealed class McpClientReconcilerTests
 
     // ===== The time limits =====
 
-    /// <summary>What a build of 2026-12-21 to 2026-12-26 wrote on Codex's entry is found on the entry and taken off, exactly it and nothing else.</summary>
+    /// <summary>
+    /// Builds between two releases wrote two time limits on Codex's entry. A limit of exactly that value comes off, and
+    /// every other one stays.
+    /// </summary>
     [Theory]
     [InlineData(60.0, 700.0, null, null, new[] { "--startup-timeout", "unset", "--tool-timeout", "unset" })]
     [InlineData(60.0, 1200.0, null, 1200.0, new[] { "--startup-timeout", "unset" })]
@@ -705,8 +721,8 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
-    /// The limits come off in a call that names Codex, which an option to leave an app out may not stand beside; and
-    /// they go with the entry where Codex is the one that is off.
+    /// The limits come off in a call of its own that names Codex, because RegisterAI takes no app to leave out beside
+    /// one that is named. Where Codex itself is off, they go with its entry.
     /// </summary>
     [Fact]
     public void OurOldLimitsComeOffBesideAnAppThatIsOff_AndGoWithTheEntryWhereCodexIsThatApp()
@@ -735,7 +751,10 @@ public sealed class McpClientReconcilerTests
         Assert.Null(tool.Codex.Command);
     }
 
-    /// <summary>The call that takes a limit off says the approval again: left out, RegisterAI would approve an entry a person has it off.</summary>
+    /// <summary>
+    /// The call that takes a limit off says the choice about the approval again: without it RegisterAI would approve
+    /// the tools where a person switched that off.
+    /// </summary>
     [Fact]
     public void TakingTheLimitsOffDoesNotApproveWhereAPersonSwitchedThatOff()
     {
@@ -884,8 +903,9 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
-    /// The window called such an entry a problem and said that the next check would point it here, which no check can
-    /// without the app's own program, while the last check said that the app was not found (the release review, 2026-12-28).
+    /// An entry that names an earlier install, of an app that is gone, cannot be pointed here without the app's own
+    /// program. So the window and the last check say the same of it, and it is a problem only where the entry had to
+    /// go.
     /// </summary>
     [Fact]
     public void AnOldEntryWhoseAppIsGoneIsSaidTheSameEverywhere_AndIsAProblemOnlyWhereItHadToGo()
@@ -943,7 +963,10 @@ public sealed class McpClientReconcilerTests
         Assert.Equal(McpClientOutcome.NotAttempted, off.Problem!.Outcome);
     }
 
-    /// <summary>Only an Outlook start sets a missing runtime up; setup's passes follow setup's own try, and a person waits for Settings'.</summary>
+    /// <summary>
+    /// Only an Outlook start sets a missing runtime up: setup has just tried it itself, and a person waits for
+    /// Settings' pass.
+    /// </summary>
     [Theory]
     [InlineData(McpClientPass.Launch, false, true)]
     [InlineData(McpClientPass.Launch, true, false)]
@@ -1059,8 +1082,8 @@ public sealed class McpClientReconcilerTests
     }
 
     /// <summary>
-    /// "For a usage error it names options, so it is for you and not for a person who uses your program": the window gets
-    /// a plain sentence, setup's log and outlook_health get RegisterAI's own words too.
+    /// What RegisterAI says of a usage error names options, which mean nothing to a person. So the window gets a plain
+    /// sentence, and setup's log and outlook_health get RegisterAI's own words too.
     /// </summary>
     [Fact]
     public void ACallRegisterAiDoesNotUnderstandIsAPlainSentenceForAPerson_AndItsOwnWordsInTheLogAndTheHealthTool()
@@ -1090,7 +1113,10 @@ public sealed class McpClientReconcilerTests
         }
     }
 
-    /// <summary>The release before 1.0.0 answers with "client" for "harness": read as nothing, it would say no app is registered.</summary>
+    /// <summary>
+    /// RegisterAI before 1.0.0 writes "client" where later ones write "harness". Read as an answer, that would say that
+    /// no app is registered.
+    /// </summary>
     [Fact]
     public void AnAnswerThatDoesNotSayWhichAppItIsAboutIsNoAnswer()
     {
@@ -1143,9 +1169,8 @@ public sealed class McpClientReconcilerTests
     // ===== Every start, every switch =====
 
     /// <summary>
-    /// From every entry an app can start with and every way the switches can stand: the pass ends with each app as
-    /// the settings say, the next one writes nothing, and no call of either names an app that is switched on
-    /// while all are, or carries a limit.
+    /// From every entry an app can start with and every way the switches can stand: the pass ends with each app as the
+    /// settings say, somebody else's entry stays, the next pass writes nothing, and no call sets a time limit.
     /// </summary>
     [Fact]
     public void FromEveryStartAPassEndsAsTheSettingsSay_TheNextWritesNothing_AndNoCallCarriesALimit()

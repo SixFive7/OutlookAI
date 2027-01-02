@@ -10,51 +10,37 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <see cref="MonotonicClock"/> exists so that a TTL cannot be extended or expired wholesale
-/// by the system clock moving - an NTP correction, a user editing the clock, a VM resuming
-/// from a snapshot. Three things in the product measure elapsed time through it: the send
-/// confirmation token, the body cache, and the sweep/folder-path/store-detail caches.
+/// Holds what every life span measured with <see cref="MonotonicClock"/> rests on: a reading never goes back, whatever
+/// the system's clock does (a time correction, a change by the user, a VM that resumes from a snapshot).
 /// <para>
-/// WHAT CAN BE PROVEN WITHOUT MOVING THE MACHINE'S CLOCK, and it is more than it looks.
-/// The defect the class prevents needs a clock jump to observe, and a test may not cause
-/// one. But the PROPERTY that rules the jump out is checkable here: the wall clock is read
-/// exactly once, into a field that never changes again, and every reading after that is
-/// that fixed anchor plus a stopwatch. A reading composed that way cannot move backwards,
-/// whatever the system clock does, because nothing in it consults the system clock a second
-/// time. So this pins composition and monotonicity, and says plainly which part it cannot
-/// reach.
+/// A test may not move the machine's clock to show that. So it holds what makes a jump impossible: the system's clock
+/// is read once, into a field that never changes, and every reading is that plus a stopwatch.
 /// </para>
 /// <para>
-/// It also pins the OTHER half of the class doc - that the value is a real UTC instant on
-/// the way in, not process uptime and not zero - because that is what lets it drop into the
-/// existing <see cref="DateTime"/>-shaped TTL seams unchanged, and what would make a
-/// mistaken use of it for an absolute instant merely drift rather than be nonsense.
+/// A reading is also a real UTC time, and not the time the process has run, so it fits wherever a
+/// <see cref="DateTime"/> is expected.
 /// </para>
 /// </summary>
 public sealed class MonotonicClockTests
 {
     /// <summary>
-    /// How far the anchored reading may sit from the system clock. Real drift is the sum of
-    /// the clock corrections this process has accepted since its first reading - microseconds
-    /// on a healthy machine, and the whole point of the class when it is not - so a minute is
-    /// loose enough never to flake and tight enough to prove the value is calendar time.
+    /// How far a reading may be from the system's clock. It drifts by every correction that clock got since the first
+    /// reading. A minute is more than a healthy machine needs, and little enough to show that the value is the time of
+    /// day.
     /// </summary>
     private static readonly TimeSpan AnchorDriftAllowance = TimeSpan.FromMinutes(1);
 
     [Fact]
     public void TwoReadingsNeverGoBackwards()
     {
-        // The one property every caller depends on, over enough readings that a ragged
-        // implementation would show. Equality is allowed: DateTime carries 100 ns ticks and
-        // two reads can land inside one.
+        // Equal is allowed: a DateTime counts in steps of 100 ns, and two readings can fall in one.
         DateTime previous = MonotonicClock.UtcNow;
         for (int i = 0; i < 200_000; i++)
         {
             DateTime current = MonotonicClock.UtcNow;
             if (current < previous)
             {
-                // Built only on failure: formatting a message 200,000 times would cost more
-                // than the loop it is checking.
+                // Made only on failure: 200,000 messages would cost more than the loop.
                 Assert.Fail($"reading {i} went backwards: {current:O} after {previous:O}");
             }
 
@@ -65,8 +51,7 @@ public sealed class MonotonicClockTests
     [Fact]
     public void ReadingsFromSeveralThreadsAtOnce_AreStillNeverBackwardsWithinAThread()
     {
-        // Both fields are read without a lock. That is safe only because neither is ever
-        // written after initialisation, which is exactly what this would catch if it changed.
+        // Both fields are read without a lock. That is safe because neither is written after the start.
         Exception? failure = null;
         Thread[] threads = new Thread[4];
         for (int t = 0; t < threads.Length; t++)
@@ -106,8 +91,7 @@ public sealed class MonotonicClockTests
     [Fact]
     public void AReadingIsAUtcInstant_NotProcessUptime()
     {
-        // If this were the stopwatch alone it would read as year 1. The anchor is what makes
-        // it legible in a debugger and droppable into the DateTime-shaped TTL seams.
+        // The stopwatch alone would read as the year 1.
         DateTime reading = MonotonicClock.UtcNow;
 
         Assert.Equal(DateTimeKind.Utc, reading.Kind);
@@ -119,12 +103,8 @@ public sealed class MonotonicClockTests
     [Fact]
     public void TheWallClockIsReadOnce_AndEveryReadingAfterThatIsAnchorPlusStopwatch()
     {
-        // THE COMPOSITION PIN, and the closest a test can get to the failure the class doc
-        // spends two paragraphs on. Read straight off the type: an anchor that is captured
-        // once and a stopwatch that supplies every subsequent movement is what makes a
-        // backwards clock jump unobservable to the callers. Reached by reflection because
-        // the alternative - proving it by moving the machine's clock - is not something a
-        // test may do.
+        // The fields are read by reflection: the other way to prove it is to move the machine's clock, which a test may
+        // not do.
         FieldInfo anchor = FieldOrFail("AnchorUtc");
         FieldInfo since = FieldOrFail("SinceAnchor");
 
@@ -141,10 +121,8 @@ public sealed class MonotonicClockTests
         DateTime reading = MonotonicClock.UtcNow;
         TimeSpan elapsedJustAfter = stopwatch.Elapsed;
 
-        // The reading is anchor + elapsed and nothing else: recomposing it from the two
-        // fields a moment later can only be AHEAD, and only by the time between the two
-        // lines. A reading that consulted the system clock instead would agree here too, so
-        // the assertion below carries the part this cannot: the anchor never moves.
+        // A reading put together from the two fields a moment later can only be ahead, and by no more than the time
+        // between the two lines. A reading of the system's clock would agree here too.
         TimeSpan overshoot = (anchorBefore + elapsedJustAfter) - reading;
         Assert.InRange(overshoot, TimeSpan.Zero, TimeSpan.FromSeconds(1));
 
@@ -158,9 +136,8 @@ public sealed class MonotonicClockTests
     [Fact]
     public void ADifferenceBetweenTwoReadings_MeasuresTheSameElapsedTimeAStopwatchDoes()
     {
-        // What every caller actually uses: the DIFFERENCE. It has to be real elapsed time,
-        // or a 15-minute paging snapshot is not 15 minutes. Compared against an independent stopwatch
-        // rather than against a fixed expectation, so a loaded machine cannot flake it.
+        // What every caller uses is the difference. It is compared with a stopwatch of its own and not with the 60 ms,
+        // because a busy machine sleeps longer.
         Stopwatch independent = Stopwatch.StartNew();
         DateTime start = MonotonicClock.UtcNow;
         Thread.Sleep(60);

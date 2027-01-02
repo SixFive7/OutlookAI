@@ -7,26 +7,20 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the live tier's health gate: with Outlook wedged, the tier must refuse in
-/// milliseconds instead of hanging.
+/// Holds the health check before the live tests: when Outlook does not respond, they refuse at once.
 /// <para>
-/// This is the regression test for the 2026-08-18 incident, where fixture setup sat for 10
-/// and then 15 minutes against an Outlook that could be neither started nor killed, and
-/// the hand-abort that followed skipped the teardown sweep and left 7 tagged items in a
-/// real mailbox.
+/// Without it the fixtures hang in their first call to Outlook, which no time limit can end. A run that somebody then
+/// breaks off skips the clean-up and leaves test mails in the mailbox.
 /// </para>
 /// <para>
-/// Every case here is CI-safe and machine-independent, which is the point: the probe and
-/// the clock are injected, so the refusal path, the settle window and the second opinion
-/// are all provable without an unresponsive Outlook and without waiting out real time. The
-/// two cases that do exercise the real entry point drive it through the same
-/// <c>OUTLOOKAI_COMHOST_LIVENESS</c> override the COM host supervision tests use to force
-/// an observed state.
+/// The probe and the clock are handed in, so no case needs an Outlook that hangs or waits in real time. The two cases
+/// that go through the real entry point set <c>OUTLOOKAI_COMHOST_LIVENESS</c>, which tells a process what to believe
+/// about Outlook.
 /// </para>
 /// </summary>
 public sealed class LiveOutlookPreflightTests
 {
-    /// <summary>A probe that reads a fixed script, remembering how often it was asked.</summary>
+    /// <summary>A probe that follows a fixed script, and remembers how often it was asked and what was waited.</summary>
     private sealed class ScriptedProbe
     {
         private readonly OutlookLivenessState[] _script;
@@ -44,8 +38,7 @@ public sealed class LiveOutlookPreflightTests
 
         public (OutlookLivenessState State, string Detail) Next()
         {
-            // The last entry repeats, so "hung forever" is one element rather than a
-            // guess at how many times the gate will look.
+            // The last entry repeats, so one entry is enough for an Outlook that hangs forever.
             OutlookLivenessState state = _script[Math.Min(Calls, _script.Length - 1)];
             Calls++;
             return (state, "scripted:" + state);
@@ -68,7 +61,6 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void Hung_Refuses()
     {
-        // The whole point: no COM session opened, no fixture constructed, nothing waited on.
         Assert.Equal(LivePreflightVerdict.Refuse, LiveOutlookPreflight.Decide(OutlookLivenessState.Hung));
     }
 
@@ -81,8 +73,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void NotRunning_Proceeds_BecauseTheFixturesAreAllowedToStartOutlook()
     {
-        // The fixtures connect with allowStartingOutlook (S7/D17). Refusing here would
-        // break every run on a machine where Outlook simply is not up yet.
+        // The fixtures may start Outlook themselves (allowStartingOutlook), so a missing Outlook is no reason to refuse.
         Assert.Equal(LivePreflightVerdict.Proceed, LiveOutlookPreflight.Decide(OutlookLivenessState.NotRunning));
     }
 
@@ -102,7 +93,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void HealthyOutlook_CostsOneProbeAndNoWaiting()
     {
-        // The gate runs before every live collection, so the healthy path has to be free.
+        // The check runs before every live collection, so with a healthy Outlook it has to cost nothing.
         ScriptedProbe probe = new(OutlookLivenessState.Responsive);
 
         LiveOutlookPreflight.Require(probe.Next, probe.Record);
@@ -119,7 +110,7 @@ public sealed class LiveOutlookPreflightTests
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
             () => LiveOutlookPreflight.Require(probe.Next, probe.Record));
 
-        // Two looks, one short pause between them, and nothing else spent.
+        // Two looks and one short pause between them.
         Assert.Equal(2, probe.Calls);
         Assert.Equal(new[] { LiveOutlookPreflight.ConfirmationDelayMilliseconds }, probe.Waits);
         Assert.Contains("REFUSING to run the live tier", ex.Message, StringComparison.Ordinal);
@@ -128,32 +119,29 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void TheRefusalSaysWhatIsWrong_WhyItMatters_AndWhatToDo()
     {
-        // A quiet gate would be a worse outcome than the hang: whoever asked for a live run
-        // has to learn from this message alone why they got no tests.
+        // Whoever asked for a live run learns from this message alone why no test ran.
         string message = LiveOutlookPreflight.RefusalMessage("2 of 2 UI windows hung");
 
         Assert.Contains("REFUSING to run the live tier", message, StringComparison.Ordinal);
         Assert.Contains("2 of 2 UI windows hung", message, StringComparison.Ordinal);
         Assert.Contains("not responding", message, StringComparison.OrdinalIgnoreCase);
 
-        // The consequence, so nobody reads this as a flaky gate and reruns it.
+        // The consequence, so that nobody takes the check for a flaky one and runs it again.
         Assert.Contains("sweep", message, StringComparison.OrdinalIgnoreCase);
 
-        // The remedy, and the escape hatch.
+        // The remedy, and the way around the check.
         Assert.Contains("Task Manager", message, StringComparison.Ordinal);
         Assert.Contains(LiveOutlookPreflight.LivenessOverrideVariable, message, StringComparison.Ordinal);
 
-        // House style for every user-visible string in this product: " - ", never an em
-        // dash. Spelled as a code point so this file does not contain what it forbids.
+        // No em dash in a text that a person reads. Written as a code point, so that this file does not hold one.
         Assert.DoesNotContain((char)0x2014, message);
     }
 
     [Fact]
     public void AHungReadingThatClearsOnTheSecondLook_DoesNotRefuse()
     {
-        // Confirm before crying, the same discipline the count tripwire applies to a
-        // suspected loss: one long synchronous operation on the UI thread looks exactly
-        // like a wedge for a moment, and a false refusal would make the gate untrustworthy.
+        // One long operation on Outlook's UI thread looks like a hang for a moment. A refusal for that would make the
+        // check untrustworthy.
         ScriptedProbe probe = new(OutlookLivenessState.Hung, OutlookLivenessState.Responsive);
 
         LiveOutlookPreflight.Require(probe.Next, probe.Record);
@@ -178,8 +166,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void AStartingOutlookThatWedges_IsCaughtWhenItSettles()
     {
-        // The dangerous ordering: it looked like an ordinary cold start and turned out not
-        // to be one. The settle window must not launder that into a proceed.
+        // It looks like an ordinary start and then hangs. The wait for the start must not turn that into a go.
         ScriptedProbe probe = new(OutlookLivenessState.Starting, OutlookLivenessState.Hung);
 
         _ = Assert.Throws<InvalidOperationException>(
@@ -189,8 +176,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void AnOutlookThatNeverFinishesStarting_ProceedsRatherThanRefusing_AndDoesNotSpin()
     {
-        // A slow cold start is not a wedge, so this is not a refusal - but it must also not
-        // poll forever, or the gate becomes the hang it was written to prevent.
+        // A slow start is no hang, so it is not refused. But the wait for it has to end.
         ScriptedProbe probe = new(OutlookLivenessState.Starting);
 
         LiveOutlookPreflight.Require(probe.Next, probe.Record);
@@ -204,9 +190,8 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void WithTheSettleWindowAlreadySpent_AStartingOutlookIsNotWaitedForAgain()
     {
-        // Eight collections ask this gate, and each one asks the free question. Only the
-        // first is allowed to spend the settle window, or the gate itself becomes a
-        // multi-minute delay that a human would reasonably mistake for the hang.
+        // Every live collection asks this check. Only the first may spend the time a starting Outlook gets, or the check
+        // itself would hold a run up for minutes.
         ScriptedProbe probe = new(OutlookLivenessState.Starting);
 
         LiveOutlookPreflight.Require(probe.Next, probe.Record, settleBudgetMilliseconds: 0);
@@ -218,7 +203,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void WithTheSettleWindowAlreadySpent_AWedgeIsStillRefused()
     {
-        // The cheap half of the gate never lapses: Outlook can wedge between collections.
+        // Outlook can hang between two collections, so the look itself, which is free, is taken every time.
         ScriptedProbe probe = new(OutlookLivenessState.Hung);
 
         _ = Assert.Throws<InvalidOperationException>(
@@ -228,12 +213,11 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void TheBudgetsAreProportionate()
     {
-        // Long enough that a real cold start finishes inside it, short enough that a human
-        // watching the run does not mistake the gate itself for the hang.
+        // Long enough for a real cold start, short enough that nobody takes the check itself for a hang.
         Assert.InRange(LiveOutlookPreflight.SettleBudgetMilliseconds, 10_000, 120_000);
         Assert.InRange(LiveOutlookPreflight.SettlePollMilliseconds, 100, 5_000);
 
-        // The second opinion must cost a moment, not a coffee break.
+        // The pause before the second look.
         Assert.InRange(LiveOutlookPreflight.ConfirmationDelayMilliseconds, 500, 10_000);
     }
 
@@ -242,9 +226,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void ForcingHung_RefusesThroughTheRealProbe()
     {
-        // Proves the shipped entry point - real probe, real clock - refuses, on a machine
-        // whose own Outlook may be perfectly healthy or absent. Same seam the T3
-        // supervision tests use to force an observed state.
+        // The real entry point with the real probe and the real clock, whatever this machine's own Outlook is doing.
         string? saved = Environment.GetEnvironmentVariable(LiveOutlookPreflight.LivenessOverrideVariable);
         try
         {
@@ -264,8 +246,7 @@ public sealed class LiveOutlookPreflightTests
     [Fact]
     public void ForcingResponsive_LetsTheTierRunWhateverTheMachineLooksLike()
     {
-        // The documented escape hatch: the message tells the operator to set exactly this,
-        // so it has to work even where the real probe would refuse.
+        // The refusal tells people to set exactly this, so it has to work where the real probe would refuse.
         string? saved = Environment.GetEnvironmentVariable(LiveOutlookPreflight.LivenessOverrideVariable);
         try
         {
@@ -298,9 +279,8 @@ public sealed class LiveOutlookPreflightTests
     [InlineData("99")]
     public void AnUnrecognisedOverrideIsIgnored_RatherThanBecomingAState(string? raw)
     {
-        // "99" is the one that matters: Enum.TryParse accepts any integer, so without the
-        // defined-value check a typo would silently become an undefined liveness state and
-        // the gate would be deciding on nonsense.
+        // Enum.TryParse takes any number. Without the check that the value is defined, "99" would become a state that
+        // does not exist.
         Assert.False(LiveOutlookPreflight.TryReadOverride(raw, out _));
     }
 }

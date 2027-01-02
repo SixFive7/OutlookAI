@@ -6,17 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the rule that decides WHERE a live run gets verified.
+/// Holds the rule that decides after which collection a live run is verified: the last guarded one that the run has.
 /// <para>
-/// The defect it replaces: the store-count tripwire took its baseline in every live
-/// collection fixture and compared it in one, on the strength of that collection being
-/// forced last. Filtered runs - which is how the tier is meant to be used on a test machine,
-/// and what the session log hands the maintainer for the two probes - contain no such
-/// collection, so they paid for a census and never compared it, and reported green.
+/// The tripwire counts the mail of every store before the first live test. If the comparison belonged to one fixed
+/// collection, a filtered run without that collection would never make it, and would report green with mail lost.
 /// </para>
 /// <para>
-/// Pure logic with the run's collection list injected, so CI pins every branch without xunit
-/// having to execute a live tier.
+/// Pure, with the run's list of collections handed in, so no live test has to run.
 /// </para>
 /// </summary>
 public sealed class LiveTierRunPlanTests
@@ -34,9 +30,7 @@ public sealed class LiveTierRunPlanTests
     [Fact]
     public void AFilteredRunOfOneCollection_VerifiesInThatCollection()
     {
-        // This is the whole point: --filter "FullyQualifiedName~LiveDefaultFoldersTests"
-        // selects LivePhase3 alone, and LiveLifecycle - where the only Verify call used to
-        // live - never runs at all.
+        // A filter on one class gives a run of one collection, and that run has to be verified too.
         string[] ordered = { LiveCollections.Phase3 };
 
         Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase3));
@@ -45,8 +39,8 @@ public sealed class LiveTierRunPlanTests
     [Fact]
     public void UnguardedCollectionsAfterTheLastGuardedOne_DoNotDelayVerification()
     {
-        // Non-live collections may sort after a live one. They take no baseline and dispose
-        // nothing the tripwire hears about, so waiting for them would mean waiting forever.
+        // Collections without live tests may come after a live one. They tell the tripwire nothing when they end, so
+        // waiting for them would be waiting forever.
         string[] ordered = { LiveCollections.Phase3, "Test collection for Something.Unrelated" };
 
         Assert.Equal(GuardedCollectionPosition.Last, LiveTierRunPlan.PositionIn(ordered, LiveCollections.Phase3));
@@ -55,8 +49,8 @@ public sealed class LiveTierRunPlanTests
     [Fact]
     public void NoPublishedPlan_IsUnknownRatherThanAssumedLast()
     {
-        // Unknown means "verify now and stay armed", which costs a census per collection and
-        // is the deliberate trade: an unverified run is the outcome that must not happen.
+        // Not known means: verify now and stay armed. That costs a census for each collection; a run that is never
+        // verified costs more.
         Assert.Equal(GuardedCollectionPosition.Unknown, LiveTierRunPlan.PositionIn(null, LiveCollections.Phase1));
         Assert.Equal(
             GuardedCollectionPosition.Unknown,

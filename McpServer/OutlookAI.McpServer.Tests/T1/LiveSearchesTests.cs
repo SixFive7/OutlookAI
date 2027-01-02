@@ -10,9 +10,9 @@ using Xunit.Sdk;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How the live tests ask search again (<see cref="LiveSearches"/>): while a refusal says that time helps or that the same call goes
-/// through, a few times, and then the test fails with the refusal's words - without the subject of a mail that is not the test's own. Every refusal met on the way
-/// is in the output of the run.
+/// How the live tests ask search again (<see cref="LiveSearches"/>): a few times, while a refusal says that time helps or
+/// that the same call goes through. Then the test fails with the refusal's words, without the subject of a mail that is
+/// not the test's own. The output of the run has every refusal met on the way.
 /// </summary>
 public sealed class LiveSearchesTests
 {

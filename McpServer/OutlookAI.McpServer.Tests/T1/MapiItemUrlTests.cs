@@ -6,8 +6,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 URL-grammar tests on synthetic URLs (fabricated SID, example.com store, fabricated
-/// hash). Grammar:
+/// An item's address in the Windows Search index, taken apart, on made-up addresses:
 /// mapi16://{SID}/Store($hash)/StoreType/Folders.../EncodedEntryID[/at=EncodedAttachId:FileName]
 /// </summary>
 public sealed class MapiItemUrlTests
@@ -56,7 +55,7 @@ public sealed class MapiItemUrlTests
         Assert.Equal(parent, url.ParentItemUrl);
         Assert.Equal(new[] { "Archive" }, url.FolderSegments);
 
-        // The decoded EntryID of an attachment URL is the PARENT message id.
+        // The entry id in an attachment's address is that of the mail it is in.
         Assert.True(url.TryDecodeEntryId(out DecodedEntryId? decoded));
         Assert.Equal(EntryIdCodecTests.SyntheticEntryIdHex, decoded!.EntryIdHex);
 

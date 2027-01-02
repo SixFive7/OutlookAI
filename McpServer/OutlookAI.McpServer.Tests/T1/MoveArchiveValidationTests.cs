@@ -7,15 +7,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// D39 pure-logic coverage: move_mail/archive_mail arg validation (pre-COM), the
-/// same-store-guard and target-guard error texts, the EntryID-change advice pin, the
-/// store-relative path derivation, and designated-Archive-folder resolution parsing
-/// against synthetic property values (the live carriers are documented in
-/// <see cref="ArchiveFolderResolution"/>).
+/// The parts of move_mail and archive_mail that need no Outlook: the check of the ids, what the AI is told when a move
+/// is refused, a folder's path within its store, and how the Archive folder's id is read from a property
+/// (<see cref="ArchiveFolderResolution"/>).
 /// </summary>
 public sealed class MoveArchiveValidationTests
 {
-    // ------------------------------------------------------------ ids validation (pre-COM)
+    // ------------------------------------------------------------ the ids, checked before Outlook is asked
 
     [Fact]
     public void MoveIdsCap_IsPinnedAtFifty()
@@ -77,7 +75,7 @@ public sealed class MoveArchiveValidationTests
     [Fact]
     public void DescribeMoveFailure_TargetNotFound_PointsAtACurrentFolderId()
     {
-        // move_mail no longer creates folders (Q134 (i)), so a missing target points at find_folder.
+        // move_mail makes no folder, so for one that is not there it points at find_folder.
         string text = MailService.DescribeMoveFailure("TargetFolderNotFound", "A/B");
         Assert.Contains("A/B", text, StringComparison.Ordinal);
         Assert.Contains("find_folder", text, StringComparison.Ordinal);
@@ -166,18 +164,16 @@ public sealed class MoveArchiveValidationTests
     [InlineData("\\\\My Store\\lone %\\%2", "lone %/%2")]
     public void ToStoreRelativeFolderPath_GivesEachNameBackAsOutlookHoldsIt(string folderPath, string expected)
     {
-        // Outlook's FolderPath escapes %, \ and / inside a name (measured, runbook section 8 item 28: '50% off'
-        // -> '50%25 off', 'back\slash' -> 'back%5Cslash', 'a/b' -> 'a%2Fb', '%2A not a star' -> '%252A not a
-        // star', 'star*' and 'why?' unchanged). Undone exactly, a move into a folder create_folder named 'a/b'
-        // reads the path list_folders and find_folder show - names joined by '/'.
+        // Outlook's FolderPath writes %, \ and / in a name as %25, %5C and %2F, and leaves * and ? as they are
+        // (measured). That is undone exactly, so that a move into a folder called 'a/b' gives the path that
+        // list_folders and find_folder show.
         Assert.Equal(expected, OutlookComSession.ToStoreRelativeFolderPath(folderPath, "My Store"));
     }
 
     [Fact]
     public void ToStoreRelativeFolderPath_StoreNamePrefixCollision_FallsBackToSegmentDrop()
     {
-        // "Ann" must not eat the front of "Ann van Example" - the store name has to be
-        // the WHOLE first segment.
+        // "Ann" must not be taken off the front of "Ann van Example": the store's name has to be the whole first part.
         Assert.Equal("Inbox", OutlookComSession.ToStoreRelativeFolderPath("\\\\Ann van Example\\Inbox", "Ann"));
     }
 
@@ -186,8 +182,8 @@ public sealed class MoveArchiveValidationTests
     [Fact]
     public void ArchiveResolution_Constants_ArePinned()
     {
-        // 39 = the undocumented-but-live-proven OlDefaultFolders archive value; the
-        // fallback carrier is PR_IPM_ARCHIVE_ENTRYID on the store object.
+        // 39 is Outlook's number for the Archive folder, which Microsoft does not document. The property is
+        // PR_IPM_ARCHIVE_ENTRYID.
         Assert.Equal(39, ArchiveFolderResolution.OlFolderArchive);
         Assert.EndsWith("0x35FF0102", ArchiveFolderResolution.ArchiveEntryIdPropertySchema, StringComparison.Ordinal);
     }
@@ -201,8 +197,7 @@ public sealed class MoveArchiveValidationTests
     [Fact]
     public void TryReadEntryIdHex_TooShortBinary_IsRejected()
     {
-        // Live-probed: slot lists end with a 4-byte non-EntryID trailer; anything under
-        // 4 bytes is filler, never an id.
+        // An entry id starts with four bytes of flags, so anything shorter is a filler.
         Assert.Null(ArchiveFolderResolution.TryReadEntryIdHex(new byte[] { 0x00, 0x01, 0x02 }));
         Assert.Null(ArchiveFolderResolution.TryReadEntryIdHex(Array.Empty<byte>()));
     }

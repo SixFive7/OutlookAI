@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What a person chose about the AI apps, read from the stored values (the maintainer's answer of 2026-12-15 to
-/// Q250 and Q252: "if enabled ... and by default it is"; and of 2026-12-26: every app RegisterAI supports), and
-/// what a register carries beside the command for it (<see cref="RegisterAiOptions"/>).
+/// What a person chose about the AI apps, read from the stored values: every app is on unless a person switched it off.
+/// And what a register carries beside the command for it (<see cref="RegisterAiOptions"/>).
 /// </summary>
 public sealed class McpClientSettingsTests
 {
@@ -30,13 +29,13 @@ public sealed class McpClientSettingsTests
     [InlineData(0, null, null, "claude-code")]
     [InlineData(1, null, 0, "codex")]
     [InlineData(0, null, 0, "claude-code codex")]
-    // The add-in's old answer to its question: only its "no" carries over, and only while Claude Code's own
-    // switch was never set. "Never asked" and "yes" are both on.
+    // The add-in's old opt-in for Claude Code: only its "no" counts, and only while Claude Code's own switch was
+    // never used. "Never asked" and "yes" are both on.
     [InlineData(null, 0, null, "claude-code")]
     [InlineData(null, 1, null, "")]
     [InlineData(1, 0, null, "")]
     [InlineData(0, 1, null, "claude-code")]
-    // Codex's switch never looks at the old Claude Code answer.
+    // Codex's switch never looks at that old opt-in.
     [InlineData(null, 0, 1, "claude-code")]
     public void EveryAppIsOnUnlessAPersonTurnedItOff(int? claudeCode, int? legacy, int? codex, string off)
     {
@@ -69,8 +68,8 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
-    /// One switch for every app. Nothing stored is nobody having used it, which shows on - RegisterAI then
-    /// approves where an entry says nothing, and a line somebody wrote stays - and only a person's 0 turns it off.
+    /// One switch for every app. While nobody has used it, it shows as on, and RegisterAI approves where an entry says
+    /// nothing and keeps a line that somebody wrote. Only a person's 0 turns it off.
     /// </summary>
     [Theory]
     [InlineData(null, null, true, "default", "")]
@@ -89,9 +88,9 @@ public sealed class McpClientSettingsTests
     }
 
     /// <summary>
-    /// The two limits OutlookAI once wrote on Codex's entry are found there by their exact value, each on its own.
-    /// Another app's are never OutlookAI's, and an entry RegisterAI gives no limits for - somebody else's, one that
-    /// could not be read - has none to take off.
+    /// The two limits that builds between two releases wrote on Codex's entry are known by their exact value, each on
+    /// its own. A limit in another app is never OutlookAI's, and an entry that RegisterAI gives no limits for (somebody
+    /// else's, or one that could not be read) has none to take off.
     /// </summary>
     [Fact]
     public void OnlyOutlookAIsOwnOldLimitsAreTakenOff()

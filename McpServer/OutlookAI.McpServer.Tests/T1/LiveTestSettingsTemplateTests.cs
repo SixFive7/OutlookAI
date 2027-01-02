@@ -10,47 +10,30 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <c>Testbed/live-test-settings.template.json</c> - the committed, tokens-only template a
-/// test guest's gitignored live-test settings are rendered from - against the live tier's own
-/// loader, so the template cannot drift away from what that loader accepts.
+/// Holds <c>Testbed/live-test-settings.template.json</c>, the committed template from which a test guest's settings for
+/// the live tests are made, to the loader of those settings, so that the two cannot part.
 /// <para>
-/// <b>How the pieces fit.</b> <c>Testbed/host/New-LiveTestSettings.ps1</c> renders the template for
-/// one guest from that guest's section of <c>Testbed/testbed.json</c> and refuses anything the tier
-/// would refuse. <c>Tools/Checks/check-testbed-references.ps1</c> check 8 holds the template's
-/// FIELDS to the documented example's and runs on every pull request. Neither of those can say
-/// whether the rendered shape still LOADS: the renderer re-states the loader's rules in PowerShell,
-/// and a re-statement drifts. This class renders the template with the renderer's own rule - every
-/// value is a double-brace token spelling its own JSON path, replaced by the value at that path, and
-/// a block whose value is null is left out - and hands the result to
-/// <see cref="LiveTestSettings.Parse"/>, then to the admission gate
-/// <see cref="LiveStoreCountTripwire.EnsureBaseline"/> applies before its first COM call
-/// (<see cref="TripwireWatchSoundness.Require"/>, with the same three arguments). It runs whenever the
-/// loader changes, which is exactly when the template could stop loading.
+/// <c>Testbed/host/New-LiveTestSettings.ps1</c> renders the template for one guest from that guest's section of
+/// <c>Testbed/testbed.json</c>, and <c>Tools/Checks/check-testbed-references.ps1</c> check 8 holds the template's
+/// fields to the documented example's. Neither can tell whether the result still loads: the script has the loader's
+/// rules a second time, in PowerShell. So this class renders the template by the script's own rule and hands the result
+/// to <see cref="LiveTestSettings.Parse"/>, and then to <see cref="TripwireWatchSoundness.Require"/>, the gate that
+/// <see cref="LiveStoreCountTripwire.EnsureBaseline"/> applies before its first call to Outlook.
 /// </para>
 /// <para>
-/// <b>The controls are the point.</b> A test that only ever sees a good file passes whether or not
-/// anything is checked. So each refusal the tier makes on a rendered file is driven here too, from
-/// the same render: the unrendered template itself, a file declaring its bystanders only in the
-/// census list, the hub declared a bystander, a half-written block, an indexed list that names a store
-/// the census does not watch or leaves out the hub, and a Production profile without its probes.
+/// A test that sees only good files passes whether or not anything is checked. So each refusal is driven here too, from
+/// the same render.
 /// </para>
 /// <para>
-/// <b>What the tier does NOT refuse, stated because the documents once said it did.</b> A store named
-/// in only one of <c>expectedStoreDisplayNames</c> and <c>bystanderStoreDisplayNames</c> is refused by
-/// the tier only when, left out of the bystander list, it leaves the census nothing it could fail on -
-/// the control below. Otherwise such a store is simply inside the identity-draft grant, which is
-/// exactly the identity account's shape. A bystander left out of the census list is not refused at
-/// all: <see cref="LiveStoreCountTripwire.WatchedStores"/> adds declared bystanders back in,
-/// deliberately (<c>T1/TripwireBystanderStoreTests.TheCensusWatchesEveryDeclaredBystanderEvenOneNoOtherListNames</c>).
-/// The maintainer chose (Q77, 2026-09-24) to correct the documents to that rather than the loader; the
-/// renderer keeps its own stricter convention for guests, and <c>Docs/live-tier-on-the-vm.md</c>
-/// section 2.10 says why.
+/// Two mistakes in the lists of stores are not refused. A store in <c>expectedStoreDisplayNames</c> that is no
+/// bystander may get identity drafts, which is what the identity account needs; it is refused only when it leaves the
+/// census nothing it could fail on. A bystander that is missing from that list is watched all the same, because
+/// <see cref="LiveStoreCountTripwire.WatchedStores"/> adds it. The script is stricter for guests.
 /// </para>
 /// <para>
-/// Synthetic names only - RFC 2606 <c>.invalid</c> addresses and made-up store names. The inputs are
-/// committed: <c>Testbed/testbed.json</c>, whose guest sections name a test guest's synthetic stores
-/// and nothing else, and the synthetic guest's values in <c>Testbed/live-test-settings.synthetic.json</c>.
-/// No machine-local settings file is read, and nothing touches Outlook or a mailbox.
+/// Made-up names only. The values are committed, in <c>Testbed/testbed.json</c> and
+/// <c>Testbed/live-test-settings.synthetic.json</c>. No settings file of this machine is read, and nothing touches
+/// Outlook or a mailbox.
 /// </para>
 /// </summary>
 public sealed class LiveTestSettingsTemplateTests
@@ -65,10 +48,10 @@ public sealed class LiveTestSettingsTemplateTests
 
     private const string NoFailableStore = "NO STORE THIS CENSUS WATCHES CAN PRODUCE A FAILURE";
 
-    /// <summary>How many token fields the template carries: the renderer's self-test and check 8 count the same.</summary>
+    /// <summary>How many token fields the template has. The renderer's self-test and check 8 count the same.</summary>
     private const int TemplateFieldCount = 24;
 
-    /// <summary>The synthetic guest's hub population manifest - named after a synthetic population id.</summary>
+    /// <summary>The synthetic guest's manifest of its hub's population.</summary>
     private const string HubManifest = @"C:\OutlookAI-Q5\corpus-hub-synthetic.jsonl";
 
     private readonly ITestOutputHelper _output;
@@ -88,13 +71,10 @@ public sealed class LiveTestSettingsTemplateTests
     }
 
     /// <summary>
-    /// What a guest's section of testbed.json holds, for a four-store INDEXED guest: hub, corpus,
-    /// plain bystander, and an identity account left out of the bystander list on purpose
-    /// (Docs/live-tier-on-the-vm.md section 2.8b) - and left out of the INDEXED list too, which is
-    /// what the watched/indexed split exists to be able to say. A committed fixture,
-    /// <c>Testbed/live-test-settings.synthetic.json</c>, which <c>Testbed/host/New-LiveTestSettings.ps1</c>'s
-    /// self-test renders the template with too: one copy of the values for both (the code-sharing
-    /// survey's T16). Read afresh for every caller, which may change what it gets.
+    /// The values of an indexed guest with four stores: hub, corpus, a plain bystander, and an identity account that
+    /// stands neither in the list of bystanders nor in that of indexed stores. They are in a committed file that the
+    /// self-test of <c>Testbed/host/New-LiveTestSettings.ps1</c> uses too. Read anew for every caller, because a caller
+    /// may change them.
     /// </summary>
     private static JsonObject SyntheticValues()
     {
@@ -104,11 +84,9 @@ public sealed class LiveTestSettingsTemplateTests
     }
 
     /// <summary>
-    /// The renderer's substitution rule, restated: a token is replaced, quotes included, by the JSON
-    /// value at the path it spells; a block whose value is null is left out; notes are not carried.
-    /// It asserts the rule's one precondition as it goes - that every template value IS the token
-    /// for its own path - because a token in the wrong slot would otherwise render a plausible file
-    /// with a value in the wrong field.
+    /// The renderer's rule: a token is replaced, quotes included, by the JSON value at the path it spells; a block
+    /// whose value is null is left out; notes are not carried over. It asserts that every token spells its own path,
+    /// because a token in the wrong place would put a plausible value in the wrong field.
     /// </summary>
     private static string Render(string templateJson, JsonObject values)
     {
@@ -152,7 +130,7 @@ public sealed class LiveTestSettingsTemplateTests
         return LiveTestSettings.Parse(Render(TemplateText(), values));
     }
 
-    /// <summary>The gate EnsureBaseline applies before any COM call, with the arguments it uses.</summary>
+    /// <summary>The gate that EnsureBaseline applies before any call to Outlook, with the arguments it uses.</summary>
     private static TripwireWatchReport Admit(LiveTestSettings settings)
     {
         return TripwireWatchSoundness.Require(
@@ -181,9 +159,8 @@ public sealed class LiveTestSettingsTemplateTests
     }
 
     /// <summary>
-    /// True for the Exchange test VM's section: the VM testbed.json's exchangeVm block names, which must
-    /// also be the one section declaring machineProfile ExchangeGuest or, since 2026-10-08, ExchangeTestAccount -
-    /// the two records cannot part.
+    /// True for the section of the Exchange test VM: the one that testbed.json's <c>exchangeVm</c> names. It must also
+    /// be the one section with an Exchange machine profile, so that the two records cannot part.
     /// </summary>
     private static bool IsTheExchangeVm(KeyValuePair<string, JsonNode?> section)
     {
@@ -215,8 +192,7 @@ public sealed class LiveTestSettingsTemplateTests
         {
             if (entry.Key.StartsWith('_'))
             {
-                // A note that spelled a token would look like an unreplaced one to anything scanning
-                // for them, so the notes describe tokens in words.
+                // A search for unreplaced tokens would find one in a note too, so the notes describe them in words.
                 Assert.DoesNotContain("{{", entry.Value!.GetValue<string>(), StringComparison.Ordinal);
                 continue;
             }
@@ -307,11 +283,8 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void WithEveryOptionalBlockDeclaredAbsent_ItLeavesThemOut_AndStillLoadsAndIsAdmitted()
     {
-        // Every optional block absent: an UNINDEXED guest (no index, so no indexed store, no probe
-        // term and no subject-only probe) whose tier profile mounts no corpus, before its sink is
-        // declared - the guests get one (Q71, Docs/live-tier-on-the-vm.md section 1.4), declared once
-        // it reports SINK-READY. Blocks are left OUT, not written as null: absent is the documented
-        // shape, and the loader's default path.
+        // A guest without an index, whose profile has no corpus and whose sink is not declared yet. The blocks are left
+        // out and not written as null, which is the documented shape.
         JsonObject values = SyntheticValues();
         values["indexedStoreDisplayNames"] = new JsonArray();
         values["probeTerm"] = string.Empty;
@@ -331,7 +304,7 @@ public sealed class LiveTestSettingsTemplateTests
         Assert.Empty(settings.IndexedStores);
         Assert.True(Admit(settings).Usable);
 
-        // ...and an index test on it refuses, rather than iterating an empty list and passing.
+        // An index test on it refuses instead of passing over an empty list.
         Assert.Throws<InvalidOperationException>(() => settings.RequireIndexedStores());
     }
 
@@ -340,18 +313,16 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void TheUnrenderedTemplateItself_IsRefusedByTheLoader()
     {
-        // The template must never be mistaken for a settings file: copied into live-fixtures as it
-        // stands, it has to stop the tier rather than load as something.
+        // Copied to where the settings belong as it stands, the template has to stop the live tests.
         Assert.ThrowsAny<JsonException>(() => LiveTestSettings.Parse(TemplateText()));
     }
 
     [Fact]
     public void StoresDeclaredOnlyInTheCensusList_LeaveNothingPoliced_AndTheTierRefuses()
     {
-        // A bystander declared in only one of the two lists - the census list - is not a bystander:
-        // it is inside the identity-draft grant. With every would-be bystander in that state the
-        // census has nothing it could fail on, and the tier refuses. The file itself LOADS, which is
-        // asserted first, so this is the admission gate refusing and not a malformed document.
+        // A store that only the census list names is no bystander: the tests may write identity drafts there. With
+        // every other store like that the census has nothing it could fail on, and the run is refused. The file itself
+        // loads, which is asserted first, so this is the gate that refuses and not a malformed file.
         JsonObject values = SyntheticValues();
         values["bystanderStoreDisplayNames"] = new JsonArray();
 
@@ -426,9 +397,8 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void ABlankHubPopulationManifest_IsRefusedByTheLoader_AndAnAbsentOneIsTheMaintainersShape()
     {
-        // Blank is a mistake - it would make the frontier test look for a manifest nobody named. Absent
-        // is a machine whose hub holds no generated population, which is the maintainer's own; the
-        // frontier test then says what it could not prove rather than reading anything.
+        // A blank value is a mistake: the frontier test would look for a manifest that nobody named. No value is a
+        // machine whose hub has no generated mail; the frontier test then says what it could not prove.
         JsonObject values = SyntheticValues();
         values["hubPopulationManifestPath"] = " ";
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => Load(values));
@@ -444,10 +414,9 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void EveryCommittedGuest_NamesItsOwnHubPopulationsManifest()
     {
-        // The per-run hub rebuild (Testbed/guest/Reset-HubPopulation.ps1) reads the population id off
-        // the manifest's name, and the frontier test reads the manifest to refuse a stale hub. Both
-        // depend on this path naming THIS guest's hub population - held against the ids
-        // corpusIdConvention.populations assigns, so the two records cannot part.
+        // Reset-HubPopulation.ps1 takes the population's id from the manifest's name, and the frontier test refuses a
+        // hub that does not fit its manifest. So this has to be the guest's own, by the id that
+        // corpusIdConvention.populations gives.
         string path = Path.Combine(RepoPaths.RepoRoot(), "Testbed", "testbed.json");
         JsonArray populations = JsonNode.Parse(File.ReadAllText(path))!["corpusIdConvention"]!["populations"]!["assigned"]!.AsArray();
 
@@ -470,7 +439,7 @@ public sealed class LiveTestSettingsTemplateTests
 
         Assert.Equal(2, guests);
 
-        // And the documented example models the indexed guest's.
+        // And the documented example has the indexed guest's.
         JsonObject example = JsonNode.Parse(File.ReadAllText(ExampleLiveSettings.FilePath))!.AsObject();
         Assert.Equal(
             Guests()["OutlookAI-Indexed"]!["hubPopulationManifestPath"]!.GetValue<string>(),
@@ -480,9 +449,8 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void AProductionProfileWithoutItsProbes_IsRefused_AndWithThemTheLoaderAcceptsTheShape()
     {
-        // The template now carries both probe fields, so it is the LOADER'S rule that refuses a
-        // Production profile without them - not a gap in the template. The renderer still refuses
-        // Production for a guest, but as a decision (testbed.json's _decided), and says so.
+        // It is the loader that refuses a Production profile without its probes. The renderer refuses Production for
+        // any guest.
         JsonObject values = SyntheticValues();
         values["machineProfile"] = "Production";
         values["probeTerm"] = string.Empty;
@@ -501,10 +469,9 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void EveryFilledGuestSectionOfTestbedJson_RendersLoadsAndIsAdmitted()
     {
-        // The renderer checks a guest's values against its own restatement of the loader's rules.
-        // This pushes them through the loader itself, so a restatement that has drifted cannot let a
-        // committed guest through. A section still holding a placeholder is one the renderer refuses
-        // outright; it is reported here as waiting rather than rendered.
+        // The renderer checks a guest's values by its own copy of the loader's rules. This takes them through the
+        // loader itself. The renderer refuses a section that still has a placeholder, so here it is only named as
+        // waiting.
         string template = TemplateText();
         List<string> guests = new();
         List<string> waiting = new();
@@ -540,10 +507,8 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void TheCommittedProbeValues_AreTheGeneratorsOwn_OnTheIndexedGuestAndAbsentOnTheOther()
     {
-        // probeTerm and three of subjectOnlyProbe's fields are DECISIONS recorded in testbed.json,
-        // and the decision is "whatever the population generator puts in the hub". Held equal here so
-        // the two can never quietly part - a guest carrying a term the hub does not contain would fail
-        // six index tests somewhere far from the cause.
+        // A probe term that is not in the hub's generated mail would fail six index tests, far from the cause. So the
+        // committed values are held to what the generator puts there.
         CorpusSubjectOnlyProbe generated = new CorpusPlan(
             new CorpusPlanOptions("hub-check", 1, new DateTime(2026, 9, 24, 0, 0, 0, DateTimeKind.Utc))
             {
@@ -562,8 +527,8 @@ public sealed class LiveTestSettingsTemplateTests
             JsonObject values = section.Value!.AsObject();
             if (IsTheExchangeVm(section))
             {
-                // A real mailbox: no generated population, so no probe term and no subject-only probe -
-                // one would have to be read out of its owner's mail (Testbed/README.md section 4e).
+                // A real mailbox without generated mail. A probe would have to be read out of its owner's mail, so it
+                // has none.
                 Assert.Equal(string.Empty, values["probeTerm"]!.GetValue<string>());
                 Assert.Null(values["subjectOnlyProbe"]);
                 Assert.Null(values["hubPopulationManifestPath"]);
@@ -591,7 +556,7 @@ public sealed class LiveTestSettingsTemplateTests
 
         Assert.Equal(1, indexedGuests);
 
-        // And the documented example models the same values.
+        // And the documented example has the same values.
         JsonObject example = JsonNode.Parse(File.ReadAllText(ExampleLiveSettings.FilePath))!.AsObject();
         Assert.Equal(CorpusPopulation.ProbeTerm, example["probeTerm"]!.GetValue<string>());
         Assert.Equal(generated.FolderPath, example["subjectOnlyProbe"]!["folderPath"]!.GetValue<string>());
@@ -602,14 +567,9 @@ public sealed class LiveTestSettingsTemplateTests
     [Fact]
     public void TheIndexedGuestsCorpus_DeclaresOnlyThe30And60DayWindows_AndStaysFreshUntilTheDateItsNoteGives()
     {
-        // Decided on the maintainer's behalf 2026-10-03 (D103 of Docs/overnight-review-2026-10-03.md;
-        // Docs/live-tier-on-the-vm.md section 4.2d): the indexed guest's 160,000-item corpus declares
-        // the 30- and 60-day windows, not the example's 7, 30 and 60. No live test asks that corpus a
-        // question by window, and a declared 7-day window made T2/LiveCorpusFreshness refuse the whole
-        // tier a week after every rebuild. Held here so the windows, and the expiry testbed.json's note
-        // states, cannot quietly part from the corpus they describe - the same computation the tier
-        // makes at start, against the committed seed, anchor and count, with no shift applied (a
-        // rebuilt corpus carries none).
+        // The indexed guest's corpus has no window of 7 days. No live test asks for one, and with it
+        // LiveCorpusFreshness would refuse every live test from a week after the corpus's newest mail. This is the
+        // check that a run makes at its start, on the committed seed, anchor and count.
         JsonObject corpus = Guests()["OutlookAI-Indexed"]!["corpus"]!.AsObject();
         int[] windows = corpus["windowDays"]!.AsArray().Select(n => n!.GetValue<int>()).ToArray();
         Assert.Equal(new[] { 30, 60 }, windows);
@@ -620,19 +580,19 @@ public sealed class LiveTestSettingsTemplateTests
             corpus["corpusId"]!.GetValue<string>(), corpus["seed"]!.GetValue<long>(), anchor));
         int count = corpus["itemCount"]!.GetValue<int>();
 
-        // Fresh through 2026-11-01: the newest item, 2026-10-02T23:59:16Z, is still inside 30 days.
+        // The newest mail is of 2026-10-02T23:59:16Z, so it is inside 30 days until the end of 2026-11-01.
         var lastFreshMinute = new DateTime(2026, 11, 1, 23, 59, 0, DateTimeKind.Utc);
         Assert.Equal(
             CorpusFreshnessVerdict.Fresh,
             CorpusFreshness.Evaluate(plan, count, TimeSpan.Zero, lastFreshMinute, windows).Verdict);
 
-        // From 2026-11-02 the 30-day window is empty and the tier refuses until a rebuild.
+        // A day later the 30-day window is empty, and a run is refused.
         CorpusFreshnessReport expired = CorpusFreshness.Evaluate(
             plan, count, TimeSpan.Zero, new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc), windows);
         Assert.Equal(CorpusFreshnessVerdict.WindowsEmptied, expired.Verdict);
         Assert.Equal(new[] { 30 }, expired.EmptiedWindowDays);
 
-        // And what the decision avoided: the example's windows refuse from a week after the newest item.
+        // With the example's windows it would be refused from a week after the newest mail.
         int[] exampleWindows = JsonNode.Parse(File.ReadAllText(ExampleLiveSettings.FilePath))!
             ["corpus"]!["windowDays"]!.AsArray().Select(n => n!.GetValue<int>()).ToArray();
         Assert.Contains(7, exampleWindows);

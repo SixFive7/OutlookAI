@@ -6,15 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what a machine must declare before the live tier will run on it.
-/// <para>
-/// The settings file is gitignored and machine-specific, so nothing about it can be checked
-/// by reading the repository. These tests pin the VALIDATION instead, which is the part that
-/// decides whether a second machine can be configured at all: before the machine profile
-/// existed, every machine had to supply an index probe term and a hand-curated population of
-/// real mail with a term in the subject and not in the body. A dedicated test machine has
-/// neither, and a requirement that cannot be met honestly gets met dishonestly.
-/// </para>
+/// Holds what a machine must declare before the live tests run on it. The settings file is not in the repository, so
+/// its check is held here. A test machine without a search index or real mail can supply neither a probe term nor a
+/// mail with a word in its subject alone, and a demand for them would only be met with made-up values.
 /// </summary>
 public sealed class LiveTestSettingsTests
 {
@@ -50,9 +44,8 @@ public sealed class LiveTestSettingsTests
     [Fact]
     public void APortableMachine_NeedsOnlyAHubAndTheStoresToWatch()
     {
-        // No probeTerm, no subjectOnlyProbe: a machine with no search index and no real mail
-        // cannot supply either, and inventing them is how a test starts failing far away from
-        // the mistake.
+        // No probeTerm and no subjectOnlyProbe: a machine without a search index and real mail has neither, and made-up
+        // ones fail a test far away from the mistake.
         LiveTestSettings.Validate(Portable());
     }
 
@@ -90,8 +83,8 @@ public sealed class LiveTestSettingsTests
     [Fact]
     public void AHalfWrittenProbeBlock_IsRefusedEvenOnAPortableMachine()
     {
-        // Absent means "this machine has no such population". Three fields out of four means
-        // somebody stopped halfway, and it would read as configured while behaving as absent.
+        // Absent means that this machine has no such mail. Three fields out of four mean that somebody stopped halfway:
+        // it reads as configured and behaves as absent.
         LiveTestSettings settings = Portable();
         settings.SubjectOnlyProbe = CompleteProbe();
         settings.SubjectOnlyProbe.SenderFragment = string.Empty;
@@ -118,8 +111,8 @@ public sealed class LiveTestSettingsTests
     [Fact]
     public void Describe_NamesTheProfileAndWhetherTheOptionalBlocksArePresent()
     {
-        // Printed at the top of a live run, so a run pointed at the wrong machine's settings
-        // says so before it touches a mailbox rather than being inferred afterwards.
+        // Printed at the top of a live run, so that a run with another machine's settings shows it before it touches a
+        // mailbox.
         string portable = Portable().Describe();
         Assert.Contains("machineProfile=Portable", portable, StringComparison.Ordinal);
         Assert.Contains("probeTerm=none", portable, StringComparison.Ordinal);

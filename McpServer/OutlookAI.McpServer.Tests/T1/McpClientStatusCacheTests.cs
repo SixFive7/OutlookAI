@@ -9,10 +9,9 @@ using Docs = OutlookAI.McpServer.Tests.RegisterAiDocuments;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The RegisterAI reading outlook_health shows (Q246; the coordinator's rule of 2026-12-15, under the
-/// maintainer's): never taken inside a call, at most ten minutes old, one new reading at a time and,
-/// across the user's processes, one at a time too. A store in memory, a clock and a background queue
-/// the test runs itself stand in for the registry, the time and the thread pool.
+/// The reading of RegisterAI that outlook_health shows: never taken inside a call, at most ten minutes old, and taken
+/// by one at a time, across the user's processes too. A store in memory, a clock and a queue that the test runs itself
+/// stand in for the registry, the time and the thread pool.
 /// </summary>
 public sealed class McpClientStatusCacheTests
 {
@@ -185,7 +184,10 @@ public sealed class McpClientStatusCacheTests
         Assert.Equal(1, rig.Store.Writes);
     }
 
-    /// <summary>OutlookAI Settings wait for the answer: for a pass that is going, whose own reading they then show, and else for a new one.</summary>
+    /// <summary>
+    /// OutlookAI Settings waits for the answer: for a pass that is going, whose own reading it then shows, and else for
+    /// a new one.
+    /// </summary>
     [Fact]
     public void APersonWaitsForTheReading_AndGetsTheOneOfThePassThatRan()
     {

@@ -11,8 +11,8 @@ using static OutlookAI.McpServer.Tests.SearchWorld;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The repair that moves the mails Windows Search cannot read out of the way (question 260). It looks them up itself, moves those
-/// and no others, and never touches a folder that mail is sent from.
+/// The repair that moves the mails Windows Search cannot read out of the way. It looks them up itself, moves those and
+/// no others, and never touches a folder that mail is sent from.
 /// </summary>
 [Trait("TimeZone", "Machine")]
 public sealed class MoveUnreadableMailTests
@@ -136,8 +136,8 @@ public sealed class MoveUnreadableMailTests
     }
 
     /// <summary>
-    /// More than the refusal named, so what the user said up front was not about each of them, and the index can have lost them:
-    /// the number and the warning come before one is moved.
+    /// There are more than the refusal named, so what the user said up front was not about each of them, and the index
+    /// can have lost them: the number and the warning come before one is moved.
     /// </summary>
     [Fact]
     public void MoreMailsThanTheRefusalNamed_AreHeldBackOnceWithTheNumber_AlsoWithWordsUpFront()
@@ -174,7 +174,10 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal("done", service.FixSearch(Move(inbox, Words)).Status);
     }
 
-    /// <summary>A bounce the index lacks keeps the search refused as a mail does, so the repair takes it along; move_mail stays with mails.</summary>
+    /// <summary>
+    /// A bounce that the index lacks keeps the search refused as a mail does, so the repair takes it along. move_mail
+    /// moves mails only.
+    /// </summary>
     [Fact]
     public void AnItemThatIsNoMail_IsMovedToo_ThoughMoveMailDoesNotPutItBack()
     {
@@ -274,7 +277,7 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal(("done", 2), (service.FixSearch(Move(inbox)).Status, Aside(inbox).InOutlook.Count));
     }
 
-    /// <summary>The user answers when he is back, and what he said yes to is as it was.</summary>
+    /// <summary>The user may answer late, and what the yes was given for is still as it was.</summary>
     [Fact]
     public void AYesThatComesAnHourLater_StillMovesThem()
     {
@@ -374,7 +377,10 @@ public sealed class MoveUnreadableMailTests
 
     // ================================================================ mail that is still to be sent
 
-    /// <summary>A folder below Drafts, and one of which Outlook does not say whether it is one: Drafts itself a search has from Outlook, whatever the index holds.</summary>
+    /// <summary>
+    /// A folder below Drafts, and one of which Outlook does not say whether mail is sent from it. Drafts itself is not
+    /// here: a search reads it from Outlook, whatever the index holds.
+    /// </summary>
     [Theory]
     [InlineData("Drafts/Offers", true)]
     [InlineData("Offers", null)]
@@ -401,7 +407,10 @@ public sealed class MoveUnreadableMailTests
             refused.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A search answers over Drafts and names no repair for it. Asked for all the same, the repair finds the mail and leaves it.</summary>
+    /// <summary>
+    /// A search answers over Drafts and names no repair for it. Asked for all the same, the repair finds the mail and
+    /// leaves it.
+    /// </summary>
     [Fact]
     public void DraftsItself_IsNotRepairedEither_ThoughNoSearchRefusesForIt()
     {
@@ -553,8 +562,8 @@ public sealed class MoveUnreadableMailTests
     }
 
     /// <summary>
-    /// The index files a shared mailbox's folders by their name alone, so two of one name are one place there. The refusal names
-    /// both, and offers the repair for the one that holds the mail.
+    /// The index files a shared mailbox's folders by their name alone, so two of one name are one place there. The
+    /// refusal names both, and offers the repair for the one that holds the mail.
     /// </summary>
     [Fact]
     public void OfTwoFoldersTheIndexCannotTellApart_OnlyTheOneThatHoldsTheMailIsRepaired()
@@ -625,7 +634,10 @@ public sealed class MoveUnreadableMailTests
         Assert.Empty(service.Search(Request()).Hits);
     }
 
-    /// <summary>What so many unreadable mails can mean does not change with how they are spread over two folders the index files as one.</summary>
+    /// <summary>
+    /// What so many unreadable mails can mean does not change with how they are spread over two folders that the index
+    /// files as one.
+    /// </summary>
     [Fact]
     public void ManyOverTwoFoldersOfOneName_AreMovedOnlyAfterTheWarning_ThoughEachFolderHasFew()
     {

@@ -10,100 +10,47 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the live tier's own inventory, by reflection over this assembly, so the tier cannot
-/// be narrowed by accident.
+/// Holds the live tests' own inventory, read from this assembly's attributes and compiled code, so that no live test gets
+/// past the guards on a mailbox and no run loses tests without a word.
 /// <para>
-/// <b>The problem these solve.</b> The live tier is excluded from CI, so nothing about it is
-/// checked by running it. Two ways it had already gone wrong silently: three live classes
-/// belonged to no collection at all and therefore passed through no census, no health
-/// preflight and no store-count tripwire; and every live test was selectable only as one
-/// undifferentiated <c>Category=Live</c> blob, so moving the runnable ones to a dedicated
-/// test machine could only be done by naming them in a filter string that nothing would ever
-/// check again.
+/// <c>Category=Live</c> says that a test needs an Outlook. <c>Requires</c>, on the method, says what the machine must
+/// have for it, from the closed list <see cref="AllCapabilities"/>. Where a test can run follows from that list and is
+/// written down nowhere else, so the two cannot disagree.
 /// </para>
 /// <para>
-/// <b>The mechanism: TWO axes, and the second one carries everything.</b> <c>Category=Live</c>
-/// says "this test needs a mailbox" - it is the CI gate, and it survives not because of the
-/// VM but because CI runs on a GitHub Windows runner with no Outlook at all. <c>Requires</c>
-/// says WHAT of a machine the test needs, from a closed vocabulary
-/// (<see cref="AllCapabilities"/>), and it is declared <b>per method</b>. Everything else -
-/// which bucket a test is in, whether it can leave the maintainer's box - is COMPUTED from
-/// that list and never written down twice.
-/// </para>
-/// <para>
-/// <b>Three buckets, computed, not declared.</b> <b>CI</b> = no <c>Category=Live</c>, needs no
-/// mailbox. <b>VM</b> = live, and every capability it names is one the dedicated test VM can be
-/// given. <b>Production-only</b> = live, and it names something the VM cannot be given - which
-/// today is <c>DelegateStore</c> and nothing else: delegate mailboxes are indexed WITHOUT folder
-/// nesting, a local PST cannot fake that, and faking it would manufacture confidence in the
-/// one area this product has most often been surprised by.
-/// </para>
-/// <para>
-/// <b>There used to be a third axis, <c>LiveTier</c>, and deleting it is the point.</b> It held
-/// <c>Portable</c> or <c>ProfileBound</c> and had to agree with <c>Requires</c> by hand - a
-/// computed value maintained manually, which is the exact drift this file exists to prevent.
-/// Worse, it was paired with CLASS-level <c>Requires</c>, so a class read as the union of
-/// everything any one of its methods needed: that is what turned a real floor of six impossible
-/// tests into a reported 96. Both are now structurally impossible -
-/// <see cref="NoTestDeclaresARetiredTrait"/> refuses the trait and
-/// <see cref="EveryLiveTestMethod_NamesItsOwnCapabilities"/> refuses class-level attribution.
-/// </para>
-/// <para>
-/// <b>The stdio tier joined later, with the inverse problem.</b> The live tier's tests
-/// announce themselves; the T3 stdio tier's did not. Sixteen files ran under
-/// <c>Category!=Live</c> - several named <c>...CiToolShapeTests</c>, i.e. explicitly labelled
-/// CI-safe - and eleven of their tests issued a <c>tools/call</c> that attaches to whatever
-/// Outlook is on the machine. Because the tool decides that, not the signature, the
-/// declaration is a literal handed to <c>McpStdioClient</c> and the pin reads it back out of
-/// the compiled IL. See <see cref="EveryStdioTestReachingOutlook_DeclaresIt"/>.
-/// </para>
-/// <para>
-/// These run in CI (they are not <c>Category=Live</c> themselves) and need no Outlook: they
-/// read attributes and method bodies, not mailboxes.
+/// The T3 tests talk to a real server, and the tool they call decides whether it attaches to this machine's Outlook. No
+/// attribute shows that. So a test hands <c>McpStdioClient</c> a literal that says so, and
+/// <see cref="EveryStdioTestReachingOutlook_DeclaresIt"/> reads it back from the compiled code.
 /// </para>
 /// </summary>
 public sealed class LiveTierInventoryTests
 {
     /// <summary>
-    /// The whole capability vocabulary, in one list, because there is only one axis now.
-    /// <para>
-    /// A free-text vocabulary drifts into synonyms, and two spellings of one capability make
-    /// the filter that excludes it silently incomplete. Every value here is documented in
-    /// <c>Docs/live-tier-on-the-vm.md</c>, and <c>Tools/Checks/check-pinned-constants.ps1</c>
-    /// fails the build if one of them stops appearing there - the runbook is what a human reads
-    /// to decide whether a live test can move to a test machine.
-    /// </para>
-    /// <para>
-    /// Six of these were "production-only" until the test VM's shape was settled: an indexed
-    /// corpus store, a dummy mail account, a local SMTP sink that delivers back, three stores,
-    /// a configurable small hub and a known population between them cover <c>SearchIndex</c>,
-    /// <c>MailAccount</c>, <c>Transport</c>, <c>MultipleStores</c>, <c>SmallHubStore</c> and
-    /// <c>ProbePopulation</c>. They are ordinary capabilities now.
-    /// </para>
+    /// Every value that <c>Requires</c> may have. One list, because with two spellings of one capability the filter that
+    /// leaves it out would miss tests. <c>Docs/live-tier-on-the-vm.md</c> explains each, and
+    /// <c>Tools/Checks/check-pinned-constants.ps1</c> fails when one is missing there.
     /// </summary>
     private static readonly string[] AllCapabilities =
     {
-        // An Outlook to attach to, and nothing more specific than that. The FLOOR: a live test
-        // that needs nothing else still needs this, and says so rather than saying nothing.
+        // An Outlook to attach to, and nothing more. A live test that needs nothing else names this.
         OutlookInstance,
 
-        // An interactive desktop session - Outlook windows and screenshots cannot be driven
-        // from session 0. Declared only by tests that PUT SOMETHING ON SCREEN; a test that
-        // merely asserts no window appeared does not need one.
+        // A desktop session, for a test that puts something on the screen: session 0 cannot show a window. A test that
+        // only asserts that no window appeared needs none.
         "InteractiveDesktop",
 
-        // The add-in's registry tuning state (the D24 groups), read or flipped.
+        // The add-in's settings in the registry, read or changed.
         "AddInRegistry",
 
-        // Signatures written on the machine stay on it - nothing there roams them into a mailbox. Declared by
-        // every test that writes a signature or sets or reads an account's default one; the Exchange VM lacks
-        // it, because its Office can roam them (T2/LiveRunFilters.cs, LocalSignatures).
+        // Signatures written on the machine stay on it. For every test that writes a signature, or sets or reads an
+        // account's default one. The Exchange VM lacks it: its Office can copy signatures into the mailbox, where no
+        // sweep removes a test's.
         "LocalSignatures",
 
-        // A populated Windows Search index.
+        // A filled Windows Search index.
         "SearchIndex",
 
-        // A mail account, as opposed to a bare PST store.
+        // A mail account, not only a .pst store.
         "MailAccount",
 
         // Mail that actually goes out and comes back.
@@ -112,29 +59,21 @@ public sealed class LiveTierInventoryTests
         // More than one store mounted at once.
         "MultipleStores",
 
-        // A SECOND mail account the write allowlist grants an identity draft in - a non-hub
-        // primary left out of 'bystanderStoreDisplayNames'. Narrower than MultipleStores on
-        // purpose: three stores satisfy that and still leave the identity tests nothing to
-        // draft into, which is the documented VM layout and is exactly the state where they
-        // used to iterate nothing and report green. Named for the concept the code already
-        // carries - StoreWriteAllowlist.IdentityAccountsAmong, IdentityDraftCoverage - because
-        // a second spelling of one capability is how this vocabulary drifts.
+        // A second mail account that the write allowlist lets a test make an identity draft in: one that is neither the
+        // hub nor in 'bystanderStoreDisplayNames'. A machine can have three stores and still none of these.
         "IdentityAccount",
 
         // A hub store small enough for a paging assertion to mean something.
         "SmallHubStore",
 
-        // A hand-curated population named in the gitignored live-test settings.
+        // Mail chosen by hand and named in the live-test settings, which are not in the repository.
         "ProbePopulation",
 
-        // The PST guests' GENERATED test data - the hub population and the corpus a guest is built with:
-        // nested folders that hold mail, attachments of every kind, mail over 100 KB, many senders and
-        // enough recent mail to sample. Named 2026-10-08, when the Exchange VM's empty test account met the
-        // tests that had silently assumed it; that VM builds no population, so its filter leaves them out.
+        // The generated mail that a PST guest is built with: nested folders that hold mail, attachments of every kind,
+        // mail over 100 KB, many senders, and enough recent mail to take a sample of. The Exchange VM has none.
         "GeneratedPopulation",
 
-        // A mailbox in a local .pst data file, whose ids and index names are a data file's - what the
-        // PST halves of the decode, store-map and folder-id checks measure. The Exchange VM has none.
+        // A mailbox in a local .pst file, whose ids and names in the index are a data file's. The Exchange VM has none.
         "PstStore",
 
         // A tagged leftover the maintainer confirmed by its EntryID for removal from a bystander (Q138): the
@@ -142,54 +81,44 @@ public sealed class LiveTierInventoryTests
         "ConfirmedLeftover",
 
         // The Exchange VM's shared-mailbox session: two runs of its own, in two Outlook profiles, for which the live
-        // runner makes the second profile and its signature defaults - so no filter of a whole run selects it.
+        // runner makes the second profile and its signature defaults. So no filter of a whole run selects it.
         "SharedMailbox",
 
-        // The two capabilities a dedicated test machine cannot be given - an Exchange profile.
+        // The two that only an Exchange profile has, so no PST guest can be given them.
         DelegateStore,
         CachedExchange,
     };
 
     /// <summary>
-    /// The capabilities no PST test guest can be given by configuration - the whole definition of the
-    /// Exchange-only bucket, and of the tests the Exchange test VM runs (Q116 (a); until then the
-    /// maintainer's read-only workstation ran them). Read from
-    /// <see cref="LiveRunFilters.ExchangeOnlyCapabilities"/>, which the run filters are derived from,
-    /// so this pin and the filters cannot name different sets.
+    /// The capabilities that only an Exchange profile has: the tests that name one run on the Exchange test VM alone.
+    /// Taken from <see cref="LiveRunFilters.ExchangeOnlyCapabilities"/>, of which the run filters are made, so the two
+    /// cannot differ.
     /// <para>
-    /// Two entries, and both are Exchange. A delegate/shared mailbox is indexed with its folder
-    /// hierarchy FLATTENED, which is not a property a local PST can be made to have; and a cached
-    /// Exchange mailbox hands out 70-byte Exchange entry ids, which a PST does not (Q74 C1, for the
-    /// short-decoded-id check). Simulating either would produce a green test about a shape the real
-    /// thing does not have. Every other capability the VM can be built to provide, so a test naming
-    /// one of those is a VM test even if it has only ever run on the maintainer's machine.
+    /// The index holds somebody else's mailbox without its folder levels, and a cached Exchange mailbox gives entry ids
+    /// of 70 bytes. A .pst does neither, and a test against an imitation would pass about a shape that does not exist.
     /// </para>
     /// </summary>
     private static readonly string[] ProductionOnlyCapabilities = LiveRunFilters.ExchangeOnlyCapabilities.ToArray();
 
     /// <summary>An Outlook to attach to, and nothing more specific than that.</summary>
-    /// <remarks>
-    /// It is a VM capability on purpose: any Outlook profile satisfies it, so a test declaring
-    /// it stays runnable on the dedicated test VM. A test needing something OF that profile -
-    /// a delegate store - names that as well, and is production-only because of it.
-    /// </remarks>
+    /// <remarks>Any Outlook profile has it, so a test that names nothing else runs on every test machine.</remarks>
     private const string OutlookInstance = "OutlookInstance";
 
     /// <summary>A delegate/shared mailbox, whose index namespace drops every intermediate folder.</summary>
     private const string DelegateStore = "DelegateStore";
 
-    /// <summary>A cached Exchange mailbox, whose entry ids are Exchange's 70-byte form (Q74 C1).</summary>
+    /// <summary>A cached Exchange mailbox, whose entry ids have Exchange's form of 70 bytes.</summary>
     private const string CachedExchange = "CachedExchange";
 
-    /// <summary>The trait names this suite used to carry and must never carry again.</summary>
+    /// <summary>Trait names that no test may carry: what they would say follows from Requires.</summary>
     private static readonly string[] RetiredTraits = { "LiveTier" };
 
     /// <summary>The namespace whose classes speak real MCP over stdio to a real server process.</summary>
     private const string StdioTierNamespace = "OutlookAI.McpServer.Tests.T3";
 
     /// <summary>
-    /// The one tool no COM-host fault can neutralise: its report is half COM store probe and half
-    /// Windows Search index query, and the index half never goes near the host.
+    /// The one tool that an injected fault of the COM host does not keep off the machine: half of its answer comes from
+    /// the Windows Search index, which it asks without the host.
     /// </summary>
     private const string OutlookHealthTool = "outlook_health";
 
@@ -203,17 +132,9 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryLiveTestMethod_NamesItsOwnCapabilities()
     {
-        // The say-why rule, and the whole reason the axis is worth having. Two halves:
-        //
-        //  (a) On the METHOD. A class-level Requires reads as the union of everything any one
-        //      of its methods needs, so the impossible set inflates with every test added to a
-        //      big class - measured: 6 methods genuinely need a delegate mailbox, class-level
-        //      attribution reported 23, and the old LiveTier axis built on it reported 96
-        //      tests that could not leave this machine.
-        //
-        //  (b) At least one. "Category=Live with no Requires" is a test that says it needs a
-        //      mailbox and refuses to say what for; the floor is OutlookInstance, which costs
-        //      one line and makes the claim checkable.
+        // On the method, because on a class it reads as everything that any of its tests needs, and tests would seem
+        // tied to a machine they do not need. And at least one, because Category=Live alone does not say what a test
+        // needs.
         List<string> problems = new();
         int methods = 0;
 
@@ -241,18 +162,15 @@ public sealed class LiveTierInventoryTests
         _output.WriteLine("live test methods: " + methods);
         Assert.Empty(problems);
 
-        // A scan that found nothing reports no problems, which reads exactly like a clean tier.
+        // A scan that finds nothing reports no problems, which reads like a clean tier.
         Assert.True(methods > 0, "no Category=Live test methods found - this pin is scanning nothing");
     }
 
     [Fact]
     public void NoTestDeclaresARetiredTrait()
     {
-        // LiveTier held Portable/ProfileBound and had to agree with Requires by hand. It was a
-        // COMPUTED value maintained manually, so it could disagree, and a test quietly moved
-        // from ProfileBound to Portable shrank the impossible set with nothing to notice. The
-        // bucket is derived from Requires now (see TheBuckets_AreDerivedFromRequiresAlone), and
-        // this refuses the axis rather than trusting a comment to keep it out.
+        // Where a test can run follows from Requires (see TheBuckets_AreDerivedFromRequiresAlone). Written down by hand
+        // as well, it could disagree with that.
         List<string> problems = new();
         foreach (Type type in TestClasses())
         {
@@ -294,11 +212,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheProductionOnlyList_IsAProperSubsetOfTheVocabulary()
     {
-        // Both ends matter. An entry outside the vocabulary can never match a real trait, so the
-        // production-only bucket would silently empty; a list that swallowed the whole vocabulary
-        // would put every live test back on one machine. The runbook and
-        // check-pinned-constants.ps1 read the vocabulary array, so a value missing from it is
-        // also a value no human is told about.
+        // An entry outside the vocabulary matches no trait, and the tests that need it would seem to be none. A value
+        // missing from the vocabulary is also one that check-pinned-constants.ps1 does not look for in the runbook.
         Assert.NotEmpty(ProductionOnlyCapabilities);
         Assert.All(ProductionOnlyCapabilities, c => Assert.Contains(c, AllCapabilities));
         Assert.True(
@@ -309,14 +224,14 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheGuestFilters_AreDerivedFromTheVocabulary()
     {
-        // Literals on purpose: deriving the expected value the same way the code does would pass for
-        // any derivation. These are the strings a guest run types (Testbed/README.md section 4c).
+        // Written out, because a value worked out the way the code does it would pass whatever the code does. These are
+        // the filters of a run on a guest (Testbed/README.md section 4c).
         Assert.Equal("Category=Live&Requires!=DelegateStore&Requires!=CachedExchange", LiveRunFilters.Guest);
         Assert.Equal(
             "Category=Live&Requires!=DelegateStore&Requires!=CachedExchange&Requires!=SearchIndex",
             LiveRunFilters.GuestUnindexed);
 
-        // And every name the filters exclude is a real capability, so no exclusion is a typo.
+        // Every name that the filters leave out is a real capability, so none is a typing mistake.
         Assert.Contains(LiveRunFilters.SearchIndex, AllCapabilities);
         Assert.All(LiveRunFilters.ExchangeOnlyCapabilities, c => Assert.Contains(c, AllCapabilities));
     }
@@ -324,9 +239,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryQuotedGuestFilter_IsTheDerivedOne()
     {
-        // The guest filter is quoted where people and scripts read it. A copy that still says only
-        // Requires!=DelegateStore would schedule the cached-Exchange half of the short-id check on a
-        // guest, where it fails by design (Q74 C1) - so no copy may stop short of the derived one.
+        // People and scripts read the filter in these files. One that leaves out DelegateStore alone would run tests
+        // that need a cached Exchange mailbox on a guest, where they fail.
         string[] quoting =
         {
             "Testbed/README.md",
@@ -364,7 +278,7 @@ public sealed class LiveTierInventoryTests
             problems.Add("Testbed/guest/Reset-HubPopulation.ps1 does not print the unindexed guest's filter " + LiveRunFilters.GuestUnindexed);
         }
 
-        // The opt-in refusal names the guest run too.
+        // The refusal of a run without the opt-in names the guest's filter too.
         if (!LiveRunOptIn.DescribeRefusal(LiveRunOptIn.Verdict.Missing, "M", null).Contains(LiveRunFilters.Guest, StringComparison.Ordinal))
         {
             problems.Add("LiveRunOptIn.DescribeRefusal does not quote " + LiveRunFilters.Guest);
@@ -373,14 +287,13 @@ public sealed class LiveTierInventoryTests
         Assert.Empty(problems);
     }
 
-    // ------------------------------------------------------------------ Q74 layer 1: the Writes trait
+    // ------------------------------------------------------------------ the Writes trait
 
     [Fact]
     public void TheWritesTrait_HasOneValue_IsDeclaredPerMethod_AndOnlyOnLiveTests()
     {
-        // The same discipline as Requires: per METHOD, from a closed vocabulary - here one value - and
-        // only where it means something. Whether a carrier really writes nothing is
-        // ReadOnlyLiveTestTests' question; this one keeps the trait itself honest.
+        // As with Requires: on the method, from a fixed set of values, here one. Whether a test that carries it really
+        // writes nothing is for ReadOnlyLiveTestTests.
         List<string> problems = new();
         int carriers = 0;
         foreach (Type type in TestClasses())
@@ -427,11 +340,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryDelegateStoreTest_DeclaresWritesNothing()
     {
-        // A delegate or shared mailbox is READ-ONLY for every test (AGENTS.md, Mailbox Safety rule 3), on
-        // every machine, so a test that needs one must declare it writes nothing. Until 2026-10-08 this held
-        // for every Exchange-only test, because the Exchange VM was read-only; since its test account became
-        // a writable hub (LiveMachineProfile.ExchangeTestAccount) a cached-Exchange test may write - in that
-        // account and nowhere else. Control: before Q74 none of the seven carried the trait.
+        // Every test leaves somebody else's mailbox as it is, on every machine (AGENTS.md, Mailbox Safety rule 3). So a
+        // test that needs one has to say that it writes nothing.
         List<string> problems = new();
         foreach (MethodInfo method in LiveTestMethods())
         {
@@ -450,8 +360,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryTestThatMakesASignature_DeclaresLocalSignatures()
     {
-        // TestSignature writes files into the signature folder, and on a machine whose Office roams signatures they would
-        // reach the mailbox. Thirteen tests in seven classes made one without saying so until 2026-12-28.
+        // TestSignature writes files into the signature folder. Where Office copies signatures into the mailbox, a test's
+        // signature would end up there.
         List<string> problems = new();
         int makers = 0;
         foreach (Type type in LiveTestClasses())
@@ -482,10 +392,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheExchangeTestAccountFilter_IsDerivedFromTheVocabulary()
     {
-        // Literal on purpose. Everything but what the VM lacks: signatures known to stay local (until the
-        // roaming measurement, Q147 R1), no delegate store until the shared test mailbox exists (Q109), no
-        // identity account (the real mailbox is a bystander), no hand-curated probe population. The add-in
-        // it has (Q140 (b), 2026-11-17). And never the one-off removal of a confirmed leftover (Q138).
+        // Written out, as above. It leaves out what the Exchange VM lacks, and the tests that run only when they are
+        // named. LiveRunFilters.ExchangeTestAccountLacks says what those are.
         Assert.Equal(
             "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox",
             LiveRunFilters.ExchangeTestAccount);
@@ -517,8 +425,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheSharedMailboxSession_IsTwoTests_ThatOnlyItsOwnTwoFiltersSelect()
     {
-        // Literals on purpose: these are what Testbed/host/Invoke-LiveTierOnGuest.ps1 runs. The first run writes in the test
-        // account and leaves its mails there; the second runs where every write is refused, with the delegate-store tests.
+        // Written out: Testbed/host/Invoke-LiveTierOnGuest.ps1 runs these. The first run writes in the test account and
+        // leaves its mails there; the second runs where every write is refused, with the delegate-store tests.
         Assert.Equal("Category=Live&Requires=SharedMailbox&Requires=Transport", LiveRunFilters.SharedMailboxSeeds);
         Assert.Equal("Category=Live&(Requires=DelegateStore|Requires=SharedMailbox)&Requires!=Transport", LiveRunFilters.SharedMailboxProfile);
 
@@ -527,13 +435,14 @@ public sealed class LiveTierInventoryTests
         Assert.Equal(2, session.Count);
         Assert.Single(session, m => TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
 
-        // No other run takes them: a PST guest leaves out CachedExchange, the read-only Exchange run takes only
-        // Writes=Nothing - a compose window is opened, so neither carries it - and the Exchange VM's own leaves them out by name.
+        // No other run takes them. A PST guest leaves out CachedExchange. The read-only Exchange run takes only
+        // Writes=Nothing, which neither carries because it opens a compose window. The Exchange VM's own filter leaves
+        // them out by name.
         Assert.All(session, m => Assert.Contains(LiveRunFilters.CachedExchange, TraitValues(m, "Requires")));
         Assert.All(session, m => Assert.DoesNotContain(LiveRunFilters.WritesNothing, TraitValues(m, LiveRunFilters.WritesTrait)));
         Assert.Contains("Requires!=" + LiveRunFilters.SharedMailbox, LiveRunFilters.ExchangeTestAccount, StringComparison.Ordinal);
 
-        // And no test that needs somebody else's mailbox sends mail, which would drop it from the second run in silence.
+        // A test that needs somebody else's mailbox and sends mail would drop out of the second run without a word.
         Assert.DoesNotContain(LiveTestMethods(), m => TraitValues(m, "Requires").Contains(LiveRunFilters.DelegateStore)
             && TraitValues(m, "Requires").Contains(LiveRunFilters.Transport));
 
@@ -545,9 +454,9 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheExchangeVmsInterimFilter_IsTheWriteFilterWithWritesNothing()
     {
-        // Decision 206 (2026-11-17): while Office on the Exchange VM is past its grace and creates no item, a run
-        // there is narrowed to the tests of its own filter that write nothing - with -FilterSuffix '&Writes=Nothing'
-        // since the grace was re-armed on 2026-11-18. Literal on purpose, like the filter it narrows.
+        // While the Office on the Exchange VM is past its grace period, Outlook there creates no item. A run is then
+        // narrowed to the tests that write nothing, with -FilterSuffix '&Writes=Nothing'. Written out, like the filter
+        // it narrows.
         Assert.Equal(
             "Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing",
             LiveRunFilters.ExchangeTestAccountWritesNothing);
@@ -557,9 +466,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryQuotedExchangeTestAccountFilter_IsTheDerivedOne()
     {
-        // The places a person reads the Exchange VM's run from, and the runner that types it: the write run,
-        // or its writes-nothing narrowing for a VM past Office's grace - and the runner the write run alone,
-        // again since decision 206 (a) re-armed that grace on 2026-11-18.
+        // The places a person reads the Exchange VM's filter from, and the runner that types it. A document may quote the
+        // narrowed one too; the runner types the whole one.
         string[] derived = { LiveRunFilters.ExchangeTestAccount, LiveRunFilters.ExchangeTestAccountWritesNothing };
         List<string> problems = new();
         foreach (string file in new[] { "Testbed/README.md", "Docs/live-tier-on-the-vm.md", "Testbed/host/Invoke-LiveTierOnGuest.ps1" })
@@ -586,8 +494,7 @@ public sealed class LiveTierInventoryTests
                     + " and nothing else since decision 206 (a); it quotes " + string.Join(", ", quotedValues));
             }
 
-            // The filter before the add-in was installed there (2026-10-08 to 2026-11-17) started with
-            // AddInRegistry; a copy of it is a stale one.
+            // The Exchange VM has the add-in. A filter that leaves out AddInRegistry leaves out tests it can run.
             foreach (System.Text.RegularExpressions.Match stale in System.Text.RegularExpressions.Regex.Matches(text, @"Category=Live&Requires!=AddInRegistry[^\s`""']*"))
             {
                 problems.Add(file + " still quotes the Exchange VM's filter from before its add-in, '" + stale.Value + "'");
@@ -600,8 +507,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheExchangeGuestFilter_IsDerivedFromTheVocabulary()
     {
-        // Literal on purpose (see TheGuestFilters_AreDerivedFromTheVocabulary). Read-only, cached
-        // Exchange, and no delegate store until the shared test mailbox exists (Q109).
+        // Written out, as above: the tests that need a cached Exchange mailbox and write nothing, and none that needs
+        // somebody else's mailbox.
         Assert.Equal(
             "Category=Live&Writes=Nothing&Requires=CachedExchange&Requires!=DelegateStore",
             LiveRunFilters.ExchangeGuest);
@@ -610,10 +517,7 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryTraitKeyTheRunFiltersUse_IsCarriedByALiveTest()
     {
-        // A key no test carries makes its clause select NOTHING (measured 2026-10-03:
-        // `Category=Live&Bogus=Thing` lists no test) - the safe direction, but a filter that has
-        // silently become an empty run proves nothing on the machine it is meant for. Every key the
-        // derived filters use must therefore be carried by at least one live test.
+        // A clause on a trait that no test carries selects nothing: the run is empty and proves nothing.
         HashSet<string> carried = new(
             LiveTestMethods().SelectMany(m => m.GetCustomAttributesData().Concat(m.DeclaringType!.GetCustomAttributesData()))
                 .Where(a => a.AttributeType == typeof(TraitAttribute) && a.ConstructorArguments.Count == 2)
@@ -633,12 +537,9 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void NoTraitValueAndNoRunFilter_UsesTheWordNone()
     {
-        // To the VSTest filter a test that does NOT carry a trait has the value `None` for it (measured
-        // 2026-10-03: `Requires=None` lists all 3,144 tests without a Requires, `Bogus=None` every test).
-        // A positive clause `Key=None` therefore selects every test that never declared the key - which
-        // is how the Writes trait, first spelt `Writes=None`, selected all 128 live tests instead of its
-        // 54 carriers until a --list-tests count showed it. Control: with that spelling every assertion
-        // below fails.
+        // To the VSTest filter a test without a trait has the value None for it, so the clause Key=None selects every
+        // test that does not declare the key. If None were the value of Writes, a filter for the tests that write
+        // nothing would take those that write as well.
         Assert.False(
             string.Equals(LiveRunFilters.WritesNothing, "None", StringComparison.OrdinalIgnoreCase),
             "the Writes trait's value is 'None', which VSTest also gives every test that lacks the trait");
@@ -655,9 +556,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryQuotedExchangeGuestFilter_IsTheDerivedOne()
     {
-        // The two places a person reads the Exchange VM's run from (since Q116 (a); before it, the
-        // workstation's). A copy that drifted from the derived string - a key misspelt, a capability
-        // dropped - is exactly the hand-kept filter Q74 retired.
+        // The two places a person reads the Exchange VM's read-only run from. A copy with a misspelt key or without one
+        // of the capabilities selects other tests.
         List<string> problems = new();
         foreach (string file in new[] { "Testbed/README.md", "Docs/live-tier-on-the-vm.md" })
         {
@@ -682,9 +582,7 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void TheBuckets_AreDerivedFromRequiresAlone()
     {
-        // The bucket is a QUESTION asked of Requires, never a value stored beside it. This is
-        // the whole replacement for the deleted LiveTier axis: the same classification, computed
-        // where it cannot disagree with its own evidence.
+        // Where a test can run is asked of Requires and never stored beside it.
         List<string> productionOnly = new();
         int vm = 0;
 
@@ -708,8 +606,7 @@ public sealed class LiveTierInventoryTests
             _output.WriteLine("  production-only: " + entry);
         }
 
-        // A tier that has become all-or-nothing is a tier nobody can run anywhere but here, or a
-        // classification that has stopped meaning anything. Both are worth a red test.
+        // When every test needs an Exchange profile, or none does, the answer has stopped saying anything.
         Assert.True(vm > 0, "no live test can run on the VM - the VM subset would be empty");
         Assert.True(
             productionOnly.Count > 0,
@@ -720,8 +617,7 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryTestClaimingACapability_IsAlsoInTheLiveTier()
     {
-        // The reason without the gate is the worst of both: the test says it needs something of
-        // the machine's Outlook and a default `Category!=Live` run schedules it anyway.
+        // Without Category=Live an ordinary run would take a test that says it needs something of this machine's Outlook.
         List<string> problems = new();
         foreach (Type type in TestClasses())
         {
@@ -749,9 +645,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryLiveTestClass_SitsInAGuardedCollection()
     {
-        // This is the hole three T3 classes fell through: no [Collection] means xunit invents
-        // one with no fixture, so the class runs against real mailboxes with no census, no
-        // health preflight and no tripwire verification.
+        // Without [Collection] xunit makes one that has no fixture, and the class would work on real mailboxes without
+        // a census, a health check or a tripwire.
         List<string> problems = new();
         foreach (Type type in LiveTestClasses())
         {
@@ -772,9 +667,8 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void LiveCollections_ListsEveryCollectionThisAssemblyDeclares()
     {
-        // The run plan decides where a run gets VERIFIED by asking which collections in the
-        // ordered list are guarded. A collection missing from LiveCollections.All is invisible
-        // to that question, so a run ending in it would never be verified.
+        // A run is verified at the end of its last guarded collection. One that is missing from LiveCollections.All
+        // does not count as guarded, so a run that ends with it would never be verified.
         List<string> declared = typeof(LiveCollections).Assembly.GetTypes()
             .Select(t => Traits.SingleAttributeArgument(t, "CollectionDefinitionAttribute"))
             .Where(name => name != null)
@@ -790,16 +684,10 @@ public sealed class LiveTierInventoryTests
     [Fact]
     public void EveryStdioTestReachingOutlook_DeclaresIt()
     {
-        // The T3 tier talks to a real server process, so what it touches is decided by which
-        // TOOL it calls, and no attribute can be derived from that by reflection over
-        // signatures. It can be derived from the IL: both the tool name and the client's
-        // contact token are string literals, so their presence in a class IS the declaration,
-        // and this reads them back out of the compiled method bodies (async test methods
-        // included, whose real body is the state machine's MoveNext).
-        //
-        // Chosen over a hard-coded roster of class names because a roster only catches a new
-        // CLASS. This catches a new METHOD in an existing class, which is how the tier drifted
-        // in the first place.
+        // Which tool a T3 test calls decides what it touches, and no signature shows that. The tool's name and the
+        // token that lets the client make such a call are string literals, so the compiled code shows them, also that
+        // of an async method, whose body is in a state machine. A list of class names would miss a new test in a class
+        // that is there already.
         List<string> problems = new();
         int declaringClasses = 0;
         int healthCallers = 0;
@@ -834,11 +722,9 @@ public sealed class LiveTierInventoryTests
             + ", naming " + OutlookHealthTool + ": " + healthCallers);
         Assert.Empty(problems);
 
-        // The detector must not be able to switch itself off. A scan that finds nothing reports
-        // no problems, which reads exactly like a clean tier - so the ways of finding nothing
-        // are asserted against directly: no classes at all (the namespace moved), no declaration
-        // at all (the ldstr walk stopped resolving, or the live half was deleted), and no guarded
-        // tool named anywhere (the roster in McpStdioClient emptied or was renamed).
+        // A scan that finds nothing reports no problems, which reads like a clean tier. So three ways of finding
+        // nothing are asserted against: no classes (the namespace moved), no declaration (the reading of literals
+        // broke, or the live half is gone), and no guarded tool named (the list in McpStdioClient is empty or renamed).
         Assert.True(scanned > 0, "no classes found in " + StdioTierNamespace + " - this pin is scanning nothing");
         Assert.True(
             declaringClasses > 0,
@@ -849,11 +735,8 @@ public sealed class LiveTierInventoryTests
             "no stdio class names any tool from McpStdioClient.ToolsThatAlwaysReachOutlook, which "
             + "cannot be right for a tier whose live half exists to call them.");
 
-        // And the SPELLING of the one tool the fault exemption stops at. The exemption's logic is
-        // pinned by TheStdioDeclarationMatrix_HoldsForEveryCombination, which passes booleans; a
-        // typo in the constant would leave that green while making the check key on a tool that
-        // does not exist. No class can be committed to demonstrate the failure - it would fail the
-        // pin - so the name is proved by the fact that the tier names it at all.
+        // The exemption for an injected fault stops at one tool and goes by its name. With a typing mistake in the
+        // constant the check would look for a tool that does not exist; that some class names it shows that it does.
         Assert.True(
             healthCallers > 0,
             "no stdio class names '" + OutlookHealthTool + "', which cannot be right for a tier that "
@@ -862,27 +745,23 @@ public sealed class LiveTierInventoryTests
     }
 
     [Theory]
-    // Nothing to declare: a class that never names an Outlook-reaching tool is fine either way.
+    // Nothing to declare: the class names no tool that reaches Outlook.
     [InlineData(false, false, false, false, false, StdioDeclarationVerdict.Ok)]
     [InlineData(false, true, false, false, false, StdioDeclarationVerdict.Ok)]
-    // The failure this whole pin exists for: contact declared from outside the live tier.
+    // A class that declares mailbox contact and is not among the live tests.
     [InlineData(true, false, false, false, true, StdioDeclarationVerdict.UndeclaredMailboxContact)]
-    // The fault exemption, and its edge. A faulted list_accounts never reaches a session; a
-    // faulted outlook_health still queries the Windows Search index.
+    // An injected fault keeps list_accounts from any session. outlook_health asks the Windows Search index all the same.
     [InlineData(true, false, true, false, true, StdioDeclarationVerdict.Ok)]
     [InlineData(true, false, true, true, true, StdioDeclarationVerdict.HealthSurvivesTheFault)]
-    // Live and reaching Outlook, but never handing the client the token - the call throws at the
-    // first tools/call, so the test cannot have been run since the guard was added.
+    // A live class that names such a tool and does not hand the client the token: the client refuses the call.
     [InlineData(false, true, false, false, true, StdioDeclarationVerdict.ReachesOutlookWithoutTheClientToken)]
     [InlineData(true, true, false, true, true, StdioDeclarationVerdict.Ok)]
     public void TheStdioDeclarationMatrix_HoldsForEveryCombination(
         bool declares, bool live, bool faultsTheComHost, bool namesOutlookHealth, bool namesAGuardedTool,
         StdioDeclarationVerdict expected)
     {
-        // The matrix is pinned here rather than only by the classes that happen to exist. Two of
-        // its four outcomes are unreachable from real classes by construction - a class that trips
-        // them would fail the pin above, so it cannot be committed to demonstrate them - and a
-        // decision line no test can reach is a decision line anybody may delete.
+        // A class that gets one of the failing answers cannot be committed, because the test above would fail. So each
+        // answer is held here.
         Assert.Equal(
             expected,
             ClassifyStdioClass(declares, live, faultsTheComHost, namesOutlookHealth, namesAGuardedTool));
@@ -897,7 +776,9 @@ public sealed class LiveTierInventoryTests
         /// <summary>Calls an Outlook-reaching tool from outside the live tier, and nothing stops it.</summary>
         UndeclaredMailboxContact = 1,
 
-        /// <summary>Neutralises COM with an injected fault, but calls the one tool a fault cannot neutralise.</summary>
+        /// <summary>
+        /// Stops the COM host with an injected fault, but calls the one tool that a fault does not stop.
+        /// </summary>
         HealthSurvivesTheFault = 2,
 
         /// <summary>In the live tier and naming a tool the client refuses without the contact token.</summary>
@@ -905,19 +786,17 @@ public sealed class LiveTierInventoryTests
     }
 
     /// <summary>
-    /// The whole decision, pure and in one place so it can be pinned by
-    /// <see cref="TheStdioDeclarationMatrix_HoldsForEveryCombination"/>.
+    /// The whole decision, pure, so that <see cref="TheStdioDeclarationMatrix_HoldsForEveryCombination"/> can hold it.
     /// </summary>
     /// <param name="declaresContact">The class hands <c>McpStdioClient</c> the contact declaration.</param>
     /// <param name="live">The class carries <c>Category=Live</c>.</param>
     /// <param name="faultsTheComHost">
-    /// The class injects a COM-host fault. That fault is applied in <c>ComHostServer</c> ABOVE the
-    /// routing proxy, so the faulted operation never reaches an Outlook session - which is the one
-    /// legitimate way to name an Outlook-reaching tool outside the live tier.
+    /// The class injects a fault of the COM host. The host applies it before the operation reaches an Outlook session,
+    /// so such a class may name a tool that reaches Outlook without being a live test.
     /// </param>
     /// <param name="namesOutlookHealth">
-    /// The class names <c>outlook_health</c>, whose Windows Search index probe does not go through
-    /// the COM host at all and therefore survives any fault.
+    /// The class names <c>outlook_health</c>, which asks the Windows Search index without the COM host and so outlives
+    /// any fault.
     /// </param>
     /// <param name="namesAGuardedTool">
     /// The class names one of <c>McpStdioClient.ToolsThatAlwaysReachOutlook</c>, which the client
@@ -932,11 +811,8 @@ public sealed class LiveTierInventoryTests
     {
         if (live)
         {
-            // Inside the live tier the classification is settled; what is NOT settled is whether
-            // the test can run at all. McpStdioClient throws on a tools/call for a guarded tool
-            // unless the token was passed, so a live class naming one without it is broken, and
-            // broken in the way nothing notices: the live tier is excluded from every CI run.
-            // Three classes were in exactly this state when the token guard landed.
+            // The client throws on a call of a guarded tool without the token, so a live class that names one and does
+            // not hand it over is broken. Nothing else shows that before a run on a test machine.
             return namesAGuardedTool && !declaresContact
                 ? StdioDeclarationVerdict.ReachesOutlookWithoutTheClientToken
                 : StdioDeclarationVerdict.Ok;
@@ -944,9 +820,8 @@ public sealed class LiveTierInventoryTests
 
         if (!declaresContact)
         {
-            // Outside the live tier, naming a guarded tool is not by itself a fault: every
-            // tools/list roster assertion mentions all 22 tool names. The client's runtime
-            // refusal is what stops a call, and it needs no declaration to fire.
+            // Outside the live tests it is no fault to name a guarded tool: an assertion on the list of tools names
+            // them all. What stops a call is the client, and it needs no declaration for that.
             return StdioDeclarationVerdict.Ok;
         }
 
@@ -980,9 +855,8 @@ public sealed class LiveTierInventoryTests
     }
 
     /// <summary>
-    /// Every string a class's compiled code can push, its compiler-generated nested types
-    /// included: async state machines, iterator state machines and lambda display classes,
-    /// which is where the body of every test method in this assembly actually lives.
+    /// Every string that a class's compiled code uses, its compiler-made nested types included, where the body of an
+    /// async test is.
     /// </summary>
     private static HashSet<string> StringLiteralsOf(Type type)
     {
@@ -1019,12 +893,8 @@ public sealed class LiveTierInventoryTests
     }
 
     /// <summary>
-    /// All values of one trait name on a method, its declaring type included.
-    /// <para>
-    /// Read through <see cref="CustomAttributeData"/> rather than a typed attribute instance
-    /// because xunit's <c>TraitAttribute</c> exposes no Name or Value property - the
-    /// constructor arguments are the only place the pair exists.
-    /// </para>
+    /// All values of one trait name on a method, its class's included. Read from the attribute's constructor arguments,
+    /// because xunit's <c>TraitAttribute</c> has no property for the name or the value.
     /// </summary>
     private static List<string> TraitValues(MethodInfo method, string traitName)
     {
@@ -1033,7 +903,7 @@ public sealed class LiveTierInventoryTests
         return values;
     }
 
-    /// <summary>Values declared on the METHOD itself, with nothing inherited from its class.</summary>
+    /// <summary>The values declared on the method itself, without those of its class.</summary>
     private static List<string> MethodTraitValues(MethodInfo method, string traitName)
     {
         return TraitValues(method.GetCustomAttributesData(), traitName);

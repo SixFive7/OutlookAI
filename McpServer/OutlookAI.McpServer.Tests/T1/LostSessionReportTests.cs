@@ -13,19 +13,18 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A call whose Outlook went away under it is reported to the agent as a COM failure, whatever shape the loss
-/// took (decided 2026-11-18). A COM disconnect, a session the exit watcher had already disposed, and one whose
-/// COM object it had already separated are one event to <c>ComGateway</c>; the agent gets the same
-/// <c>ComFailure</c> error, advice and outcome for each, for a read and a write alike. Until then the two
-/// managed shapes reached the agent as "Cannot access a disposed object", with no advice and no outcome - the
-/// shape stream E2's Exchange run hit on 2026-11-18. A draft that ends this way is told, in the draft tools' own
-/// sentence, that Outlook went away (Q234 (b)); every other call keeps the bare failure as its message.
+/// What the AI is told when Outlook goes away under a call. The code meets that in three shapes: a COM disconnect, a
+/// session that the watcher of Outlook's exit has already disposed, and one whose COM object it has already let go. All
+/// three give the same <c>ComFailure</c> error, advice and outcome, for a read and a write alike. Without that, two of
+/// them would say "Cannot access a disposed object", and not what became of the mail. A draft that ends this way is
+/// told in the draft tools' own sentence that Outlook went away; every other call keeps the bare failure as its
+/// message.
 /// </summary>
 public sealed class LostSessionReportTests
 {
     private const int RpcDisconnected = unchecked((int)0x80010108);
 
-    /// <summary>The draft tools' opening for an Outlook that went away under the draft (Q234 (b), the chat's wording of 2026-12-15).</summary>
+    /// <summary>How the draft tools begin when Outlook went away under the draft.</summary>
     private const string OutlookWentAway = "Outlook went away (it crashed or was closed) while the draft was being made";
 
     public static TheoryData<string, string?> LostShapesAtEachKindOfCall()
@@ -60,8 +59,8 @@ public sealed class LostSessionReportTests
     [MemberData(nameof(LostShapesWhileADraftIsMade))]
     public async Task ADraftWhoseOutlookWentAway_IsToldSoInTheDraftToolsOwnSentence(string shape, string operation, string described)
     {
-        // Q234 (b): a draft whose session the exit watcher had already let go fails here, before the draft tools' own
-        // wording can reach it, and is told the same sentence they give (the chat's wording of 2026-12-15).
+        // A draft whose session was already let go fails before the draft tools' own wording can reach it, and still
+        // gets the same sentence.
         JsonElement error = await ErrorOf(shape == "disconnected" ? new COMException("disconnected", RpcDisconnected) : Lost(shape), operation);
 
         Assert.Equal(OutlookWentAway + " (" + described + ").", error.GetProperty("message").GetString());

@@ -7,18 +7,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The order the caller asked for has to survive the MERGE, not just the query.
+/// The order the caller asked for holds for the list that the caller gets, and not only for the question to the index.
+/// New mail that the index does not hold yet is added to the index's hits, and the whole is sorted again.
 /// <para>
-/// <c>search</c> asks the index provider for an <c>ORDER BY</c>, but that only decides which
-/// rows come back. What the caller receives is index hits plus freshness-sweep hits, and that combined list is re-sorted afterwards. Until
-/// 2026-08-18 the re-sort was unconditionally by received date, so a size-ordered search was
-/// silently reordered one layer above the query that had honoured it: the SQL asked for the
-/// biggest mail, the answer came back newest-first, and nothing anywhere said so.
-/// </para>
-/// <para>
-/// Not exploitable at the time - size ordering is not on the MCP tool surface - which is
-/// precisely why it is worth a test. It was a correct query undone by a later line, and the
-/// only thing that would have caught it is an assertion about the list the caller gets.
+/// No MCP tool asks for the order by size, so nobody would see it break.
 /// </para>
 /// </summary>
 public sealed class MergedResultOrderTests
@@ -28,8 +20,7 @@ public sealed class MergedResultOrderTests
     [Fact]
     public void ASizeOrderedSearch_IsNotReSortedByDate()
     {
-        // The defect, stated directly: the biggest mail is the oldest one here, so a list
-        // that comes back newest-first is a list that ignored the request.
+        // The biggest mail is the oldest one here, so a list that comes back newest first is not in the order asked for.
         List<HitSummary> summaries = new List<HitSummary>
         {
             Hit("newest-and-smallest", Noon, 1_000),
@@ -47,7 +38,6 @@ public sealed class MergedResultOrderTests
     [Fact]
     public void ADateOrderedSearch_IsUnchanged()
     {
-        // The default path, pinned so the fix above cannot quietly alter it.
         List<HitSummary> summaries = new List<HitSummary>
         {
             Hit("older", Noon.AddHours(-2), 9_000_000),
@@ -63,9 +53,7 @@ public sealed class MergedResultOrderTests
     [Fact]
     public void AHitWithNoSize_SortsLastRatherThanFirst()
     {
-        // A freshness-sweep hit can reach the merged list without a size. It is not a
-        // zero-byte mail: treating an unknown as a zero would rank it against real mail on a
-        // value nobody measured. Unknown sorts last, in both orders.
+        // A new mail can come without a size. That is not a mail of zero bytes, so it sorts last.
         List<HitSummary> summaries = new List<HitSummary>
         {
             Hit("unmeasured", Noon, null),
@@ -81,9 +69,8 @@ public sealed class MergedResultOrderTests
     [Fact]
     public void EquallyLargeHits_FallBackToDate()
     {
-        // List.Sort is not stable, so without a tiebreak two equally large mails could swap
-        // places between runs of the same query - the kind of instability that makes a
-        // result look wrong without ever being wrong.
+        // List.Sort is not stable, so without this two mails of one size could change places between two runs of a
+        // search.
         List<HitSummary> summaries = new List<HitSummary>
         {
             Hit("older-tie", Noon.AddDays(-1), 42_000),
@@ -98,8 +85,6 @@ public sealed class MergedResultOrderTests
     [Fact]
     public void AHitWithNoDate_SortsLastOnTheDatePath()
     {
-        // The pre-existing rule, restated where it is now decided, so moving the comparison
-        // into one method did not move this with it.
         List<HitSummary> summaries = new List<HitSummary>
         {
             Hit("undated", null, 10),

@@ -8,9 +8,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Nothing the product does through MAPI can write, however a mailbox was opened. A shared mailbox has to be opened with all the access the account
-/// has in it (<see cref="MapiQuestions.HowToOpen"/>), and that can be the right to change every mail there. So what may be called at all is held here:
-/// a method that writes is declared without its parameters, and no other way leads into an opened mailbox.
+/// Nothing the product does through MAPI can write, however a mailbox was opened. A shared mailbox has to be opened
+/// with all the access the account has in it (<see cref="MapiQuestions.HowToOpen"/>), and that can be the right to
+/// change every mail there. So what may be called at all is held here: a method that writes is declared without its
+/// parameters, and no other way leads into an opened mailbox.
 /// </summary>
 public sealed class MapiReadsOnlyTests
 {
@@ -37,7 +38,9 @@ public sealed class MapiReadsOnlyTests
             IlReader.StringsOf(typeof(OutlookMapiLibrary)).Where(s => s.StartsWith("MAPI", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>Not one of the others is called either, and what a mailbox holds is opened in one place, as the mailbox itself is.</summary>
+    /// <summary>
+    /// None of the others is called either, and a mailbox and what it holds are each opened in one place.
+    /// </summary>
     [Fact]
     public void TheProductCallsNothingElse_AndOpensInOnePlaceEach()
     {
@@ -52,7 +55,10 @@ public sealed class MapiReadsOnlyTests
         Assert.Equal(new[] { nameof(MapiQuestions) }, calls.Where(c => c.Called == "IMapiSession.OpenMsgStore").Select(c => c.By));
     }
 
-    /// <summary>MAPI_MODIFY (0x1) and MAPI_BEST_ACCESS (0x10) are flags of the call that opens a folder; without them it is for reading.</summary>
+    /// <summary>
+    /// MAPI_MODIFY (0x1) and MAPI_BEST_ACCESS (0x10) are flags of the call that opens a folder. Without them it is for
+    /// reading.
+    /// </summary>
     [Fact]
     public void AFolder_IsOpenedForReading_FromWhereverItIsRead()
     {
@@ -64,7 +70,9 @@ public sealed class MapiReadsOnlyTests
         Assert.Equal(new[] { ("0102", 0u), ("0102", 0x200u), ("0102", 0x4000u), ("03", 0u) }, store.Opened);
     }
 
-    /// <summary>That a copy does not hold a folder is an answer when the copy alone is asked, and no other failure is one.</summary>
+    /// <summary>
+    /// That a copy does not hold a folder is an answer when the copy alone is asked, and no other failure is one.
+    /// </summary>
     [Fact]
     public void AFolderThatIsNotInTheCopy_IsNone_AndAnyOtherFailureIsSaid()
     {

@@ -6,14 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The add-in's MCP configuration surgery (Core's <c>AddIn/McpConfigEditor.cs</c>, the copy the
-/// add-in loads). It writes a project's <c>.mcp.json</c>, a file the add-in does not own, and reads
-/// Claude Code's user configuration for <c>outlook_health</c>; until 2026-12-15 it wrote that one too.
-/// A bad splice silently destroys settings the user cannot get back, so every branch that decides to
-/// write — and every branch that decides to refuse — is pinned here.
-///
-/// Line endings are normalized on both sides of every comparison: the source file's own
-/// endings must not decide whether these tests pass.
+/// How the mail server is put into a project's <c>.mcp.json</c>, a file that is not the add-in's own. A bad edit
+/// destroys settings that the user cannot get back, so every case that decides to write, and every one that decides to
+/// refuse, is held here.
+/// <para>
+/// Every comparison makes the line ends of both sides equal first: those of this source file must not decide whether a
+/// test passes.
+/// </para>
 /// </summary>
 public sealed class McpConfigEditorTests
 {
@@ -73,8 +72,7 @@ public sealed class McpConfigEditorTests
     }
 
     [Theory]
-    // A bare $, an unterminated ${ and an empty name are literal text, not errors: this
-    // value is about to be compared against a real file, so guessing would be worse.
+    // A bare $, an unterminated ${ and an empty name are plain text, and no errors.
     [InlineData("plain/path.exe")]
     [InlineData("costs $5")]
     [InlineData("${unterminated")]
@@ -120,7 +118,7 @@ public sealed class McpConfigEditorTests
     [Fact]
     public void DefaultInstallRegistersThePortableSpelling()
     {
-        // The whole point: the entry keeps working after a roaming profile or a rename.
+        // The entry keeps working when the profile roams or the user's folder gets another name.
         Assert.Equal(
             McpConfigEditor.PortableInstalledCommand,
             McpConfigEditor.PreferredCommand(
@@ -131,8 +129,7 @@ public sealed class McpConfigEditorTests
     [Fact]
     public void ADeveloperBuildRegistersItsRealPath()
     {
-        // A build output is not under %LOCALAPPDATA%\OutlookAI\Setup, so the portable form
-        // would name a different file - register the truth instead.
+        // A build's output is not under %LOCALAPPDATA%\OutlookAI\Setup, so the portable form would name another file.
         const string build = @"C:\Source\OutlookAI\McpServer\OutlookAI.McpServer\bin\Release\net11.0-windows\OutlookAI.McpServer.exe";
 
         Assert.Equal(build, McpConfigEditor.PreferredCommand(build, Env((@"LOCALAPPDATA", @"C:\Users\x\AppData\Local"))));
@@ -152,15 +149,11 @@ public sealed class McpConfigEditorTests
         Assert.Equal("", McpConfigEditor.PreferredCommand("", Env()));
     }
 
-    // Whether OutlookAI registers itself in Claude Code at all is no longer this file's: since
-    // 2026-12-15 RegisterAI writes that entry as OutlookAI Settings say - see McpClientReconcilerTests.
-
     // ===== Project scope: creating .mcp.json =====
 
     [Theory]
-    // Only for a file that is genuinely ABSENT — the caller reads nothing because there was
-    // nothing to read. A file that is on disk never reaches this branch; see the
-    // "exists but reads empty" section below for why that distinction is load-bearing.
+    // Only for a file that is not there. One that is there never comes here: see "A config that exists but reads back
+    // empty" below.
     [InlineData("")]
     [InlineData("   \n\t ")]
     public void CreatesAWholeNewProjectFileWhenThereIsNoneOnDisk(string raw)
@@ -192,12 +185,9 @@ public sealed class McpConfigEditorTests
     [InlineData(@"x\u00", null)]
     public void AUnicodeEscape_ReadsOnlyAsFourHexDigits(string escaped, string? read)
     {
-        // A JSON \u escape is four hex digits and nothing else - what TryValidateJsonObject holds a file to.
-        // The reader used .NET's hex number parsing until the code-sharing refactor's S5a, which let a space
-        // through, so "\u 41 " read as "A". Since 2026-12-15 the reader is JsonTree's grammar, the
-        // validator's own, so a text with any other \u is not JSON: the validator refuses it and the reader
-        // finds no command in it. The editor's lenient reader before it kept the u and the rest as they
-        // stood; no product path reads such a text, because every caller validates first.
+        // A \u escape in JSON is four hex digits and nothing else. .NET's own reading of hex numbers also takes a
+        // space, and would make "\u 41 " an "A". A text with any other \u is not JSON: the validator refuses it, and
+        // the reader finds no command in it.
         string json = "{\"mcpServers\": {\"outlookai\": {\"command\": \"" + escaped + "\"}}}";
 
         if (read == null)
@@ -227,7 +217,7 @@ public sealed class McpConfigEditorTests
     [Fact]
     public void EscapesABackslashPathIntoTheFile()
     {
-        // The fallback spelling is a Windows path; unescaped it would not parse back.
+        // The path that is used where the portable form does not fit has backslashes. Unescaped it would not read back.
         McpConfigEditor.TryBuildProjectConfig("", fileExists: false, @"C:\Program Files\OutlookAI\srv.exe", out string updated, out _);
 
         Assert.Contains(@"C:\\Program Files\\OutlookAI\\srv.exe", updated);
@@ -380,8 +370,7 @@ public sealed class McpConfigEditorTests
         McpConfigEditor.TryBuildProjectConfig("", fileExists: false, Command, out string once, out _);
         McpConfigEditor.TryBuildProjectConfig(once, fileExists: true, Command, out string twice, out _);
 
-        // Byte-identical: the caller uses exactly this to decide not to write, so the
-        // project's source control sees no pointless diff.
+        // The caller writes nothing when the text is the same, so the project's source control shows no change.
         Assert.Equal(once, twice);
     }
 
@@ -404,8 +393,7 @@ public sealed class McpConfigEditorTests
     // ===== Project scope: refusing =====
 
     [Theory]
-    // Anything we cannot read is left alone: rewriting it would cost the user whatever is
-    // in it, and "it looked close enough" is exactly how that happens.
+    // What cannot be read is left alone: writing it anew would cost the user whatever is in it.
     [InlineData("this is not json")]
     [InlineData("{ \"mcpServers\": { } ")]                        // truncated
     [InlineData("{ \"mcpServers\": {}, }")]                       // trailing comma
@@ -432,16 +420,12 @@ public sealed class McpConfigEditorTests
         Assert.Contains("mcpServers", error);
     }
 
-    // ===== A config that EXISTS but reads back empty =====
+    // ===== A config that exists but reads back empty =====
     //
-    // The data-loss case both scopes have to survive. Reads are opened with
-    // FileShare.ReadWrite so the Claude Code CLI holding its own config open does not fail
-    // us — and that is exactly what makes the CLI's rewrite window observable: it truncates
-    // the file, then flushes the new content, and a read landing in between comes back with
-    // zero bytes. Scoring that as "nothing configured yet" would have us write a fresh
-    // one-property document, and the atomic replace would move the user's real configuration
-    // aside into a backup the CLI's own open handle then overwrites. Nothing recoverable is
-    // left. So: absent means create, empty-but-present means REFUSE.
+    // Claude Code rewrites this file too: it empties it and then writes it. We open it with FileShare.ReadWrite, so
+    // that its open handle does not fail our read, and so a read can fall between the two and give nothing. Taken for
+    // "nothing configured yet", that would put a new document with one server in the place of everything the user has
+    // there. So a file that is not there may be made, and one that is there and reads empty is refused.
 
     [Theory]
     [InlineData("")]
@@ -454,13 +438,11 @@ public sealed class McpConfigEditorTests
     }
 
     [Theory]
-    // No file at all: nothing was read because there is nothing there. The only state that
-    // may be created from scratch, in either scope.
+    // No file at all: nothing was read because nothing is there. Only then may one be made from nothing.
     [InlineData(false, "")]
     [InlineData(false, "   ")]
     [InlineData(false, null)]
-    // A file with any content is simply a file to splice into - including one that is
-    // unreadable for some other reason, which the parse gates refuse on their own terms.
+    // A file with any content is edited, also one that cannot be read for another reason, which the parser refuses.
     [InlineData(true, "{}")]
     [InlineData(true, "not json at all")]
     [InlineData(true, " {} ")]
@@ -487,8 +469,7 @@ public sealed class McpConfigEditorTests
     [Fact]
     public void TheSameTextCreatesAFileWhenThereIsNoneOnDisk()
     {
-        // The other half of the rule, side by side with it: identical text, opposite verdict,
-        // and the ONLY thing separating them is whether the file is there.
+        // The other half of the rule: for the same text, only whether the file is there decides.
         Assert.False(McpConfigEditor.TryBuildProjectConfig("", fileExists: true, Command, out _, out _));
         Assert.True(McpConfigEditor.TryBuildProjectConfig("", fileExists: false, Command, out string created, out _));
 
@@ -496,13 +477,12 @@ public sealed class McpConfigEditorTests
         Assert.Equal(Command, command);
     }
 
-    // ===== The comparison the verification gates lean on =====
+    // ===== The comparison that the checks before a write rest on =====
 
     [Fact]
     public void SameNamesInADifferentOrderCompareEqual()
     {
-        // Order must NOT matter: a splice inserts our member at the front of the block, so
-        // the names legitimately come back in a different order than they went in.
+        // Our entry is put in at the front of the block, so the names can come back in another order than they went in.
         Assert.True(McpConfigEditor.SameMultiset(
             new List<string> { "outlookai", "postgres", "github" },
             new List<string> { "github", "outlookai", "postgres" }));
@@ -511,10 +491,8 @@ public sealed class McpConfigEditorTests
     [Fact]
     public void DifferentMultiplicitiesOfTheSameNamesCompareUnequal()
     {
-        // THE reason this is a multiset comparison. A count-plus-Contains test passes this:
-        // same length, and every name on the left does appear on the right. This is
-        // verification code standing in front of a write, where a check that the wrong file
-        // can satisfy is worse than no check at all.
+        // A comparison of the lengths with a Contains for each name would pass this: both have three, and every name on
+        // the left is on the right. This check stands before a write, and must not let through a file that lost a name.
         Assert.False(McpConfigEditor.SameMultiset(
             new List<string> { "a", "a", "b" },
             new List<string> { "a", "b", "b" }));
@@ -540,7 +518,7 @@ public sealed class McpConfigEditorTests
         Assert.False(McpConfigEditor.SameMultiset(new List<string> { "a" }, new List<string> { "A" }));
     }
 
-    // ===== Readers the verification gates depend on =====
+    // ===== The readers that those checks use =====
 
     [Fact]
     public void ReadsTheRegisteredCommandFromARealisticConfig()
