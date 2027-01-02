@@ -575,6 +575,7 @@ function New-RunSummary {
         [string]   $Filter,         # '' when the suite was skipped
         [object]   $Trx,            # ConvertFrom-TrxText's result, or $null
         [object[]] $SelfTests,      # run.json's selfTests
+        [bool]     $SelfTestsNarrowed = $false,   # only some of them were asked for
         [string]   $GuestVerdict,
         [string]   $HostError,
         [object[]] $BuildErrors,
@@ -622,7 +623,7 @@ function New-RunSummary {
         failed         = $failed
         skipped        = $skipped
         zonePass       = $zonePassSummary
-        selfTests      = [ordered]@{ run = $ran.Count; failed = $failures.Count; failures = $failures }
+        selfTests      = [ordered]@{ run = $ran.Count; narrowed = $SelfTestsNarrowed; failed = $failures.Count; failures = $failures }
         guestVerdict   = $GuestVerdict
         hostError      = $HostError
         buildErrors    = @($BuildErrors | Where-Object { $null -ne $_ })
@@ -1580,7 +1581,7 @@ $lines.Add('           summary.txt and summary.json here; vm\run.log, the TRX fi
 Set-Content -LiteralPath (Join-Path $runDir 'summary.txt') -Value $lines -Encoding UTF8
 $summaryFilter = $filterShown
 if ($SkipSuite) { $summaryFilter = '' }
-$summary = New-RunSummary -RunId $runId -Verdict $hostVerdict -Revision ([ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }) -Filter $summaryFilter -Trx $trx -SelfTests $selfTests -GuestVerdict $guestVerdict -HostError $infraError -BuildErrors $buildErrors -PackagesStaged $packagesStaged -Timings $timings -GuestPhases $guestPhases -Results $runDir -Vm $BuildVmName -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -PersonalData $personalData.State
+$summary = New-RunSummary -RunId $runId -Verdict $hostVerdict -Revision ([ordered]@{ ref = $Ref; sha = $sha; subject = $subject; repo = $repo; uncommittedLeftOut = $dirtyCount }) -Filter $summaryFilter -Trx $trx -SelfTests $selfTests -SelfTestsNarrowed ($SelfTestInclude.Count -gt 0) -GuestVerdict $guestVerdict -HostError $infraError -BuildErrors $buildErrors -PackagesStaged $packagesStaged -Timings $timings -GuestPhases $guestPhases -Results $runDir -Vm $BuildVmName -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -PersonalData $personalData.State
 $summary['disk'] = New-RunCopyRecord $ownCopies $earlierCopies
 ($summary | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath (Join-Path $runDir 'summary.json') -Encoding UTF8
 Write-History ("end    $runId  $($hostVerdict.Verdict)  $(Format-Seconds $timings['total'])  $BuildVmName")
