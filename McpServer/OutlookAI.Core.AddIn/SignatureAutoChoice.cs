@@ -64,8 +64,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The tick box's value under <c>HKCU\Software\OutlookAI</c>: a DWORD, 0 for off. Absent is on.</summary>
         public const string SettingValueName = "AutoChooseSignature";
 
-        public static bool IsOn(int? storedValue) => storedValue != 0;
-
         /// <summary>
         /// Whether a person has changed the signature since the pane last put one in, or else since the pane's action
         /// began: the signature region's text now against its text then. Never, when there is no text to compare with.

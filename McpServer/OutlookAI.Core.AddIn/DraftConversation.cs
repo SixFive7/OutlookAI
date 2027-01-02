@@ -38,7 +38,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Sends a request about the draft and waits for the answer.</summary>
         /// <param name="model">The model, or null to let Claude Code decide. Another one than the last time begins a new conversation.</param>
         /// <param name="files">
-        /// The draft's pictures and attachments; null when Claude may not have them. A conversation that did have some then ends.
+        /// Gives the draft's pictures and attachments, or null when Claude may not have them, and is asked before every message:
+        /// the person can say no while the request runs. A conversation that did have some then ends.
         /// </param>
         /// <param name="words">The words of the request; told whether they are the first of a conversation, which knows nothing yet.</param>
         /// <param name="silence">How long without a sign of life is too long.</param>
@@ -46,10 +47,10 @@ namespace OutlookAI.Core.AddIn
         /// <param name="progress">Told what Claude Code is doing, on a background thread; may be null.</param>
         /// <param name="goesAlong">Told, before a message is sent, which files go along, for the pane; may be null, and empty when there are none.</param>
         public ClaudeRun Ask(
-            string? model, IReadOnlyList<DraftFile>? files, Func<bool, string> words, TimeSpan silence,
+            string? model, Func<IReadOnlyList<DraftFile>?> files, Func<bool, string> words, TimeSpan silence,
             CancellationToken stop, Action<string?>? progress, Action<string>? goesAlong)
         {
-            bool first = !_conversation.IsOpen(model) || (files == null && _handover.HasAny);
+            bool first = !_conversation.IsOpen(model);
             if (first)
                 Forget();
             bool refusedBefore = false;
@@ -58,7 +59,14 @@ namespace OutlookAI.Core.AddIn
                 if (stop.IsCancellationRequested)
                     return ClaudeRun.StoppedByCaller();
 
-                DraftParcel parcel = _handover.Pack(files ?? new DraftFile[0], Out());
+                IReadOnlyList<DraftFile>? go = files();
+                if (go == null && _handover.HasAny)
+                {
+                    first = true;
+                    Forget();
+                }
+
+                DraftParcel parcel = _handover.Pack(go ?? new DraftFile[0], Out());
                 if (!parcel.Fits && !first)
                 {
                     first = true;
@@ -67,6 +75,10 @@ namespace OutlookAI.Core.AddIn
                 }
 
                 goesAlong?.Invoke(parcel.Sentence());
+
+                // The person reads that line, and can stop over it.
+                if (stop.IsCancellationRequested)
+                    return ClaudeRun.StoppedByCaller();
                 var message = new List<ClaudeBlock>(parcel.Blocks()) { ClaudeBlock.Text(words(first)) };
                 ClaudeRun run = first
                     ? _conversation.Begin(model, message, silence, stop, progress)
@@ -98,8 +110,19 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
+        /// <summary>
+        /// The answer is in the draft, and the person was told which files went by name only. That is not said again while this
+        /// conversation goes on.
+        /// </summary>
+        public void Told()
+        {
+            _handover = _handover.Told();
+        }
+
+        /// <summary>The next message begins a new conversation, also when this request is stopped before it gets there.</summary>
         private void Forget()
         {
+            _conversation.End();
             _handover = DraftHandover.Nothing;
             _leftOut = new Dictionary<string, string>(StringComparer.Ordinal);
         }

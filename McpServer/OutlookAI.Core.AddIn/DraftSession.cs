@@ -20,6 +20,10 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string FilesSettingValueName = "GiveDraftFiles";
 
+        /// <summary>What the person is told when that tick box could not be read: what stayed here, and why.</summary>
+        public const string FilesSettingNotRead =
+            "Claude got no pictures or attachments, because Windows did not let OutlookAI read whether you allow that.";
+
         /// <summary>
         /// What Outlook gets for its own work, and for what the person types, between two steps of <see cref="ReadAsync"/>.
         /// </summary>
@@ -47,20 +51,6 @@ namespace OutlookAI.Core.AddIn
             _prompt = prompt;
         }
 
-        /// <summary>Whether that tick box is on: anything but a stored 0.</summary>
-        public static bool GivesFiles(int? stored)
-        {
-            return stored != 0;
-        }
-
-        /// <summary>
-        /// Whether a request gets the pictures and attachments: an edit does while the box is ticked, and a new email never, because
-        /// what stood in the draft is not what it is about.
-        /// </summary>
-        public static bool RequestGetsFiles(bool switchedOn, bool startsOver)
-        {
-            return switchedOn && !startsOver;
-        }
 
         /// <summary>
         /// Reads the pictures and attachments of the open draft, for <see cref="DraftVersion.Files"/>: on Outlook's own
@@ -117,17 +107,20 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// One call of an edit (<see cref="DraftRound"/>), on a background thread. The pictures and attachments go along
-        /// when the draft was read with them (<see cref="DraftVersion.Files"/>).
+        /// when the draft was read with them (<see cref="DraftVersion.Files"/>) and the person still allows it as each message
+        /// goes.
         /// </summary>
         /// <param name="model">The model, or null to let Claude Code decide.</param>
         /// <param name="label">The instruction (<see cref="DraftPrompt.LabelFor"/>, or a button's own).</param>
         /// <param name="round">The draft as this call is given it.</param>
+        /// <param name="mayHaveFiles">Whether Claude may have the pictures and attachments at this moment.</param>
         /// <param name="silence">How long without a sign of life is too long.</param>
         /// <param name="stop">Stops the answer.</param>
         /// <param name="progress">Told what Claude Code is doing; may be null.</param>
         /// <param name="goesAlong">Told which files go along, before they do; may be null.</param>
         public ClaudeRun Ask(
-            string? model, string label, DraftRound round, TimeSpan silence, CancellationToken stop, Action<string?>? progress, Action<string>? goesAlong)
+            string? model, string label, DraftRound round, Func<bool> mayHaveFiles, TimeSpan silence, CancellationToken stop, Action<string?>? progress,
+            Action<string>? goesAlong)
         {
             List<DraftFile>? files = null;
             if (round.Draft.Files != null)
@@ -143,13 +136,19 @@ namespace OutlookAI.Core.AddIn
                 _reader.Done();
             }
 
-            return _conversation.Ask(model, files, first => _prompt.Edit(label, _history, round, first), silence, stop, progress, goesAlong);
+            return _conversation.Ask(
+                model, () => files != null && mayHaveFiles() ? files : null, first => _prompt.Edit(label, _history, round, first), silence, stop, progress,
+                goesAlong);
         }
 
-        /// <summary>An answer that went into the draft, for a conversation that has to begin anew.</summary>
+        /// <summary>
+        /// An answer that went into the draft, for a conversation that has to begin anew. The person is told of its files with it
+        /// (<see cref="ClaudeRun.FileNotice"/>).
+        /// </summary>
         public void Edited(string label, DraftRound round, string answer)
         {
             _history.Add(new EditTurn(label, round.Draft.Selected, answer));
+            _conversation.Told();
         }
 
         /// <summary>Ends the conversation, and the request it is at.</summary>

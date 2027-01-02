@@ -140,7 +140,9 @@ namespace OutlookAI.Core.AddIn
     /// <para>
     /// One value never stops the rest. A value Windows refuses for lack of rights is skipped and listed in
     /// <c>NeedsAdministrator</c>, which the settings window and <c>outlook_health</c> report; one that fails for another reason is
-    /// skipped too. What the reconcile did is written in a <c>finally</c>, LastReconcileUtc last, so it always says when it ran.
+    /// skipped too. OutlookAI's own values are another matter: when one of them cannot be read, what the person chose is not
+    /// known, and the reconcile writes nothing from there on. What it did is written in a <c>finally</c>, LastReconcileUtc last,
+    /// so it always says when it ran.
     /// </para>
     ///
     /// <para>
@@ -182,7 +184,7 @@ namespace OutlookAI.Core.AddIn
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
-                // Only the first values of the add-in's own key can fail here: each setting's write is guarded below.
+                // Only the add-in's own key can fail here: each setting's write is guarded below.
                 Note(result, ex);
             }
             finally
@@ -255,11 +257,14 @@ namespace OutlookAI.Core.AddIn
                 result.LastReconcileUtc = stamp;
         }
 
-        /// <summary>Writes the switches once, and every desired value that is missing. Writes only OutlookAI's own key.</summary>
+        /// <summary>
+        /// Writes the switches once, and every desired value that is missing. Writes only OutlookAI's own key. Throws when that
+        /// cannot be read: a value that did not come is not one that is missing, and the default would take the place of what
+        /// the person chose.
+        /// </summary>
         public static void EnsureInitialized(IWindowsRegistry store, IReadOnlyList<TuningEntry> catalog)
         {
-            bool initialized = store.TryReadNumber(TuningKeyPath, AddInServerContract.TuningInitializedValueName) == 1;
-            if (!initialized)
+            if (!(store.Read(TuningKeyPath, AddInServerContract.TuningInitializedValueName) is int initialized && initialized == 1))
             {
                 store.Write(TuningKeyPath, AddInServerContract.TuningEnabledValueName, 1);
                 store.Write(TuningKeyPath, AddInServerContract.TuningSearchEnabledValueName, 1);
@@ -271,7 +276,7 @@ namespace OutlookAI.Core.AddIn
 
             foreach (TuningEntry entry in catalog)
             {
-                if (!store.TryReadNumber(DesiredKeyPath, entry.Id).HasValue)
+                if (!(store.Read(DesiredKeyPath, entry.Id) is int))
                     store.Write(DesiredKeyPath, entry.Id, entry.DefaultDesired);
             }
         }
@@ -342,11 +347,11 @@ namespace OutlookAI.Core.AddIn
             return ex is UnauthorizedAccessException || ex is SecurityException;
         }
 
-        public static int ReadDesired(IWindowsRegistry store, TuningEntry entry)
-        {
-            int? stored = store.TryReadNumber(DesiredKeyPath, entry.Id);
-            return stored.HasValue ? stored.Value : entry.DefaultDesired;
-        }
+        public static int ReadDesired(IWindowsRegistry store, TuningEntry entry) => ReadDesired(store, entry.Id, entry.DefaultDesired);
+
+        /// <summary>The desired value, or the default when none is stored. Throws when it cannot be read.</summary>
+        internal static int ReadDesired(IWindowsRegistry store, string id, int defaultDesired) =>
+            store.Read(DesiredKeyPath, id) is int stored ? stored : defaultDesired;
 
         public static string ToggleName(string groupId)
         {
@@ -359,12 +364,8 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>A switch that is missing is on.</summary>
-        public static bool IsToggleOn(IWindowsRegistry store, string name)
-        {
-            int? value = store.TryReadNumber(TuningKeyPath, name);
-            return !value.HasValue || value.Value != 0;
-        }
+        /// <summary>Whether a switch is on (<see cref="QuietRegistry.ReadSwitch"/>). Throws when it cannot be read.</summary>
+        public static bool IsToggleOn(IWindowsRegistry store, string name) => store.ReadSwitch(TuningKeyPath, name);
 
         /// <summary>The entry ids of a list that <see cref="JoinIdList"/> wrote: empty ones dropped, duplicates once.</summary>
         public static List<string> ParseIdList(string? raw)

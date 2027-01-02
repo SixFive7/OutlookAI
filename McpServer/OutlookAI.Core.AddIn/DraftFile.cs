@@ -58,6 +58,15 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Why only its name goes, in a few words; null when its content goes.</summary>
         public string? OnlyName { get; }
 
+        /// <summary>
+        /// What the person knows it by once they were told that only its name went: an attachment by its name, and what stands in
+        /// the text by its content alone, because its number changes with what is put in above it.
+        /// </summary>
+        internal string ToldAs
+        {
+            get { return InText ? Key : Name + "\n" + Key; }
+        }
+
         public static DraftFile Picture(string name, bool inText, long size, ContentSource content, string mediaType, int width, int height, string what = "picture")
         {
             // Anthropic counts a picture in squares of 28 pixels.

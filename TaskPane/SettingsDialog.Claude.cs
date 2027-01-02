@@ -118,7 +118,7 @@ namespace OutlookAI.TaskPane
                 ShowClaudeChoicesNotStored();
         }
 
-        // The next request follows it; one that runs has its files already.
+        // It holds from now on, also for a request that runs: that reads it again before anything more goes.
         private void OnDraftFilesChanged(object sender, EventArgs e)
         {
             if (_updating)
@@ -130,7 +130,7 @@ namespace OutlookAI.TaskPane
         private void LoadClaudeChoices()
         {
             chkAutoSignature.Checked = ClaudeService.AutoChooseSignature;
-            chkDraftFiles.Checked = ClaudeService.GiveDraftFiles;
+            chkDraftFiles.Checked = ClaudeService.GiveDraftFiles == true;
         }
 
         /// <summary>

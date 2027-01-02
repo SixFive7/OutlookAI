@@ -153,10 +153,13 @@ namespace OutlookAI.TaskPane
             bool wanted = box.Checked;
             try
             {
-                OutlookTuningService.SetMasterEnabled(chkMaster.Checked);
-                OutlookTuningService.SetGroupEnabled(OutlookTuningService.GroupSearch, chkSearch.Checked);
-                OutlookTuningService.SetGroupEnabled(OutlookTuningService.GroupCaching, chkCaching.Checked);
-                OutlookTuningService.SetGroupEnabled(OutlookTuningService.GroupOst, chkOst.Checked);
+                // This one alone: a box shows no where Windows did not tell, which is not what was chosen.
+                if (box == chkMaster)
+                    OutlookTuningService.SetMasterEnabled(wanted);
+                else
+                    OutlookTuningService.SetGroupEnabled(
+                        box == chkSearch ? OutlookTuningService.GroupSearch : box == chkCaching ? OutlookTuningService.GroupCaching : OutlookTuningService.GroupOst,
+                        wanted);
                 OutlookTuningService.ReconcileFromUi();
             }
             catch (Exception ex)

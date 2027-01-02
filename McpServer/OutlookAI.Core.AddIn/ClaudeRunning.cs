@@ -84,8 +84,9 @@ namespace OutlookAI.Core.AddIn
     /// messages on stdin and its events on stdout. The one place that starts it, for <see cref="ClaudeConversation"/>.
     /// <para>
     /// It and all it starts are in a job (<see cref="ChildJobObject"/>) that Windows ends when this process does, so none
-    /// outlives Outlook, also when Outlook crashes. One that left by itself lets go of the job instead: what a person's
-    /// own hook left running is theirs.
+    /// outlives Outlook, also when Outlook crashes. Where Windows gives no job it is ended by taskkill, which a crash of
+    /// Outlook leaves undone. One that left by itself lets go of the job instead: what a person's own hook left running is
+    /// theirs.
     /// </para>
     /// </summary>
     internal sealed class ClaudeRunning : IDisposable
@@ -344,28 +345,13 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Lets it leave by itself, now that its stdin is closed, and ends it when it does not within <see cref="Grace"/>.
-        /// False when <paramref name="stop"/> said so first.
         /// </summary>
-        internal bool Leave(Func<bool> stop)
+        internal void Leave()
         {
-            Stopwatch clock = Stopwatch.StartNew();
-            while (!_process.WaitForExit(PollMs))
-            {
-                if (stop())
-                {
-                    End();
-                    return false;
-                }
-
-                if (clock.Elapsed >= Grace)
-                {
-                    End();
-                    return true;
-                }
-            }
-
-            _job.LetGo();
-            return true;
+            if (_process.WaitForExit((int)Grace.TotalMilliseconds))
+                _job.LetGo();
+            else
+                End();
         }
 
         /// <summary>Ends Claude Code and every process it started.</summary>

@@ -72,11 +72,7 @@ namespace OutlookAI.Services
                 return false;
 
             // What Claude Code says about another model is new, also when it reads the same.
-            lock (_noticeLock)
-            {
-                _shownModelWarning = null;
-                _pendingModelNotice = null;
-            }
+            _shownModelWarning = null;
             return true;
         }
 
@@ -90,10 +86,13 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>Whether the AI may choose a draft's signature by itself: on unless the person unticked it.</summary>
+        /// <summary>
+        /// Whether the AI may choose a draft's signature by itself: on unless the person unticked it, and off when Windows does not
+        /// tell.
+        /// </summary>
         internal static bool AutoChooseSignature
         {
-            get { return SignatureAutoChoice.IsOn(ReadAppDword(SignatureAutoChoice.SettingValueName)); }
+            get { return WindowsRegistry.Live.TryReadSwitch(AppKeyPath, SignatureAutoChoice.SettingValueName) == true; }
         }
 
         /// <summary>Stores the tick box; false when the value could not be written.</summary>
@@ -102,10 +101,13 @@ namespace OutlookAI.Services
             return WriteSwitch(SignatureAutoChoice.SettingValueName, on);
         }
 
-        /// <summary>Whether Claude gets the pictures and attachments of a draft it is asked to change: on unless the person unticked it.</summary>
-        internal static bool GiveDraftFiles
+        /// <summary>
+        /// Whether Claude gets the pictures and attachments of a draft it is asked to change: on unless the person unticked it. Null
+        /// when Windows does not tell: then it gets none, and the person is told (<see cref="DraftSession.FilesSettingNotRead"/>).
+        /// </summary>
+        internal static bool? GiveDraftFiles
         {
-            get { return DraftSession.GivesFiles(ReadAppDword(DraftSession.FilesSettingValueName)); }
+            get { return WindowsRegistry.Live.TryReadSwitch(AppKeyPath, DraftSession.FilesSettingValueName); }
         }
 
         /// <summary>Stores the tick box; false when the value could not be written.</summary>
@@ -129,77 +131,20 @@ namespace OutlookAI.Services
             return WindowsRegistry.Live.TryReadNumber(AppKeyPath, valueName);
         }
 
-        // ===== A model Claude Code could not use =====
-        //
-        // Claude Code does not fail on a model it cannot serve. It prints a warning on stderr, answers with its own default and exits
-        // 0, so the person would never learn that the reply came from another model than the one they chose. The pane shows the
-        // warning. The request worked, so it is no error.
-
-        private static readonly object _noticeLock = new object();
-
-        /// <summary>Waiting to be shown once, by whoever asks next.</summary>
-        private static string _pendingModelNotice;
-
-        /// <summary>The raw warning already surfaced this session, so it is not repeated.</summary>
+        /// <summary>The warning about a model that was shown last. Only Outlook's own thread uses it.</summary>
         private static string _shownModelWarning;
 
         /// <summary>
-        /// Keeps the model warning of a run that succeeded, each warning once per session: a model that cannot be used gives the same
-        /// one at every request.
+        /// What the person has to know of the model that answered (<see cref="ClaudeRun.ModelWarning"/>), for the answer that is
+        /// being shown, or null. Each warning once per session: a model that cannot be used gives the same one at every request.
         /// </summary>
-        private static void NoteModelWarning(ClaudeRun run)
+        internal static string ModelWarningToShow(ClaudeRun run)
         {
-            string warning = run.ModelNotice ?? FindModelWarning(run.Error);
-            if (warning == null)
-                return;
-            lock (_noticeLock)
-            {
-                if (string.Equals(warning, _shownModelWarning, StringComparison.Ordinal))
-                    return;
-                _shownModelWarning = warning;
-                _pendingModelNotice = DescribeModelWarning(warning);
-            }
-        }
-
-        /// <summary>The warning to show, or null. Taking it clears it, so that it is shown once.</summary>
-        internal static string TakeModelNotice()
-        {
-            lock (_noticeLock)
-            {
-                string notice = _pendingModelNotice;
-                _pendingModelNotice = null;
-                return notice;
-            }
-        }
-
-        /// <summary>
-        /// The first line of stderr with the word "model". Claude Code's wording is not documented, so a closer pattern could stop
-        /// matching without a sign. A run that succeeds prints nothing on stderr as a rule.
-        /// </summary>
-        private static string FindModelWarning(string stderr)
-        {
-            if (string.IsNullOrWhiteSpace(stderr))
+            string warning = run?.ModelWarning;
+            if (warning == null || warning == _shownModelWarning)
                 return null;
-            foreach (string line in stderr.Split('\n'))
-            {
-                string trimmed = line.Trim();
-                if (trimmed.Length == 0)
-                    continue;
-                if (trimmed.IndexOf("model", StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                return ClaudeFailure.Cut(trimmed);
-            }
-            return null;
-        }
-
-        /// <summary>The warning for the person. "May have", because which model answered is not known here.</summary>
-        private static string DescribeModelWarning(string warning)
-        {
-            string chosen = ModelToSend;
-            string opening = chosen == null
-                ? "Claude Code reported a problem with the model it was set to use"
-                : "Claude Code reported a problem with the model OutlookAI asked for (" + chosen + ")";
-            return opening + ", so this reply may have come from a different one. It said: " + warning;
+            _shownModelWarning = warning;
+            return warning;
         }
 
         /// <summary>The requests about one open draft, which it goes on with in one conversation until the draft goes.</summary>
@@ -214,25 +159,25 @@ namespace OutlookAI.Services
         /// something arbitrary to a real draft.
         /// </summary>
         internal static Task<ClaudeRun> EditAsync(
-            DraftSession session, string label, DraftRound round, CancellationToken stop, Action<string> progress, Action<string> goesAlong)
+            DraftSession session, string label, DraftRound round, Func<bool> mayHaveFiles, CancellationToken stop, Action<string> progress,
+            Action<string> goesAlong)
         {
             if (string.IsNullOrWhiteSpace(label))
                 throw new Exception("This action has no instruction text, so there is nothing to ask for. Check the button's prompt in OutlookAI Settings.");
-            return AskAsync(() => session.Ask(ModelToSend, label, round, SilenceLimit, stop, progress, goesAlong), stop);
+            return AskAsync(() => session.Ask(ModelToSend, label, round, mayHaveFiles, SilenceLimit, stop, progress, goesAlong), stop);
         }
 
         /// <summary>
         /// Picks the best of <paramref name="signatures"/> for the draft: a question of its own, without files. The answer is
         /// a name, which the caller looks for among the installed ones.
         /// </summary>
-        internal static async Task<string> SelectSignatureAsync(
+        internal static Task<ClaudeRun> SelectSignatureAsync(
             IReadOnlyList<SignatureInfo> signatures,
             string draftText, string threadText, string recipientsText, CancellationToken stop, Action<string> progress)
         {
             string question = DraftPrompt.ChooseSignature(signatures, draftText, threadText, recipientsText);
-            ClaudeRun run = await AskAsync(
+            return AskAsync(
                 () => ClaudeConversation.AskOnce(ClaudePath, ClaudeWorkFolder.Prepare(), ModelToSend, question, SilenceLimit, stop, progress), stop);
-            return run.Answer.Text;
         }
 
         /// <summary>
@@ -247,8 +192,6 @@ namespace OutlookAI.Services
                 throw new OperationCanceledException(ClaudeProgressText.Stopped);
             if (run.Answer.Text == null)
                 throw new Exception(run.Answer.Error);
-
-            NoteModelWarning(run);
             return run;
         }
     }

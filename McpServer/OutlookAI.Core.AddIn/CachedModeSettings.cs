@@ -205,7 +205,7 @@ namespace OutlookAI.Core.AddIn
             {
                 string id = EntryIdPrefix + name;
                 entries.Add(new TuningEntry(id, TuningReconciler.GroupCaching, keys, name, 1,
-                                            desiredIsOffered: store => IsOfferedSwitch(DesiredOf(store, id, 1))));
+                                            desiredIsOffered: store => IsOfferedSwitch(TuningReconciler.ReadDesired(store, id, 1))));
             }
             return entries;
         }
@@ -213,16 +213,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether the two desired halves of the period are one of the eleven together.</summary>
         public static bool IsDesiredPeriodOffered(IWindowsRegistry store)
         {
-            return OfflinePeriods.IsOffered(DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
-                                            DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
+            return OfflinePeriods.IsOffered(TuningReconciler.ReadDesired(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months),
+                                            TuningReconciler.ReadDesired(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days));
         }
 
-        // The same rule as TuningReconciler.ReadDesired.
-        private static int DesiredOf(IWindowsRegistry store, string id, int shippedDefault)
-        {
-            int? stored = store.TryReadNumber(TuningReconciler.DesiredKeyPath, id);
-            return stored.HasValue ? stored.Value : shippedDefault;
-        }
 
         /// <summary>One value as the three keys hold it, and what an earlier OutlookAI noted that it wrote.</summary>
         public static CachedModeValueReading Read(IWindowsRegistry store, string valueName)
@@ -271,8 +265,8 @@ namespace OutlookAI.Core.AddIn
             if (setting.IsPeriod)
             {
                 inEffect = DescribePeriod(readings[0].Effective, readings[1].Effective);
-                int months = DesiredOf(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months);
-                int days = DesiredOf(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days);
+                int months = TuningReconciler.ReadDesired(store, EntryIdPrefix + SyncWindowSetting, OfflinePeriods.All.Months);
+                int days = TuningReconciler.ReadDesired(store, EntryIdPrefix + SyncWindowSettingDays, OfflinePeriods.All.Days);
                 desiredIndex = OfflinePeriods.IndexOf(months, days);
                 userMatchesDesired = readings[0].User == months && readings[1].User == days;
                 refused = refusedIds.Contains(EntryIdPrefix + SyncWindowSetting) || refusedIds.Contains(EntryIdPrefix + SyncWindowSettingDays);
@@ -280,7 +274,7 @@ namespace OutlookAI.Core.AddIn
             else
             {
                 inEffect = DescribeSwitch(readings[0].Effective);
-                int desired = DesiredOf(store, EntryIdPrefix + setting.Key, 1);
+                int desired = TuningReconciler.ReadDesired(store, EntryIdPrefix + setting.Key, 1);
                 desiredIndex = -1;
                 for (int i = 0; i < OnOff.Length; i++)
                 {

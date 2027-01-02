@@ -212,6 +212,20 @@ namespace OutlookAI.Core.AddIn
         public static int? TryReadNumber(this IWindowsRegistry registry, string keyPath, string valueName) =>
             registry.TryRead(keyPath, valueName) as int?;
 
+        /// <summary>
+        /// A switch that is on until somebody turns it off: no value, or a number other than 0. What stands there and is no
+        /// number is no yes. Throws when it cannot be read: a no that cannot be read is no yes either.
+        /// </summary>
+        public static bool ReadSwitch(this IWindowsRegistry registry, string keyPath, string valueName)
+        {
+            object? stored = registry.Read(keyPath, valueName);
+            return stored == null || (stored is int number && number != 0);
+        }
+
+        /// <summary><see cref="ReadSwitch"/>; null when it cannot be read, which its caller takes for off.</summary>
+        public static bool? TryReadSwitch(this IWindowsRegistry registry, string keyPath, string valueName) =>
+            Try(() => (bool?)registry.ReadSwitch(keyPath, valueName), null, "read", keyPath, valueName);
+
         /// <summary>A text; null when there is none, when it is something else and when it cannot be read.</summary>
         public static string? TryReadText(this IWindowsRegistry registry, string keyPath, string valueName) =>
             registry.TryRead(keyPath, valueName) as string;

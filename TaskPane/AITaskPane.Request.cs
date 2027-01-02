@@ -37,8 +37,11 @@ namespace OutlookAI.TaskPane
         private volatile string _requestFiles;
         private bool _incorporating;
 
-        /// <summary>What the person has to know about a file once the request is over, or null.</summary>
-        private string _requestNotice;
+        /// <summary>The answer of the last call, which goes in when the draft was not touched meanwhile.</summary>
+        private ClaudeRun _answered;
+
+        /// <summary>That the request went without the pictures and attachments because Windows did not say whether they may go, or null.</summary>
+        private volatile string _filesNotice;
         private readonly System.Windows.Forms.Timer _requestTimer;
 
         /// <summary>
@@ -53,8 +56,8 @@ namespace OutlookAI.TaskPane
         /// Runs one edit. <paramref name="actionLabel"/> is the whole instruction, and what the next request is told was asked, so
         /// that a prompt edited later cannot change that. With <paramref name="selectionOnly"/> the answer takes the place of the
         /// selected text and nothing else in the mail changes, its signature neither. An edit gives Claude the pictures and
-        /// attachments of the draft too, unless the person switched that off; a new email (<paramref name="startsOver"/>) starts
-        /// from nothing.
+        /// attachments of the draft too, unless the person switched that off, before the request or while it runs; a new email
+        /// (<paramref name="startsOver"/>) starts from nothing, and what stood in the draft is not what it is about.
         /// </summary>
         private async Task ProcessAction(string actionLabel, bool selectionOnly = false, bool startsOver = false)
         {
@@ -67,9 +70,9 @@ namespace OutlookAI.TaskPane
                 "ProcessAction(" + actionLabel + ")",
                 ready: () =>
                 {
-                    withFiles = DraftSession.RequestGetsFiles(ClaudeService.GiveDraftFiles, startsOver);
+                    _filesNotice = null;
+                    withFiles = !startsOver && MayHaveFiles();
                     session = _session ?? (_session = ClaudeService.NewSession());
-                    _requestNotice = null;
                     ShowStatus("Processing...", false);
                     return true;
                 },
@@ -112,6 +115,7 @@ namespace OutlookAI.TaskPane
                     Func<DraftVersion> read = () =>
                     {
                         selection?.ReadAgain(doc);
+                        withFiles = withFiles && MayHaveFiles();
                         return ReadDraftVersion(doc, selection, withFiles ? session : null);
                     };
                     if (first == null)
@@ -138,6 +142,19 @@ namespace OutlookAI.TaskPane
             selection?.Dispose();
             if (bodyWritten && !selectionOnly)
                 await ChooseSignatureAutomaticallyAsync(first.Draft.Signature, said);
+        }
+
+        /// <summary>
+        /// Whether Claude may have the draft's pictures and attachments at this moment: read anew before they are read and before
+        /// they go, so that a No holds from the moment it is given. Where Windows does not tell it is No too, and the person hears
+        /// that. Called on both threads.
+        /// </summary>
+        private bool MayHaveFiles()
+        {
+            bool? may = ClaudeService.GiveDraftFiles;
+            if (may == null)
+                _filesNotice = DraftSession.FilesSettingNotRead;
+            return may == true;
         }
 
         /// <summary>
@@ -169,13 +186,13 @@ namespace OutlookAI.TaskPane
                 $"draftText ({round.Draft.Text.Length} chars), sigText ({round.Draft.Signature.Length} chars), "
                 + $"threadText ({round.Draft.Thread.Length} chars), {round.Changes.Count} change(s) since the last call");
 
-            ClaudeRun run = await ClaudeService.EditAsync(session, actionLabel, round, stop, progress, files =>
+            ClaudeRun run = await ClaudeService.EditAsync(session, actionLabel, round, MayHaveFiles, stop, progress, files =>
             {
                 // Said before they go, and it stays in the line while Claude works.
                 _requestFiles = files;
                 InvokeOnUI(ShowProgress);
             });
-            _requestNotice = run.FileNotice ?? _requestNotice;
+            _answered = run;
             string result = run.Answer.Text;
 
             DebugLog("Claude returned", extra: $"result ({result.Length} chars): {TextCut.Start(result, DebugTextExcerptChars, "...")}");
@@ -203,14 +220,22 @@ namespace OutlookAI.TaskPane
 
             session.Edited(actionLabel, round, answer);
 
-            // The request worked, but another model may have answered it than the one that was chosen.
-            string modelNotice = ClaudeService.TakeModelNotice();
-            if (modelNotice != null)
-                said = said.TrimEnd('!', '.') + " - " + modelNotice;
-            if (_requestNotice != null)
-                said += " " + _requestNotice;
+            said = WithModelWarning(said, _answered);
+            foreach (string notice in new[] { _answered.FileNotice, _filesNotice })
+            {
+                if (notice != null)
+                    said += " " + notice;
+            }
+
             ShowStatus(said, false);
             return true;
+        }
+
+        /// <summary>The same, and that another model may have answered than the one that was chosen, when the person does not know that yet.</summary>
+        private static string WithModelWarning(string said, ClaudeRun run)
+        {
+            string warning = ClaudeService.ModelWarningToShow(run);
+            return warning == null ? said : said.TrimEnd('!', '.') + " - " + warning;
         }
 
         /// <summary>

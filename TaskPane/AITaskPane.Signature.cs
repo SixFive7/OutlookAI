@@ -103,15 +103,16 @@ namespace OutlookAI.TaskPane
                     return await RunRequestAsync(async (stop, progress) =>
                     {
                         SignatureInfo chosen = signatures[0];
+                        ClaudeRun answer = null;
                         if (signatures.Count > 1)
                         {
                             ShowStatus("Selecting the best signature...", false);
-                            string answer = await ClaudeService.SelectSignatureAsync(
+                            answer = await ClaudeService.SelectSignatureAsync(
                                 signatures, draftText, threadText, recipientsText, stop, progress);
-                            chosen = SignatureAutoChoice.FindNamed(signatures, answer);
+                            chosen = SignatureAutoChoice.FindNamed(signatures, answer.Answer.Text);
                             if (chosen == null)
                             {
-                                string shown = TextCut.Start(answer ?? "", AnswerExcerptChars, "...");
+                                string shown = TextCut.Start(answer.Answer.Text ?? "", AnswerExcerptChars, "...");
                                 InvokeOnUI(() =>
                                 {
                                     _requestTimer.Stop();
@@ -136,7 +137,7 @@ namespace OutlookAI.TaskPane
 
                                 // The person asked for it, but the AI chose it: a later automatic choice may still change it.
                                 RememberSignature(doc, chosen.Name);
-                                ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
+                                ShowStatus(WithModelWarning("Applied signature \"" + chosen.Name + "\".", answer), false);
                                 applied = true;
                             },
                             stop);
@@ -259,18 +260,19 @@ namespace OutlookAI.TaskPane
                 await RunRequestAsync(async (stop, progress) =>
                 {
                     SignatureInfo chosen = candidates[0];
+                    ClaudeRun answer = null;
                     if (candidates.Count > 1)
                     {
-                        string answer = await ClaudeService.SelectSignatureAsync(
+                        answer = await ClaudeService.SelectSignatureAsync(
                             candidates, draftText, threadText, recipientsText, stop, progress);
-                        chosen = SignatureAutoChoice.FindNamed(candidates, answer);
+                        chosen = SignatureAutoChoice.FindNamed(candidates, answer.Answer.Text);
                         DebugLog("Automatic signature, the AI answered", extra: chosen == null ? "nothing on the list" : chosen.Name);
                     }
 
                     // It waits without a word: "Done!" stands there for the text, and nobody asked for this.
                     return chosen != null && await WhenOutlookIsFree.RunAsync(
                         InvokeOnUI, MailIsFree, () => { }, ReadDocumentAndSignature,
-                        now => PutAutomaticSignature(now.Document, now.Region, chosen, before, candidates, said), stop);
+                        now => PutAutomaticSignature(now.Document, now.Region, chosen, before, candidates, said, answer), stop);
                 }, showsProgress: false);
             }
             catch (OperationCanceledException)
@@ -308,7 +310,7 @@ namespace OutlookAI.TaskPane
         /// Releases <paramref name="doc"/>.
         /// </summary>
         private void PutAutomaticSignature(
-            object doc, string region, SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
+            object doc, string region, SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said, ClaudeRun answer)
         {
             if (doc == null)
                 return;
@@ -319,7 +321,7 @@ namespace OutlookAI.TaskPane
                 if (ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                 {
                     RememberSignature(doc, chosen.Name);
-                    ShowStatus(DraftAnswer.WithSignature(said, chosen.Name), false);
+                    ShowStatus(WithModelWarning(DraftAnswer.WithSignature(said, chosen.Name), answer), false);
                 }
             }
             finally

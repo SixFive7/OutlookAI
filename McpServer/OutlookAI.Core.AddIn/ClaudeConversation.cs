@@ -33,8 +33,7 @@ namespace OutlookAI.Core.AddIn
     public sealed class ClaudeConversation : IDisposable
     {
         /// <summary>
-        /// How long it stays open after an answer. Anthropic keeps what it read for an hour; after that a message costs
-        /// what sending everything again costs, so there is nothing left to stay open for.
+        /// How long it stays open after an answer. The next message after that begins a new one and sends everything again.
         /// </summary>
         public static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
 
@@ -121,6 +120,8 @@ namespace OutlookAI.Core.AddIn
                 var without = new List<string>();
                 while (true)
                 {
+                    if (IsStopped(stop))
+                        return ClaudeRun.StoppedByCaller();
                     var turn = new ClaudeTurn(progress);
                     ClaudeRunning? running = ClaudeRunning.Start(
                         _executable, _workFolder(), ClaudeCommand.Arguments(model, without), turn, out string? notStarted);
@@ -214,11 +215,22 @@ namespace OutlookAI.Core.AddIn
             }
         }
 
-        /// <summary>Sends a message, waits for what comes of it, and keeps the conversation when it can go on.</summary>
+        private bool IsStopped(CancellationToken stop) => _disposed || stop.IsCancellationRequested;
+
+        /// <summary>
+        /// Sends a message, waits for what comes of it, and keeps the conversation when it can go on. A message that is stopped
+        /// before it is sent is not sent, and the conversation ends: its caller counts on what the message would have brought.
+        /// </summary>
         private ClaudeRun Say(ClaudeRunning running, ClaudeTurn turn, IReadOnlyList<ClaudeBlock> message, TimeSpan silence, CancellationToken stop)
         {
+            if (IsStopped(stop))
+            {
+                EndNow(running);
+                return ClaudeRun.StoppedByCaller();
+            }
+
             running.Send(input => ClaudeBlock.WriteMessage(input, message), last: false);
-            TurnEnd end = running.Await(turn, silence, () => _disposed || stop.IsCancellationRequested);
+            TurnEnd end = running.Await(turn, silence, () => IsStopped(stop));
             switch (end)
             {
                 case TurnEnd.Stopped:
@@ -233,7 +245,7 @@ namespace OutlookAI.Core.AddIn
                     return ClaudeRun.Failed(ClaudeProgressText.NoSignOfLife(silence), running.Error);
 
                 default:
-                    ClaudeRun run = turn.Run(running.Error, end == TurnEnd.Exited ? running.ExitCode : null);
+                    ClaudeRun run = turn.Run(running.Error, end == TurnEnd.Exited ? running.ExitCode : null).AskedOf(_model);
                     if (end == TurnEnd.Result && run.Trouble == ClaudeTrouble.None && run.RemovedMedia == null)
                         KeepOrClose(running);
                     else
@@ -286,14 +298,18 @@ namespace OutlookAI.Core.AddIn
 
         private void EndWhenOver()
         {
+            ClaudeRunning over;
             lock (_gate)
             {
                 // It went on meanwhile, and the timer is set again.
                 if (_open == null || _idle.Elapsed < _keptFor - TimeSpan.FromSeconds(1))
                     return;
+                over = _open;
+                _open = null;
             }
 
-            End();
+            // This one alone: a message that comes now has begun another.
+            Close(over);
         }
 
         private static void EndNow(ClaudeRunning running)
@@ -308,7 +324,7 @@ namespace OutlookAI.Core.AddIn
             running.Send(null, last: true);
             Task.Run(() =>
             {
-                running.Leave(() => false);
+                running.Leave();
                 running.Dispose();
             });
         }
