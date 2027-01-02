@@ -64,7 +64,7 @@ public sealed class LiveFreshModeTests
             int polls = 0;
             while (inboxFind == null && wait.HasTimeLeft)
             {
-                // A local sink delivers only when Outlook is asked to fetch, and the one SendAndReceive at the send can
+                // A local sink delivers only when Outlook is asked to fetch, and the one request at the send can
                 // fetch before the sink has the mail.
                 LiveInboxArrival.NudgeIfDue(polls++);
 

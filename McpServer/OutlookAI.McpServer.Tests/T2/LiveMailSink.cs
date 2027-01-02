@@ -66,13 +66,14 @@ public static class LiveMailSink
 {
     private static readonly object Gate = new();
     private static bool _checked;
-    private static volatile bool _nudgeWhileWaiting;
+    private static volatile bool _inUse;
 
     /// <summary>
-    /// Whether a wait for mail keeps asking Outlook to deliver. Only on a machine with a sink: with a real mail server
-    /// Outlook needs no prompting. One value for the whole process, because the helpers that wait have no settings.
+    /// Whether this machine's mail goes to a local sink. Only then may a test ask Outlook to deliver
+    /// (<see cref="LiveOutlookTestMailer.RequestDelivery"/>). One value for the whole process, because the helpers that
+    /// send and wait have no settings. False until <see cref="EnsureReachable"/> has read them.
     /// </summary>
-    internal static bool NudgeWhileWaiting => _nudgeWhileWaiting;
+    internal static bool InUse => _inUse;
 
     /// <summary>
     /// Checks that the sink answers, or throws an error that names the repair. Does nothing when the settings have no
@@ -95,7 +96,7 @@ public static class LiveMailSink
                 return;
             }
 
-            _nudgeWhileWaiting = true;
+            _inUse = true;
 
             (bool ready, string message) = Probe(sink);
             Console.WriteLine("[sink] " + message);
@@ -287,24 +288,5 @@ public static class LiveMailSink
                 + "otherwise this run's zero-artifact sweep will fail on the last run's mail.",
                 queued));
         }
-    }
-
-    /// <summary>
-    /// Asks Outlook to send what is in the Outbox and to fetch what the sink has for it. It may refuse; the wait for
-    /// the mail decides. Does nothing when this machine has no sink.
-    /// <para>
-    /// It has to be asked again during a wait. <c>SendAndReceive</c> does not say when it is done, and it can fetch
-    /// before the mail that it sends has reached the sink. After that nothing would ask until Outlook's own schedule,
-    /// which is every thirty minutes unless somebody set it otherwise, and no wait here is that long.
-    /// </para>
-    /// </summary>
-    internal static void NudgeDelivery()
-    {
-        if (!_nudgeWhileWaiting)
-        {
-            return;
-        }
-
-        LiveOutlookTestMailer.RequestDelivery();
     }
 }

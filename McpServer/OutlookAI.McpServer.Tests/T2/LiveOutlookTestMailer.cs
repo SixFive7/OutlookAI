@@ -137,7 +137,7 @@ public static partial class LiveOutlookTestMailer
         LiveRecipientGuard.Assert(new[] { smtpAddress }, nameof(SendSelfMail));
         RefuseUnmarkedSubject(subject, nameof(SendSelfMail));
 
-        return RunSta(() =>
+        DateTime sent = RunSta(() =>
         {
             dynamic app = CreateOutlookApplication();
             dynamic? mail = null;
@@ -191,20 +191,6 @@ public static partial class LiveOutlookTestMailer
                 SetSendingAccount(session, mail, smtpAddress);
                 mail.Send();
 
-                // Send() only puts the mail in the Outbox. An Outlook that the tests started themselves, without a
-                // window, can leave it there, and the mail then never arrives. So ask for delivery. A profile can
-                // refuse that; the wait for the mail decides.
-                try
-                {
-                    session!.SendAndReceive(false);
-                }
-                catch (COMException)
-                {
-                }
-                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                {
-                }
-
                 // The clock on the wall and not a stopwatch: a caller compares this with the time that Outlook puts on
                 // the mail when it arrives. How long a test waits is measured by LiveWaitBudget.
                 return DateTime.UtcNow;
@@ -216,6 +202,8 @@ public static partial class LiveOutlookTestMailer
                 Release(app);
             }
         });
+        RequestDelivery();
+        return sent;
     }
 
     /// <summary>
@@ -663,10 +651,6 @@ public static partial class LiveOutlookTestMailer
         OutlookAutomation.FindStore((object)stores, storeDisplayName);
 
     /// <summary>
-    /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, for the caller to release, or
-    /// null.
-    /// </summary>
-    /// <summary>
     /// Makes <paramref name="mail"/> go out from the account with this address, and reads back that it does. Throws when the
     /// profile has no such account or Outlook kept another one: without that the mail stays with the account Outlook chose by
     /// itself, and on the Exchange VM that is the one of a real mailbox. Call it before the mail is saved or sent.
@@ -697,6 +681,10 @@ public static partial class LiveOutlookTestMailer
         }
     }
 
+    /// <summary>
+    /// The account of the profile whose SMTP address is <paramref name="smtpAddress"/>, for the caller to release, or
+    /// null.
+    /// </summary>
     private static object? FindAccountBySmtp(dynamic accounts, string smtpAddress)
     {
         int count = accounts.Count;
@@ -726,13 +714,23 @@ public static partial class LiveOutlookTestMailer
     internal static dynamic CreateOutlookApplication() => OutlookAutomation.CreateApplication();
 
     /// <summary>
-    /// Asks Outlook to send what is in the Outbox and to fetch waiting mail, and ignores a refusal. A wait for a mail
-    /// calls it again and again: <c>Send()</c> only puts a mail in the Outbox, and <c>SendAndReceive</c> returns before
-    /// it is done and says nothing, so one call can fetch before the mail was handed over. Without a further call the
-    /// mail waits for Outlook's own schedule, half an hour by default.
+    /// On a machine with a local sink: asks Outlook to send what is in the Outbox and to fetch waiting mail, and ignores
+    /// a refusal. A wait for a mail calls it again and again: <c>Send()</c> only puts a mail in the Outbox, where an
+    /// Outlook without a window can leave it, and <c>SendAndReceive</c> returns before it is done and says nothing, so
+    /// one call can fetch before the mail was handed over. Without a further call the mail waits for Outlook's own
+    /// schedule, half an hour by default.
+    /// <para>
+    /// Everywhere else it does nothing. The request is for every account of the profile, so beside the test account it
+    /// would send on what the real mailbox still has to send. Exchange needs no request.
+    /// </para>
     /// </summary>
     internal static void RequestDelivery()
     {
+        if (!LiveMailSink.InUse)
+        {
+            return;
+        }
+
         RunSta<object?>(() =>
         {
             dynamic? app = null;

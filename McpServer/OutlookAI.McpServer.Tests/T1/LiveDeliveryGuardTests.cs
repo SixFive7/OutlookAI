@@ -111,24 +111,39 @@ public sealed class LiveDeliveryGuardTests
     [Fact]
     public void TheArrivalNudge_FiresOnTheFirstPollAndOnItsCadence()
     {
-        // NudgeIfDue does nothing on a machine without a sink, so only its cadence can be held here: the first poll and
-        // every NudgeEveryPolls-th after it.
+        // The request does nothing on a machine without a sink, so only the cadence can be held here: the first poll and every
+        // NudgeEveryPolls-th after it.
         Assert.Equal(5, LiveInboxArrival.NudgeEveryPolls);
         string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static void NudgeIfDue(", "    ", "LiveInboxArrival");
         Assert.Contains("pollsSoFar % NudgeEveryPolls == 0", body, StringComparison.Ordinal);
-        Assert.Contains("LiveMailSink.NudgeDelivery();", body, StringComparison.Ordinal);
+        Assert.Contains("LiveOutlookTestMailer.RequestDelivery();", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OutlookIsAskedToDeliver_InOnePlace_AndOnlyWhereTheMailGoesToALocalSink()
+    {
+        // It sends and receives for every account of the profile. On the machine with a real mailbox beside the test account
+        // that would send what lies in the Outbox of that mailbox.
+        string[] places = LiveTypes("T2").Concat(LiveTypes("T3")).Concat(LiveTypes("Support"))
+            .SelectMany(type => SourceText.Members(SourceText.LiveSource(type)))
+            .Where(member => SourceText.CodeOnly(member.Text).Contains("SendAndReceive(", StringComparison.Ordinal))
+            .Select(member => member.Name).ToArray();
+        Assert.Equal(new[] { nameof(LiveOutlookTestMailer.RequestDelivery) }, places);
+
+        string body = SourceText.CodeOnly(SourceText.Member(SourceText.LiveSource("LiveOutlookTestMailer"), nameof(LiveOutlookTestMailer.RequestDelivery), "LiveOutlookTestMailer"));
+        int asked = body.IndexOf("if (!LiveMailSink.InUse)", StringComparison.Ordinal);
+        Assert.True(asked >= 0 && asked < body.IndexOf("SendAndReceive(", StringComparison.Ordinal), "Outlook is asked to deliver before it is known where the mail goes");
     }
 
     [Fact]
     public void AMailThatStaysAway_IsLookedForInTheWholeStore_BeforeAnyCleanUpTakesItAway()
     {
         // The clean-up after a timeout takes the mail away, and with it the answer to where it stayed: with Outlook,
-        // which never sent it, or on the mail server. So the wait itself says where the mail is: when it asks Outlook
-        // to deliver again, and in the message of the timeout.
+        // which never sent it, or on the mail server. So the wait itself says where the mail is: when it has
+        // waited as long as is ordinary, and in the message of the timeout.
         Assert.True(LiveInboxArrival.RealServerDeadlineSeconds > LiveInboxArrival.DeadlineSeconds);
         string body = SourceText.MemberBody(SourceText.Lines(SourceText.LiveSource("LiveInboxArrival")), "internal static ComMailBrief WaitFor(", "    ", "LiveInboxArrival");
         Assert.Equal(3, body.Split("WhereItIs(hubStore, subject)").Length);
-        Assert.Contains("LiveOutlookTestMailer.RequestDelivery();", body, StringComparison.Ordinal);
     }
 
     /// <summary>The types whose source is in one of the live tests' folders, as <see cref="SourceText.LiveSource"/> takes them.</summary>

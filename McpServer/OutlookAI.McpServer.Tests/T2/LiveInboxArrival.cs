@@ -18,14 +18,14 @@ internal static class LiveInboxArrival
 
     /// <summary>
     /// How long it may take where the mail really leaves the machine, one that declares no local sink. After
-    /// <see cref="DeadlineSeconds"/> of it Outlook is asked once more to deliver, and the wait says where the mail is by
-    /// then. On the Exchange VM most mails took about 13 s and one had not come back after 180 s. Ten minutes is a
-    /// choice, not a measurement: it costs nothing while mail arrives as it should.
+    /// <see cref="DeadlineSeconds"/> of it the wait says where the mail is by then. On the Exchange VM most mails took
+    /// about 13 s and one had not come back after 180 s. Ten minutes is a choice, not a measurement: it costs nothing
+    /// while mail arrives as it should.
     /// </summary>
     internal const int RealServerDeadlineSeconds = 600;
 
     /// <summary>How long a mail may take to come back on this machine.</summary>
-    internal static int DeadlineSecondsHere => LiveMailSink.NudgeWhileWaiting ? DeadlineSeconds : RealServerDeadlineSeconds;
+    internal static int DeadlineSecondsHere => LiveMailSink.InUse ? DeadlineSeconds : RealServerDeadlineSeconds;
 
     /// <summary>Gap between sweeps while waiting. Each sweep reads real folders in Outlook.</summary>
     internal const int PollIntervalMs = 3000;
@@ -48,15 +48,15 @@ internal static class LiveInboxArrival
     /// <summary>
     /// Asks Outlook to deliver on the first poll and on every <see cref="NudgeEveryPolls"/>th after it. For the waits
     /// that cannot use <see cref="WaitFor"/> because they look for the mail through the product: the searches over the
-    /// wire and the fresh-mode test. No wait may depend on the one <c>SendAndReceive</c> at the send: its POP3 fetch can
-    /// close before the sink has the mail, and nothing asks again. Does nothing on a machine that declares no sink.
+    /// wire and the fresh-mode test. No wait may depend on the one request at the send: its POP3 fetch can close before
+    /// the sink has the mail, and nothing asks again.
     /// </summary>
     /// <param name="pollsSoFar">Polls made before this one, starting at zero.</param>
     internal static void NudgeIfDue(int pollsSoFar)
     {
         if (pollsSoFar % NudgeEveryPolls == 0)
         {
-            LiveMailSink.NudgeDelivery();
+            LiveOutlookTestMailer.RequestDelivery();
         }
     }
 
@@ -72,10 +72,9 @@ internal static class LiveInboxArrival
         OutlookComSession session, string hubStore, string subject, DateTime sentUtc, string folderKind = "inbox",
         string? otherThan = null)
     {
-        bool realServer = !LiveMailSink.NudgeWhileWaiting;
         int deadline = DeadlineSecondsHere;
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(deadline);
-        bool askedAgain = false;
+        bool late = false;
         string hubStoreId = LiveIds.StoreIdOf(session, hubStore);
         int polls = 0;
         while (wait.HasTimeLeft)
@@ -97,11 +96,10 @@ internal static class LiveInboxArrival
                 return hit;
             }
 
-            if (realServer && !askedAgain && wait.Elapsed.TotalSeconds >= DeadlineSeconds)
+            if (!late && wait.Elapsed.TotalSeconds >= DeadlineSeconds)
             {
-                askedAgain = true;
-                Console.WriteLine($"[arrival] a mail this run sent itself is not in the hub Inbox after {DeadlineSeconds} s; Outlook is asked to deliver again. Where the store holds it: {WhereItIs(hubStore, subject)}");
-                LiveOutlookTestMailer.RequestDelivery();
+                late = true;
+                Console.WriteLine($"[arrival] a mail this run sent itself is not in the hub's {folderKind} folder after {DeadlineSeconds} s. Where the store holds it: {WhereItIs(hubStore, subject)}");
             }
 
             Thread.Sleep(PollIntervalMs);
