@@ -321,28 +321,13 @@ namespace OutlookAI.Core.Audit
         /// </summary>
         private static void WriteOneLine(string path, string body, string? lockState)
         {
-            SafeFileHandle? handle = null;
-            int lastError = 0;
-            for (int attempt = 0; attempt < WriteRetries; attempt++)
-            {
-                if (AuditLogFile.TryOpenForAppend(path, WriteThrough, out handle, out lastError))
-                {
-                    break;
-                }
-
-                if (!AuditLogFile.IsSharingViolation(lastError))
-                {
-                    throw AuditLogFile.ErrorFor(lastError, path);
-                }
-
-                Thread.Sleep(15);
-            }
-
+            SafeFileHandle? handle = OpenForAppend(path, PauseBetweenTries, out int win32Error);
             if (handle == null)
             {
-                throw new InvalidOperationException(
+                Exception error = AuditLogFile.ErrorFor(win32Error, path);
+                throw !AuditLogFile.IsSharingViolation(win32Error) ? error : new InvalidOperationException(
                     "Audit line could not be written to '" + path + "' after " +
-                    WriteRetries.ToString(CultureInfo.InvariantCulture) + " attempts.", AuditLogFile.ErrorFor(lastError, path));
+                    WriteRetries.ToString(CultureInfo.InvariantCulture) + " attempts.", error);
             }
 
             using (handle)
@@ -357,6 +342,30 @@ namespace OutlookAI.Core.Audit
                 AuditLogFile.Append(handle, line, count);
             }
         }
+
+        /// <summary>
+        /// Opens the log to append to it, and tries again while another program is in the way, as a virus scanner can be for a
+        /// moment. Null, with Windows' error, when it does not open.
+        /// </summary>
+        private static SafeFileHandle? OpenForAppend(string path, Action pause, out int win32Error)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                if (AuditLogFile.TryOpenForAppend(path, WriteThrough, out SafeFileHandle? handle, out win32Error))
+                {
+                    return handle;
+                }
+
+                if (attempt == WriteRetries || !AuditLogFile.IsSharingViolation(win32Error))
+                {
+                    return null;
+                }
+
+                pause();
+            }
+        }
+
+        private static void PauseBetweenTries() => Thread.Sleep(15);
 
         /// <summary>
         /// The next <c>seq</c> for <paramref name="path"/>: one more than the last, or 1 when the file there is
@@ -387,7 +396,10 @@ namespace OutlookAI.Core.Audit
         /// it holds no path. A test process gets <see cref="RedirectRefusalError"/> for a directory it may not
         /// touch.
         /// </summary>
-        public static bool TryProbeWritable(string directory, out string? error)
+        public static bool TryProbeWritable(string directory, out string? error) => TryProbeWritable(directory, PauseBetweenTries, out error);
+
+        /// <summary>The same with a pause between two tries that a test gives.</summary>
+        internal static bool TryProbeWritable(string directory, Action pause, out string? error)
         {
             try
             {
@@ -399,15 +411,11 @@ namespace OutlookAI.Core.Audit
 
                 Directory.CreateDirectory(directory);
                 string path = Path.Combine(directory, LogFileName);
-                if (!AuditLogFile.TryOpenForAppend(path, WriteThrough, out SafeFileHandle? handle, out int win32Error))
+                using (SafeFileHandle? handle = OpenForAppend(path, pause, out int win32Error))
                 {
-                    error = AuditLogFile.ErrorFor(win32Error, path).GetType().Name;
-                    return false;
+                    error = handle == null ? AuditLogFile.ErrorFor(win32Error, path).GetType().Name : null;
+                    return handle != null;
                 }
-
-                handle!.Dispose();
-                error = null;
-                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
                 || ex is NotSupportedException || ex is ArgumentException)

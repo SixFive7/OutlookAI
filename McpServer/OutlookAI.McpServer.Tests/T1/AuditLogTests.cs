@@ -223,6 +223,35 @@ public sealed class AuditLogTests
     }
 
     [Fact]
+    public void TheProbe_TriesAgain_WhileAnotherProgramHoldsTheLog_AsAnAppendDoes()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-AuditLogTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            FileStream held = new(Path.Combine(dir, AuditLog.LogFileName), FileMode.Create, FileAccess.Write, FileShare.None);
+            try
+            {
+                int pauses = 0;
+                Assert.False(AuditLog.TryProbeWritable(dir, () => pauses++, out string? error));
+                Assert.Equal(nameof(IOException), error);
+                Assert.Equal(2, pauses);
+
+                Assert.True(AuditLog.TryProbeWritable(dir, held.Dispose, out error));
+                Assert.Null(error);
+            }
+            finally
+            {
+                held.Dispose();
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void DefaultPaths_LiveUnderTheSharedStateRoot()
     {
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
