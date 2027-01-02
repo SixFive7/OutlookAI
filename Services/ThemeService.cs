@@ -155,10 +155,8 @@ namespace OutlookAI.Services
 
             try
             {
-                // Re-detect on ANY preference change. Windows dark/light app-mode toggles
-                // arrive under inconsistent categories (General/Color/VisualStyle), so we must
-                // not filter by category. Detect() is cheap and ThemeChanged fires only when
-                // the look really changes. A contrast theme switched on or off comes this way too.
+                // Under any category: Windows announces light and dark under General, Color or VisualStyle. A contrast theme comes
+                // this way too.
                 SystemEvents.UserPreferenceChanged += (s, e) =>
                 {
                     // Another scale of the screen has Windows load its style anew, and what is painted meanwhile has no
@@ -169,8 +167,7 @@ namespace OutlookAI.Services
             catch { }
         }
 
-        /// <summary>Raised when the look actually changes (light, dark, a contrast theme) at runtime, or has to be painted again.
-        /// May fire on a non-UI thread (driven by SystemEvents.UserPreferenceChanged).</summary>
+        /// <summary>Raised when the look changes (light, dark, a contrast theme) or has to be painted again, also on another thread than the UI thread.</summary>
         public static event EventHandler ThemeChanged;
 
         public static void Detect(bool paintAgain = false)
@@ -179,7 +176,7 @@ namespace OutlookAI.Services
             bool changed = !ReferenceEquals(palette, _palette);
             _palette = palette;
 
-            // Not on every unrelated UserPreferenceChanged. Isolate handlers so one can't break the rest.
+            // A handler that fails must not keep the others from painting.
             if (changed || paintAgain)
             {
                 var handler = ThemeChanged;
@@ -208,10 +205,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Office "Office Theme" values: 0=Colorful, 3=Dark Gray, 4=Black, 5=White, 6=use system.
-        /// Only Black is a true dark surface; Colorful/Dark Gray/White keep a light content area.
-        /// Null means "Office has no opinion" - 6, a non-int value, or anything unrecognised -
-        /// and sends the caller to the Windows app mode.
+        /// The values: 0 Colorful, 3 Dark Gray, 4 Black, 5 White, 6 use system. Only Black is dark where a person reads and writes.
+        /// Null for 6, for no value and for one that is not known.
         /// </summary>
         internal static bool? OfficeThemeIsDark(object uiTheme)
         {
@@ -226,9 +221,7 @@ namespace OutlookAI.Services
             return null;
         }
 
-        /// <summary>Live UI Theme read. Null - "no opinion" - for a missing key, a missing value
-        /// or any registry failure, because <see cref="DecideDarkMode"/> takes seams that do not
-        /// throw.</summary>
+        /// <summary>Null also when the key is not there or does not read.</summary>
         private static object ReadUiTheme()
         {
             try
@@ -241,8 +234,7 @@ namespace OutlookAI.Services
             catch { return null; }
         }
 
-        /// <summary>Live Windows app-mode read: AppsUseLightTheme 0 = dark. Absent or unreadable
-        /// counts as light, which is what this add-in has always defaulted to.</summary>
+        /// <summary>Light where Windows does not say.</summary>
         private static bool WindowsAppsAreDark()
         {
             try
@@ -259,9 +251,8 @@ namespace OutlookAI.Services
             return false;
         }
 
-        // ===== Live watch for the Office "Office Theme" dropdown =====
-        // Office theme changes write HKCU\...\Office\<ver>\Common\UI Theme but do NOT raise
-        // SystemEvents.UserPreferenceChanged, so we watch the key directly and re-Detect on change.
+        // ===== Office's theme, changed while Outlook runs =====
+        // Office writes it to the registry without a SystemEvents.UserPreferenceChanged, so the key is watched.
         private static readonly object _watchGate = new object();
         private static Thread _watchThread;
         private static ManualResetEvent _stopWatch;
@@ -308,13 +299,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Gives up the watch state from the watcher thread itself, for the two cases where there
-        /// is nothing to subscribe to. Only if this thread is still the CURRENT watcher: a
-        /// StopWatching that already ran, or a later StartWatching, owns the state instead and
-        /// must not have it torn out from under it. Whoever clears the state disposes the event,
-        /// and both do it holding nothing else, so the two cannot race over it.
-        /// Leaving _watching set here would be the worse bug of the two available: StartWatching
-        /// would refuse for the rest of the session to start a watcher that never existed.
+        /// The watcher thread's own way out when there is nothing to watch: without it StartWatching would start none again this
+        /// session. Only while this thread is still the watcher: otherwise StopWatching, or a later StartWatching, owns the state.
         /// </summary>
         private static void ReleaseWatchState(ManualResetEvent stop)
         {
@@ -332,15 +318,13 @@ namespace OutlookAI.Services
             if (toDispose != null) { try { toDispose.Dispose(); } catch { } }
         }
 
-        // Receives the stop-event as a captured local so it never reads a field that
-        // StopWatching may have nulled (avoids a WaitAny(null) crash on this background thread).
+        // The event comes as an argument, because StopWatching clears the field.
         private static void WatchLoop(ManualResetEvent stop)
         {
             IntPtr hKey;
             if (RegOpenKeyEx(HKEY_CURRENT_USER, OfficeCommonKeyPath, 0, KEY_NOTIFY, out hKey) != 0 || hKey == IntPtr.Zero)
             {
-                // Office is installed but has never written its Common key. A failed
-                // RegOpenKeyEx assigns no handle, so there is nothing to close here either.
+                // Office has not written its Common key yet.
                 ReleaseWatchState(stop);
                 return;
             }
@@ -363,10 +347,7 @@ namespace OutlookAI.Services
             finally
             {
                 RegCloseKey(hKey);
-                // Covers the other way out of that loop: RegNotifyChangeKeyValue failing, which
-                // ends the watch just as finally as a failed open did. A no-op on the ordinary
-                // shutdown path, where StopWatching already owns the state and disposes the
-                // event itself once it has joined this thread.
+                // For when Windows refuses the watch. After StopWatching it does nothing.
                 ReleaseWatchState(stop);
             }
         }

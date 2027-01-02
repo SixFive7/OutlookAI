@@ -8,36 +8,16 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// Keeps the user's proven Outlook tuning applied: local
-    /// search behavior, how much mail Outlook keeps on this PC, and room for it in its data file.
-    ///
-    /// Desired state, per-group toggles, and reconcile bookkeeping live under
-    /// HKCU\Software\OutlookAI\Tuning. On every Outlook start (and on demand from the
-    /// settings dialog) the live registry is reconciled against desired state - by
-    /// <see cref="TuningReconciler"/>, which holds the walk and says what it guarantees:
-    /// idempotent, restart-aware, never stopped early by a value it cannot write (Q128), and
-    /// never writing over a value a policy sets (Q145 (a)).
-    ///
-    /// THIS CLASS is the add-in's half: the catalog for the Office version actually installed,
-    /// the HKEY_CURRENT_USER store the reconcile runs against, the lock, and the surface the
-    /// settings dialog calls. Nothing here throws out of its public surface.
-    ///
-    /// EVERYTHING IT WRITES IS THE USER'S OWN - Q145 (a), decided by the maintainer: no
-    /// administrator, no UAC prompt, no elevated helper. The Cached Mode values are written as the
-    /// user's own settings, and Microsoft 365 Cloud Policy and Group Policy are only READ, to show a
-    /// value an organization sets - or one an earlier OutlookAI wrote as policy - as such and leave
-    /// it alone (<see cref="CachedModeSettings"/>). Disabling a group (or the master switch) stops
-    /// managing its values; already-written Outlook values are left in place, mirroring the
-    /// uninstall behavior described in the plan.
+    /// Keeps Outlook's settings for search, for how much mail stays on this PC and for the size of its data files as OutlookAI
+    /// Settings say, from HKCU\Software\OutlookAI\Tuning. <see cref="TuningReconciler"/> does the work; this is the add-in's half:
+    /// the registry, the lock, and what the settings window calls. None of it throws.
+    /// <para>
+    /// It writes the user's own settings alone, and only reads what a policy sets (<see cref="CachedModeSettings"/>). Switching a
+    /// group off leaves in place what was written.
+    /// </para>
     /// </summary>
     internal static class OutlookTuningService
     {
-        /// <summary>
-        /// The key this service owns. The MCP server's <c>outlook_health</c> reads it to report
-        /// the tuning state, so the path and every value name under it live in
-        /// <see cref="AddInServerContract"/> - one definition, OutlookAI.Core's, used by both, rather
-        /// than a comment on each side claiming to mirror the other.
-        /// </summary>
         internal const string TuningKeyPath = AddInServerContract.TuningKeyPath;
 
         internal const string GroupSearch = TuningReconciler.GroupSearch;
@@ -50,10 +30,7 @@ namespace OutlookAI.Services
 
         private static readonly ITuningStore Store = new CurrentUserStore();
 
-        /// <summary>
-        /// Which value lives in which key, and its default - OutlookAI.Core's (<see cref="TuningCatalog"/>), where the test
-        /// suite reaches it: nothing builds this project but Visual Studio's own build.
-        /// </summary>
+        /// <summary>Every value, its key and its default: OutlookAI.Core's, where the test suite reaches it.</summary>
         private static readonly IReadOnlyList<TuningEntry> Catalog = TuningCatalog.Entries();
 
         internal static IReadOnlyList<TuningEntry> Entries
@@ -63,16 +40,16 @@ namespace OutlookAI.Services
 
         // ===== Public operations =====
 
-        /// <summary>Startup reconcile: applies diffs and maintains the restart-needed flag
-        /// (clears it when Outlook booted with nothing left to write).</summary>
+        /// <summary>At a start of Outlook: with nothing left to write, the sign that Outlook has to restart goes.</summary>
         public static TuningReconcileResult ReconcileOnStartup()
         {
             return Reconcile(true);
         }
 
-        /// <summary>Mid-session reconcile (settings dialog): applies diffs; only ever SETS the
-        /// restart-needed flag - a mid-session "everything matches" must not clear it because
-        /// the running Outlook may still be on pre-change values.</summary>
+        /// <summary>
+        /// While Outlook runs: the sign that it has to restart is only ever set, because this Outlook may still use the values from
+        /// before a change.
+        /// </summary>
         public static TuningReconcileResult ReconcileFromUi()
         {
             return Reconcile(false);
@@ -101,7 +78,7 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>Read-only view of desired vs live state for the settings dialog.</summary>
+        /// <summary>The desired values beside Outlook's own, for the settings window.</summary>
         public static TuningSnapshot GetSnapshot()
         {
             lock (_gate)
@@ -143,13 +120,9 @@ namespace OutlookAI.Services
             lock (_gate) { try { return Store.ReadDword(TuningKeyPath, AddInServerContract.TuningRestartNeededValueName) == 1; } catch { return false; } }
         }
 
-        // ===== The Cached Mode settings (Q145 (a), Q143, Q151 (a)) =====
+        // ===== How much mail Outlook keeps on this PC (Cached Mode) =====
 
-        /// <summary>
-        /// The Cached Mode settings as the dialog lists them: what Outlook uses and who sets it, the
-        /// value OutlookAI writes, and the state - read now, from the user's own key and both policy
-        /// keys. Empty if even that read fails.
-        /// </summary>
+        /// <summary>The Cached Mode settings as the window lists them, read now; empty when that fails.</summary>
         public static List<CachedModeSettingState> GetCachedModeStates(TuningSnapshot snapshot)
         {
             lock (_gate)
@@ -168,10 +141,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// The settings dialog's choice for one Cached Mode setting, stored as its DESIRED value -
-        /// the add-in's own key, always writable; the period as its (months, days) pair. Writing the
-        /// live value is the reconcile's job. Refuses (false) a setting or a position the setting
-        /// does not offer, so nothing but one of its values is ever stored from here (Q143).
+        /// Stores the window's choice for one Cached Mode setting as its desired value, which a reconcile then writes to Outlook.
+        /// False when the setting does not offer that choice, or it could not be stored.
         /// </summary>
         public static bool SetCachedModeChoice(string settingKey, int choiceIndex)
         {
@@ -197,9 +168,8 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// Sets the offline period, the box "Download shared folders", or both, of the Exchange accounts in
-        /// <paramref name="profile"/>, the one this Outlook runs with (<see cref="ExistingAccounts.Set"/>); null leaves one as it
-        /// is. Outlook takes it over at its next start, so the restart-needed flag goes up. That mail may leave the PC has to be
-        /// asked before (<see cref="ExistingAccounts.QuestionBefore"/>).
+        /// <paramref name="profile"/>, the one this Outlook runs with; null leaves one as it is. Outlook takes it over at its next
+        /// start. Mail can leave the PC by it, so the person is asked before (<see cref="ExistingAccounts.QuestionBefore"/>).
         /// </summary>
         public static ExistingAccountsChange SetExistingAccounts(string profile, OfflinePeriod period, bool? sharedFolders)
         {
@@ -216,10 +186,9 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Takes away the Cached Mode policy values an earlier OutlookAI wrote, once at every start of Outlook and after
-        /// <see cref="ReconcileOnStartup"/>. <see cref="EarlierPolicyRemoval"/> first gives every account in every profile as its
-        /// own what the policy gave it, and takes nothing away when one cannot be set. Reconciles afterwards, so the user's own
-        /// settings the policy values stood over are written at once. Never throws; what did not go is tried again at the next start.
+        /// Takes away the Cached Mode policy values an earlier OutlookAI wrote (<see cref="EarlierPolicyRemoval"/>), at every start of
+        /// Outlook after <see cref="ReconcileOnStartup"/>. It reconciles afterwards, so that the user's own settings that the policy
+        /// values stood over are written at once. Never throws; what did not go is tried again at the next start.
         /// </summary>
         public static void UnlockEarlierPolicy()
         {
@@ -240,12 +209,7 @@ namespace OutlookAI.Services
             lock (_gate) { return EarlierPolicyRemoval.WhyStillLocked(states, _earlierPolicy); }
         }
 
-        /// <summary>
-        /// The OST size cap this machine is actually being given, worded for a caption:
-        /// "100 GB". Read from the DESIRED value rather than from the shipped default, because
-        /// the desired numbers live in the registry and are meant to be tunable - a caption
-        /// with "100 GB" typed into it would go on saying so after somebody changed the number.
-        /// </summary>
+        /// <summary>The size limit of Outlook's data files that is asked for, such as "100 GB". It can be changed in the registry.</summary>
         public static string DescribeOstMaxSize()
         {
             int megabytes = TuningCatalog.OstMaxDefaultMb;
@@ -276,10 +240,7 @@ namespace OutlookAI.Services
 
         // ===== The store: HKEY_CURRENT_USER =====
 
-        /// <summary>
-        /// HKCU, as the reconcile sees it. Reads never throw; writes DO, so the reconcile can tell a
-        /// value Windows refused for lack of rights from one it wrote.
-        /// </summary>
+        /// <summary>Reads never throw. Writes do, so that the reconcile can tell a value Windows refused from one it wrote.</summary>
         private sealed class CurrentUserStore : ITuningStore
         {
             public int? ReadDword(string keyPath, string valueName)
@@ -331,9 +292,8 @@ namespace OutlookAI.Services
 
             public void DeleteValue(string keyPath, string valueName)
             {
-                // Opened writable only when it exists: a key that is not there holds nothing to
-                // delete, and opening one writable that the user may only read throws
-                // SecurityException - which the caller reads as a refusal, as it should.
+                // Opened, not created: a key that is not there holds nothing to delete. One the user may only read throws
+                // SecurityException, which the caller takes for a refusal.
                 using (var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
                 {
                     if (key != null)

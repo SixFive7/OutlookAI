@@ -12,18 +12,16 @@ namespace OutlookAI.Services
     public static class ClaudeService
     {
         /// <summary>
-        /// Where the machine's settings live: HKCU\Software\OutlookAI, values <c>Model</c> (string; what it means is
-        /// <see cref="ClaudeCommand.ModelToSend"/>) and <c>RequestTimeoutSeconds</c> (DWORD, registry only). Since
-        /// 2026-12-26 the second is how long a request may be SILENT, not how long it may take: the maintainer's
-        /// "just let claude code run for however long it needs".
+        /// The add-in's key under HKEY_CURRENT_USER. Its value <c>RequestTimeoutSeconds</c>, which no window sets, is how long a
+        /// request may be silent, not how long it may take.
         /// </summary>
         private const string AppKeyPath = AddInServerContract.AppKeyPath;
         private const string ModelValueName = "Model";
         private const string RequestTimeoutValueName = "RequestTimeoutSeconds";
 
         /// <summary>
-        /// How long Claude Code may give no sign of life: 15 minutes, the maintainer's number. A healthy request stays
-        /// well under it - Claude Code itself gives up on a silent API after about five minutes and says so in an event.
+        /// How long Claude Code may give no sign of life. A healthy request stays well under it: Claude Code itself gives up on a
+        /// silent API after about five minutes and says so in an event.
         /// </summary>
         private const int DefaultSilenceSeconds = 15 * 60;
 
@@ -31,9 +29,7 @@ namespace OutlookAI.Services
         private const int MinSilenceSeconds = 10;
         private const int MaxSilenceSeconds = 3600;
 
-        /// <summary>
-        /// Where the Claude Code CLI is expected.
-        /// </summary>
+        /// <summary>Where Claude Code's own installer puts it.</summary>
         private static readonly string ClaudePath = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".local", "bin", "claude.exe");
@@ -61,10 +57,9 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Stores the chosen model, or clears it when <paramref name="model"/> is null or blank -
-        /// absent means the default, the newest Opus. Returns whether the choice landed; a value that
-        /// could not be a model id is refused rather than written. The next request runs on it: a
-        /// conversation with another model ends, and a new one begins (<see cref="DraftConversation"/>).
+        /// Stores the chosen model, or clears it when <paramref name="model"/> is null or blank, which means the newest Opus. False
+        /// when it was not stored, also because it cannot be a model id. The next request runs on it, in a new conversation
+        /// (<see cref="DraftConversation"/>).
         /// </summary>
         internal static bool SetConfiguredModel(string model)
         {
@@ -91,7 +86,7 @@ namespace OutlookAI.Services
                 return false;
             }
 
-            // A different model is a different situation: its warning is owed again.
+            // What Claude Code says about another model is new, also when it reads the same.
             lock (_noticeLock)
             {
                 _shownModelWarning = null;
@@ -110,10 +105,7 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>
-        /// Whether the AI may choose a draft's signature by itself (Q158, Q162 (b)): the tick box
-        /// "Allow the AI to automatically choose the correct signature", on unless it was unticked.
-        /// </summary>
+        /// <summary>Whether the AI may choose a draft's signature by itself: on unless the person unticked it.</summary>
         internal static bool AutoChooseSignature
         {
             get { return SignatureAutoChoice.IsOn(ReadAppDword(SignatureAutoChoice.SettingValueName)); }
@@ -125,10 +117,7 @@ namespace OutlookAI.Services
             return WriteSwitch(SignatureAutoChoice.SettingValueName, on);
         }
 
-        /// <summary>
-        /// Whether Claude gets the pictures and attachments of a draft it is asked to change: the tick box "Give Claude the
-        /// pictures and attachments of your draft", on unless it was unticked.
-        /// </summary>
+        /// <summary>Whether Claude gets the pictures and attachments of a draft it is asked to change: on unless the person unticked it.</summary>
         internal static bool GiveDraftFiles
         {
             get { return DraftSession.GivesFiles(ReadAppDword(DraftSession.FilesSettingValueName)); }
@@ -179,14 +168,11 @@ namespace OutlookAI.Services
             catch { return null; }
         }
 
-        // ===== The silent fallback =====
+        // ===== A model Claude Code could not use =====
         //
-        // A model the CLI cannot serve does not fail. It prints a warning on stderr, runs the
-        // request on its own default instead, and exits 0 - so the user gets a perfectly good
-        // reply and never learns it came from a different model than the one they picked. That
-        // is the one failure this feature can produce that looks exactly like success, so the
-        // warning is kept and shown rather than discarded with the rest of a successful run's
-        // stderr. It is NOT an error: the request worked, and the pane says so.
+        // Claude Code does not fail on a model it cannot serve. It prints a warning on stderr, answers with its own default and exits
+        // 0, so the person would never learn that the reply came from another model than the one they chose. The pane shows the
+        // warning. The request worked, so it is no error.
 
         private static readonly object _noticeLock = new object();
 
@@ -197,10 +183,8 @@ namespace OutlookAI.Services
         private static string _shownModelWarning;
 
         /// <summary>
-        /// Records a model warning printed by a run that SUCCEEDED. Shown once per distinct
-        /// warning per session: a bad pin produces the identical warning on every single
-        /// request, and a status line that says the same thing forever is one the user stops
-        /// reading. A DIFFERENT warning is a new thing to say and is shown.
+        /// Keeps the model warning of a run that succeeded, each warning once per session: a model that cannot be used gives the same
+        /// one at every request.
         /// </summary>
         private static void NoteModelWarning(ClaudeRun run)
         {
@@ -216,11 +200,7 @@ namespace OutlookAI.Services
             }
         }
 
-        /// <summary>
-        /// The pending model notice, and clears it - so the pane shows it once rather than
-        /// decorating every later reply with a warning about a request that already happened.
-        /// Null when there is nothing to say, which is the normal case.
-        /// </summary>
+        /// <summary>The warning to show, or null. Taking it clears it, so that it is shown once.</summary>
         internal static string TakeModelNotice()
         {
             lock (_noticeLock)
@@ -232,11 +212,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// The first stderr line that mentions the model. Matching on that word alone is
-        /// deliberate: the CLI's exact wording is not documented, and a precise pattern would
-        /// silently stop matching the day it is reworded - which is the same silence this exists
-        /// to break. A successful run normally prints nothing at all on stderr, so a false
-        /// positive costs one status line, once.
+        /// The first line of stderr with the word "model". Claude Code's wording is not documented, so a closer pattern could stop
+        /// matching without a sign. A run that succeeds prints nothing on stderr as a rule.
         /// </summary>
         private static string FindModelWarning(string stderr)
         {
@@ -254,12 +231,7 @@ namespace OutlookAI.Services
             return null;
         }
 
-        /// <summary>
-        /// The warning in the user's terms. Careful about what it asserts: we know the CLI said
-        /// something about the model and that the request nonetheless succeeded. We do not know
-        /// which model actually answered, so it says "may have" rather than claiming a fallback
-        /// we cannot see.
-        /// </summary>
+        /// <summary>The warning for the person. "May have", because which model answered is not known here.</summary>
         private static string DescribeModelWarning(string warning)
         {
             string chosen = ModelToSend;
@@ -315,7 +287,6 @@ namespace OutlookAI.Services
             if (run.Answer.Text == null)
                 throw new Exception(run.Answer.Error);
 
-            // The run succeeded, so nothing here is an error - but it may have come from another model than asked for.
             NoteModelWarning(run);
             return run;
         }

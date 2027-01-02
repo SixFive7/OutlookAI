@@ -10,38 +10,17 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// OutlookAI's mail server in the AI apps on this PC, from the add-in's side.
-    ///
-    ///  - EVERY APP, FOR THE USER: kept as OutlookAI Settings say, at every Outlook start - the
-    ///    maintainer's answer of 2026-12-15 to Q250 and Q252, in his words: "I want registration (if
-    ///    enabled in the browserai settings and by default it is) to make sure the registration is
-    ///    re-done if need be on every install, update and launch so that it follows the settings as set
-    ///    in browserai. Communicate to outlookai that I want it to function there the same way." The
-    ///    work is OutlookAI.Core's <see cref="McpClientReconciler"/>, the reconcile setup's helper runs
-    ///    at install and update: one RegisterAI run about every app it knows, which writes only where an
-    ///    entry differs. Until that day the add-in wrote Claude Code's <c>~/.claude.json</c> itself and
-    ///    asked the user first; both are gone.
-    ///    It touches no COM and no Outlook object model, so it runs on a worker thread.
-    ///
-    ///  - PROJECT SCOPE (<c>&lt;project&gt;/.mcp.json</c>) is a one-shot, explicit action from the
-    ///    settings dialog. That file is normally committed to source control, and Claude Code asks the
-    ///    user to approve the server the first time it opens the project - that prompt is the user's,
-    ///    not ours to answer. The text surgery lives in <see cref="McpConfigEditor"/>, which is unit-tested
-    ///    (T1): a file that does not parse is never written, nor one that exists but reads back empty;
-    ///    only our entry is rendered, every other byte is spliced through, the result is re-parsed and
-    ///    cross-checked, and the replacement is atomic.
-    ///
-    /// Everything is per-user (HKCU + the user profile); no elevation.
+    /// OutlookAI's mail server in the AI apps on this PC, from the add-in's side: every app kept as OutlookAI Settings say
+    /// (<see cref="McpClientReconciler"/>), and the <c>.mcp.json</c> of one project, which a button in the settings window writes
+    /// (<see cref="McpConfigEditor"/>). It uses no Outlook object, so it may run on a worker thread.
     /// </summary>
     internal static class McpRegistrationService
     {
         /// <summary>
-        /// Brings every app to what OutlookAI Settings say (<see cref="McpClientReconciler"/>), and records
-        /// each app's pass. The install folder is the one setup recorded and nothing else: with nobody asked
-        /// first, a developer build must never register its own server. Never throws; null when the
-        /// reconcile could not run at all. Call it off the UI thread: it runs RegisterAI, about a second
-        /// when nothing needs writing and up to half a minute at worst, and at an Outlook start where the mail
-        /// server's .NET runtime is missing it first waits for the download of that.
+        /// Brings every app to what OutlookAI Settings say. Only an install that setup recorded is registered: nobody is asked first,
+        /// so a developer build must never register its own server. Never throws; null when it could not run at all. Not on the UI
+        /// thread: it runs RegisterAI, and at an Outlook start it first waits for the download of the mail server's .NET runtime where
+        /// that is missing.
         /// </summary>
         internal static McpClientReconcileResult ReconcileClients(McpClientPass pass)
         {
@@ -62,11 +41,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// The add-in's second startup marker, <c>HKCU\Software\OutlookAI\Mcp\LastReconcileUtc</c>, written
-        /// at every Outlook start once the apps' reconcile is done, failed or not. Nothing in the product
-        /// reads it; the testbed's <c>Install-OutlookAIAddIn.ps1</c> tells by it that the add-in started,
-        /// beside the tuning reconcile's marker. The add-in's own registration reconcile wrote it, with its
-        /// status, until 2026-12-15.
+        /// When the pass of an Outlook start was done, failed or not. Nothing in the product reads it: the testbed's
+        /// <c>Install-OutlookAIAddIn.ps1</c> looks for it as a sign that the add-in started.
         /// </summary>
         private static void WriteStartupMarker(DateTime utc)
         {
@@ -85,13 +61,9 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Writes (or merges into) <c>.mcp.json</c> in <paramref name="folderPath"/> so this
-        /// one project gets the mail server. Never throws.
-        ///
-        /// Merge, never overwrite: other servers and every other byte survive, and a file that
-        /// does not parse is refused outright rather than replaced. Nothing here approves the
-        /// server for the project — Claude Code asks the user on first use of that folder, and
-        /// answering that prompt on their behalf is not ours to do.
+        /// Puts the mail server into the <c>.mcp.json</c> of <paramref name="folderPath"/>, for that project alone, beside the servers
+        /// and settings that are there. A file that does not parse is refused. Claude Code asks the person to approve the server when it
+        /// first uses it in that folder; that question is theirs to answer. Never throws.
         /// </summary>
         internal static bool TryRegisterInProject(string folderPath, out string configPath, out string error)
         {
@@ -116,9 +88,8 @@ namespace OutlookAI.Services
                 string command = McpConfigEditor.PreferredCommand(serverPath, McpConfigEditor.ProcessEnvironmentLookup());
                 configPath = Path.Combine(folderPath, McpConfigEditor.ProjectConfigFileName);
 
-                // Whether the file is THERE is as load-bearing as what it says: only a
-                // genuinely absent one may be created from scratch. See
-                // McpConfigEditor.ExistsButReadsEmpty.
+                // Only a file that is not there may be made from nothing: one that reads empty may be one that is just being written
+                // (McpConfigEditor.ExistsButReadsEmpty).
                 bool fileExists = File.Exists(configPath);
                 string raw = "";
                 if (fileExists)
@@ -142,7 +113,7 @@ namespace OutlookAI.Services
                     return false;
                 }
 
-                // Already exactly right: no write, no backup churn, no pointless source-control diff.
+                // Already right: no write, so no change in source control.
                 if (string.Equals(updated, raw, StringComparison.Ordinal))
                     return true;
 
@@ -164,19 +135,10 @@ namespace OutlookAI.Services
 
         // ===== The installed server =====
 
-        /// <summary>
-        /// How far up from this assembly to look for {app}\McpServer\. An installed add-in
-        /// lies in {app} itself, and a developer build somewhere else, so this is a search bound
-        /// and says nothing about the layout. Running out of levels returns null, which every caller
-        /// already handles as "no server installed".
-        /// </summary>
+        /// <summary>How far up from this assembly to look for the McpServer folder. An installed add-in lies beside it.</summary>
         private const int ServerSearchParentLevels = 4;
 
-        /// <summary>
-        /// The installed server executable, or null when there isn't one. Prefers the install
-        /// directory the installer recorded; falls back to walking up from this assembly, at
-        /// most <see cref="ServerSearchParentLevels"/> levels.
-        /// </summary>
+        /// <summary>The installed server's program, or null when there is none: under the folder setup recorded, else near this assembly.</summary>
         internal static string ResolveInstalledServerPath()
         {
             try
@@ -212,16 +174,8 @@ namespace OutlookAI.Services
         private const int EmptyReadPauseMs = 50;
 
         /// <summary>
-        /// Reads a config file, waiting out the brief window in which it reads as nothing.
-        ///
-        /// The CLI truncates the file and then flushes its new content; the shared read below
-        /// can land in between and come back with zero bytes. Every caller already refuses to
-        /// write in that case, so this only turns a refusal into a normal reconcile — and it
-        /// cannot mask a genuinely empty file, because that one still reads empty after the
-        /// last attempt and the refusal stands either way. Bounded at
-        /// <see cref="EmptyReadAttempts"/> attempts (~100 ms worst case, and only when the
-        /// file really is reading empty) because this also runs on the settings dialog's
-        /// thread.
+        /// Reads the file, and again while it reads empty: Claude Code empties it before it writes it, and a read in between finds
+        /// nothing. The caller refuses one that stays empty. About 100 ms at most, because the settings window waits for it.
         /// </summary>
         private static string ReadSharedSettled(string path)
         {
@@ -236,9 +190,7 @@ namespace OutlookAI.Services
                 }
                 catch (Exception ex)
                 {
-                    // A retry that fails tells us nothing new: keep the empty read we already
-                    // have and let the caller refuse, rather than turning a settled "cannot
-                    // read this" into a different error.
+                    // The empty read stands, and the caller refuses it.
                     System.Diagnostics.Debug.WriteLine("config re-read: " + ex.Message);
                     break;
                 }
@@ -247,11 +199,7 @@ namespace OutlookAI.Services
             return text;
         }
 
-        /// <summary>
-        /// Reads a config the Claude Code CLI may be holding open — hence
-        /// <see cref="FileShare.ReadWrite"/>, which <see cref="File.ReadAllText(string)"/>
-        /// does not grant.
-        /// </summary>
+        /// <summary>Reads a file that Claude Code may have open for writing, which <see cref="File.ReadAllText(string)"/> cannot.</summary>
         private static string ReadShared(string path)
         {
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -262,13 +210,8 @@ namespace OutlookAI.Services
         }
 
         /// <summary>
-        /// Writes via a sibling temp file and <see cref="File.Replace(string,string,string)"/>,
-        /// which swaps the file in one operation and leaves the previous content as a backup.
-        /// A half-written config is therefore not reachable even if the machine dies mid-write.
-        ///
-        /// The backup covers the swap and is deleted once that has succeeded: a project's
-        /// <c>.mcp.json</c>, the one file written here, lives in source control, which is a better
-        /// undo than a stray sibling file.
+        /// Writes a new file beside the old one and swaps the two, so that the file is never half written. The copy of the old one that
+        /// the swap leaves is deleted.
         /// </summary>
         private static bool TryWriteAtomically(string targetPath, string content, out string error)
         {
@@ -280,7 +223,7 @@ namespace OutlookAI.Services
 
             try
             {
-                // No BOM: the CLI reads these files as plain UTF-8.
+                // No BOM: Claude Code reads it as plain UTF-8.
                 File.WriteAllText(temp, content, new UTF8Encoding(false));
 
                 if (File.Exists(targetPath))
