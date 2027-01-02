@@ -33,24 +33,16 @@ namespace OutlookAI
     public sealed class AddInAutomation : IAddInAutomation
     {
         // A call from another process arrives on an RPC thread. A window made there has no message loop, so it would show and
-        // never answer.
+        // never answer: without the way to Outlook's own thread nothing is done, and the caller, a program, is told.
         private static void OnUiThread(Action action)
         {
             var ui = Globals.ThisAddIn?.UiMarshalControl;
-            try
-            {
-                if (ui != null && !ui.IsDisposed && ui.InvokeRequired)
-                {
-                    ui.Invoke(action);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("Automation marshal: " + ex.Message);
-                return;
-            }
-            action();
+            if (ui == null || ui.IsDisposed)
+                throw new InvalidOperationException("OutlookAI is starting or closing.");
+            if (ui.InvokeRequired)
+                ui.Invoke(action);
+            else
+                action();
         }
 
         public void OpenSettings()
@@ -68,7 +60,7 @@ namespace OutlookAI
         }
 
         // Through the ribbon's own callbacks, with a control whose Context is the window, so that these bind as Office's own calls
-        // do. A callback that throws leaves the answer false.
+        // do. What a callback throws reaches the caller.
         public bool IsAIAssistantPressed(string entryId)
         {
             bool pressed = false;
