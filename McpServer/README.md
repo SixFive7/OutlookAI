@@ -1407,8 +1407,8 @@ the settings set aside, an Outlook that is open saves none and says so (`Windows
 wrote then would be deleted with the key.
 
 **What a session loses** is what its server had in memory. Hit ids are gone, and the error says to search again. Each
-server counts its ids from a number of its own, drawn when it starts, so an id of before the update names no mail of the
-new one. `discard_draft` refuses the drafts of that session. A confirm code of `send` still fits, because it is worked
+server begins its ids with six digits that it draws when it starts, so the new one does not know an id of the one before
+it. `discard_draft` refuses the drafts of that session. A confirm code of `send` still fits, because it is worked
 out from the draft.
 
 Whether the app starts a new server is its own matter (measured and by the apps' documentation):

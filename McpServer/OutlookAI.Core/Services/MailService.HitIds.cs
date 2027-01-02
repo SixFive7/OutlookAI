@@ -213,8 +213,8 @@ namespace OutlookAI.Core.Services
 
         private string NextHitId()
         {
-            int n = System.Threading.Interlocked.Increment(ref _nextHitId);
-            return "h" + n.ToString(CultureInfo.InvariantCulture);
+            int n = System.Threading.Interlocked.Increment(ref _hitIdsGiven);
+            return _hitIdsBeginWith + n.ToString(CultureInfo.InvariantCulture);
         }
 
         private static string? DescribeHitFolder(IndexHit hit)

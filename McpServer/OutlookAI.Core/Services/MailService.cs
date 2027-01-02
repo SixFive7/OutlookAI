@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
 
@@ -282,10 +283,15 @@ namespace OutlookAI.Core.Services
         private int _listsForgotten;
 
         /// <summary>
-        /// The number of the id given out last. Each server begins somewhere else: an id of the server before this one can
-        /// still stand in the chat, and must not name another mail here.
+        /// What every id of this server begins with: an h and six digits that it draws when it starts. An id of the server
+        /// before this one can still stand in the chat, and must not name another mail here. All of them have six, so two
+        /// servers that drew another number have no id in common, however many they give.
         /// </summary>
-        private int _nextHitId = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1_000, 100_000) * 1_000;
+        private readonly string _hitIdsBeginWith = "h"
+            + System.Security.Cryptography.RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString(CultureInfo.InvariantCulture);
+
+        /// <summary>How many ids were given out. It stands behind <see cref="_hitIdsBeginWith"/> in each of them.</summary>
+        private int _hitIdsGiven;
 
         /// <summary>
         /// Makes the service. Neither the index nor Outlook is touched before something is asked of it.

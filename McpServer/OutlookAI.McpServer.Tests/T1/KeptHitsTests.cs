@@ -66,6 +66,25 @@ public sealed class KeptHitsTests
         Assert.Contains("search again", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Numbers that two servers count on from two starts meet in the end, and a hit's id then names another mail.</summary>
+    [Fact]
+    public void EveryIdOfAServer_BeginsWithTheServersOwnSixDigits_HoweverManyItGives()
+    {
+        SearchWorld world = SearchWorld.OneDataFile(out Folder inbox);
+        for (int i = 1; i <= 100; i++)
+        {
+            world.PutIndexed(inbox, "invoice " + i, Noon.AddHours(-i));
+        }
+
+        using MailService service = world.Service();
+        List<string> ids = Enumerable.Range(0, 11).SelectMany(_ => service.Search(Request(top: 100)).Hits.Select(h => h.Id)).ToList();
+
+        Assert.Equal(1_100, ids.Count);
+        string own = Assert.Single(ids.Select(id => id[..7]).Distinct());
+        Assert.Matches("^h[1-9][0-9]{5}$", own);
+        Assert.Equal(Enumerable.Range(1, 1_100).Select(n => own + n), ids);
+    }
+
     private static string KeptBy(MailService service)
     {
         object hits = typeof(MailService).GetField("_hits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
