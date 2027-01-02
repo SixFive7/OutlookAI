@@ -70,7 +70,8 @@ namespace OutlookAI.ComHost.Client
             bool answersWithinItsLimit = ComHostRequestContext.DeadlineOverrideMilliseconds is > 0 && !ComHostRequestContext.AllowConnectFloor;
             ComHostInvocationResult invocation = (answersWithinItsLimit
                     ? _supervisor.InvokeAsync(
-                        targetMethod.Name, sent, operationClass, effectiveDeadline, allowConnectFloor: false, ComHostRequestContext.Token)
+                        targetMethod.Name, sent, operationClass, effectiveDeadline, allowConnectFloor: false, ComHostRequestContext.Token,
+                        connectsFirst: true)
                     : _supervisor.InvokeWhenReadyAsync(
                         targetMethod.Name, sent, operationClass, effectiveDeadline, ComHostRequestContext.AllowConnectFloor, ComHostRequestContext.Token))
                 .GetAwaiter()

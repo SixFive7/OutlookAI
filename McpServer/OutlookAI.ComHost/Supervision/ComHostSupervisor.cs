@@ -63,7 +63,7 @@ namespace OutlookAI.ComHost.Supervision
         private int _consecutiveTimeouts;
         private long _lastTimeoutTimestamp;
         private long _lastStartAttemptTimestamp;
-        private Task _warmUp = Task.CompletedTask;
+        private Task<Exception?> _warmUp = Task.FromResult<Exception?>(null);
         private volatile string? _warmUpFailure;
         private volatile string? _runningOperation;
         private string? _lastGateLogged;
@@ -96,6 +96,12 @@ namespace OutlookAI.ComHost.Supervision
         internal event Action? OutlookGone;
 
         internal ComHostState State => _state;
+
+        /// <summary>
+        /// Whether the child has given an answer from Outlook. Before its first one it may still be connecting, which can take
+        /// far longer than any question.
+        /// </summary>
+        internal bool HasReachedOutlook => _state == ComHostState.Ready && Volatile.Read(ref _childHasServed);
 
         /// <summary>How many times the child was replaced.</summary>
         internal int RestartCount => Volatile.Read(ref _restartCount);
@@ -259,10 +265,11 @@ namespace OutlookAI.ComHost.Supervision
 
         /// <summary>
         /// Starts the COM host in the background and asks Outlook for its profile's name, the cheapest question there is, which
-        /// also connects the host to Outlook. Returns when that has ended, well or not; while one is under way, every caller
-        /// gets that one. It has the time a connection may take, so a caller that stops waiting for it ends nothing.
+        /// also connects the host to Outlook. Returns when that has ended, with what went wrong or null; while one is under
+        /// way, every caller gets that one. It has the time a connection may take, so a caller that stops waiting for it ends
+        /// nothing.
         /// </summary>
-        private Task BeginWarmUp(bool startsOutlook)
+        private Task<Exception?> BeginWarmUp(bool startsOutlook)
         {
             lock (_stateLock)
             {
@@ -285,6 +292,7 @@ namespace OutlookAI.ComHost.Supervision
                                 CancellationToken.None,
                                 throughGates: false)
                             .ConfigureAwait(false);
+                        return null;
                     }
                     catch (Exception ex)
                     {
@@ -296,24 +304,31 @@ namespace OutlookAI.ComHost.Supervision
                             _warmUpFailure = ex.Message;
                             Volatile.Write(ref _lastStartAttemptTimestamp, Stopwatch.GetTimestamp());
                         }
+
+                        return ex;
                     }
                 });
             }
         }
 
         /// <summary>
-        /// Asks an Outlook that did not answer whether it does now, because the caller's own request would cost its whole
-        /// deadline at the end of every pause. The deadlines ended the child, so the question goes to a new one, which has to
-        /// connect to Outlook first. That can take longer than a caller waits here: the question then goes on, and the next
-        /// caller waits for the same one.
+        /// Waits for the one question whether Outlook answers, for at most <paramref name="limitMilliseconds"/>, and returns
+        /// null when it does, else what <paramref name="operation"/> is refused with. Asked at the end of a pause, when the
+        /// caller's own request would cost its whole deadline every time, and for a caller with a limit of its own before its
+        /// request goes to a child that may still be connecting. Connecting can take longer than a caller waits here: the
+        /// question then goes on, and the next caller waits for the same one.
         /// </summary>
-        private async Task AskWhetherOutlookAnswersAsync(CancellationToken cancellationToken)
+        private async Task<Exception?> AskWhetherOutlookAnswersAsync(
+            string operation, long limitMilliseconds, CancellationToken cancellationToken)
         {
-            Task question = BeginWarmUp(startsOutlook: false);
+            Task<Exception?> question = BeginWarmUp(startsOutlook: false);
             _ = await Task
-                .WhenAny(question, Task.Delay(TimeSpan.FromMilliseconds(ComHostPolicy.HealthProbeDeadlineMilliseconds), cancellationToken))
+                .WhenAny(question, Task.Delay(TimeSpan.FromMilliseconds(limitMilliseconds), cancellationToken))
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            return question.IsCompleted
+                ? await question.ConfigureAwait(false)
+                : new ComHostTimeoutException(operation, limitMilliseconds);
         }
 
         /// <summary>
@@ -356,8 +371,13 @@ namespace OutlookAI.ComHost.Supervision
         /// <summary>
         /// Sends a request to the child and waits for its answer, after the gates: the look at Outlook, the breaker and its
         /// one cheap question. <paramref name="throughGates"/> is false for that question itself, which the gates would refuse.
+        /// <paramref name="connectsFirst"/> is for a caller with a limit of its own: before a request that only reads, a child
+        /// that may still be connecting to Outlook gets that same question, because at the end of a limit that short it would
+        /// be ended.
         /// </summary>
-        /// <exception cref="ComHostTimeoutException">The deadline passed, and the child was ended.</exception>
+        /// <exception cref="ComHostTimeoutException">
+        /// The deadline passed, and the child was ended; or the caller's limit passed, and the child goes on.
+        /// </exception>
         /// <exception cref="ComHostUnavailableException">No child could be started.</exception>
         /// <exception cref="OutlookBusyException">
         /// An earlier request kept the child busy until this one's time was up.
@@ -371,7 +391,8 @@ namespace OutlookAI.ComHost.Supervision
             bool allowConnectFloor,
             CancellationToken cancellationToken,
             bool throughGates = true,
-            bool waitsForItsTurn = false)
+            bool waitsForItsTurn = false,
+            bool connectsFirst = false)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -381,7 +402,8 @@ namespace OutlookAI.ComHost.Supervision
 
                 if (Breaker == BreakerVerdict.HalfOpen)
                 {
-                    await AskWhetherOutlookAnswersAsync(cancellationToken).ConfigureAwait(false);
+                    _ = await AskWhetherOutlookAnswersAsync(operation, ComHostPolicy.HealthProbeDeadlineMilliseconds, cancellationToken)
+                        .ConfigureAwait(false);
                 }
 
                 if (IsUnresponsive)
@@ -394,17 +416,34 @@ namespace OutlookAI.ComHost.Supervision
 
             string? busyWith = null;
             long queuedMilliseconds = 0;
+            bool readsOnly = ComSessionOperations.IsRetryable(operation);
+
+            // Not behind another request, which connects by itself: sent after that one, the question could start an Outlook that
+            // the user closed meanwhile.
+            if (connectsFirst && readsOnly && !HasReachedOutlook && (_turn.CurrentCount > 0 || !_warmUp.IsCompleted))
+            {
+                long askedSince = Stopwatch.GetTimestamp();
+                if (await AskWhetherOutlookAnswersAsync(operation, deadline, cancellationToken).ConfigureAwait(false) is Exception refusal)
+                {
+                    throw refusal;
+                }
+
+                queuedMilliseconds = Math.Max(1, MillisecondsSince(askedSince));
+            }
+
             if (!await _turn.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             {
-                busyWith = _runningOperation;
+                busyWith = _runningOperation ?? string.Empty;
                 long queuedSince = Stopwatch.GetTimestamp();
                 long turnWait = waitsForItsTurn ? ComHostPolicy.LongestWaitFor(deadline) : deadline;
-                if (!await _turn.WaitAsync(TimeSpan.FromMilliseconds(turnWait), cancellationToken).ConfigureAwait(false))
+                if (!await _turn
+                    .WaitAsync(TimeSpan.FromMilliseconds(Math.Max(0, turnWait - queuedMilliseconds)), cancellationToken)
+                    .ConfigureAwait(false))
                 {
                     throw new OutlookBusyException(operation, busyWith, turnWait);
                 }
 
-                queuedMilliseconds = Math.Max(1, MillisecondsSince(queuedSince));
+                queuedMilliseconds += Math.Max(1, MillisecondsSince(queuedSince));
                 if (waitsForItsTurn)
                 {
                     ComHostRequestContext.DoNotCount(queuedMilliseconds);
@@ -421,7 +460,6 @@ namespace OutlookAI.ComHost.Supervision
                 }
 
                 _runningOperation = operation;
-                bool readsOnly = ComSessionOperations.IsRetryable(operation);
                 deadline = ComHostPolicy.DeadlineAfterQueue(readsOnly, operationClass, deadline);
 
                 // The first operation on a new child also pays for connecting to Outlook, which may have to start. A caller
@@ -439,7 +477,7 @@ namespace OutlookAI.ComHost.Supervision
                 long patience = ComHostPolicy.PatienceAfterQueue(readsOnly, deadline, waitsForItsTurn ? 0 : queuedMilliseconds);
                 if (patience <= 0)
                 {
-                    throw new OutlookBusyException(operation, busyWith, deadline);
+                    throw LimitPassed(operation, busyWith, deadline);
                 }
 
                 // The start of a child falls under this operation's deadline too, and under a limit the caller set without
@@ -511,7 +549,7 @@ namespace OutlookAI.ComHost.Supervision
                         TaskContinuationOptions.ExecuteSynchronously,
                         TaskScheduler.Default);
                     stopsTheWait.ThrowIfCancellationRequested();
-                    throw new OutlookBusyException(operation, busyWith, deadline);
+                    throw LimitPassed(operation, busyWith, deadline);
                 }
 
                 _ = _pending.TryRemove(id, out _);
@@ -557,6 +595,17 @@ namespace OutlookAI.ComHost.Supervision
             {
                 throw DoesNotAnswer();
             }
+        }
+
+        /// <summary>
+        /// What a caller is told whose own limit passed: with what Outlook was busy, or, when nothing was before it
+        /// (<paramref name="busyWith"/> is null), that Outlook did not answer.
+        /// </summary>
+        private static Exception LimitPassed(string operation, string? busyWith, long limitMilliseconds)
+        {
+            return busyWith == null
+                ? new ComHostTimeoutException(operation, limitMilliseconds)
+                : new OutlookBusyException(operation, busyWith, limitMilliseconds);
         }
 
         private ComHostUnresponsiveException DoesNotAnswer()

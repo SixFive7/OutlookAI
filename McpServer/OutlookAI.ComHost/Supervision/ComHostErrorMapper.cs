@@ -109,8 +109,9 @@ namespace OutlookAI.ComHost.Supervision
     }
 
     /// <summary>
-    /// Raised when an operation passed its deadline and the COM host was ended for it. A <see cref="TimeoutException"/>, so
-    /// that Core can recognise it without a reference to this assembly.
+    /// Raised when an operation passed its deadline and the COM host was ended for it, or when a caller's own limit passed
+    /// before Outlook answered. A <see cref="TimeoutException"/>, so that Core can recognise it without a reference to this
+    /// assembly.
     /// </summary>
     public sealed class ComHostTimeoutException : TimeoutException
     {

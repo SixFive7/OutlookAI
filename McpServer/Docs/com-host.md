@@ -57,8 +57,10 @@ measurements behind them stand in `ComOperationBudgets`:
 | `Connect` | 180 s | the supervisor's own question, `GetProfileName`: the warm-up, which may start Outlook, and the breaker's |
 | `FreshnessSweep` | 675 s | the check of recent mail and `thread`'s walk; both hand in a budget of 600 s, and that one ends them |
 
-`outlook_health` hands in 5 s for the same question (`HealthProbeDeadlineMs`). Short on purpose: it is asked when
-Outlook hangs. Running out degrades its report and never fails it.
+`outlook_health` has 5 s (`HealthProbeDeadlineMs`). Short on purpose: it is asked when Outlook hangs. Running out
+degrades its report and never fails it. A child that has not answered anything yet may still be connecting, and a
+request of 5 s would end it. So a caller with a limit that only reads waits for the supervisor's own question first
+(`InvokeAsync`, `connectsFirst`), which goes on when the caller leaves; the next one waits for that same question.
 
 The check of recent mail has a class of its own so that its ten minutes are not every other tool's. It stops itself 15
 s before its budget is up (`MailService.SweepWorkBudgetMs`), at a store or folder boundary, and returns what it
@@ -140,8 +142,8 @@ breaker, so a user who restarts Outlook is noticed without more.
 **Not every expiry counts** (`ComHostPolicy.TimeoutIndicatesUnresponsiveness`). A caller that hands in a budget below
 its class's deadline - the check of recent mail, the thread walk, the reads of a batch of moves - says how much of ITS
 work it will pay for. Running out of that says that the work was big, not that Outlook is deaf. A class deadline does
-count, and so does a change that was sent. The 5 s of `outlook_health` do not: a child that has just started can need
-longer to connect. The kill and the new child come either way.
+count, and so does a change that was sent. The 5 s of `outlook_health` do not. The kill and the new child come either
+way.
 
 ## Asking Windows first
 

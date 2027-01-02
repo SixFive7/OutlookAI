@@ -51,9 +51,9 @@ namespace OutlookAI.ComHost.Client
                 return false;
             }
 
-            // No host, no session. Starting one here could start Outlook, which a question whether it is connected may
-            // never do.
-            if (_supervisor.State != ComHostState.Ready)
+            // No host, no session, and none yet while the host is still connecting. Starting one here could start Outlook,
+            // which a question whether it is connected may never do.
+            if (!_supervisor.HasReachedOutlook)
             {
                 return false;
             }
