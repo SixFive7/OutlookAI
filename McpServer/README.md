@@ -998,6 +998,9 @@ do not settle that: each such mail is looked up in the index.
 **It never opens an attachment.** The text in one is in the index alone, so `advice` says of how many new mails it was
 not searched.
 
+**Whether a mail has attachments is what its store says** (`PR_HASATTACH`), not the length of its list of attachments,
+which holds a logo in the text too. The index is taken to go by the same; that was not measured.
+
 **The Outbox never makes a search refuse, and no mail in it is opened**: a program that touches a waiting mail can
 stop it from being sent. Its numbers are not compared, and what the index holds of it is no hit. Its mails are read
 from the folder's table, which gives 255 characters of the text, people by name and no names of attachments. `advice`

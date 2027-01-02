@@ -42,6 +42,7 @@ namespace OutlookAI.Core.Com
             PlaceProperty,
             ToDoTitleProperty,
             DeliveryTimeColumn,
+            HasAttachmentsColumn,
         };
 
         /// <summary>
@@ -53,6 +54,9 @@ namespace OutlookAI.Core.Com
         /// <summary>Where the other texts start.</summary>
         private const int FirstOtherProperty = 9;
 
+        /// <summary>Behind the texts: when it was delivered, and then whether it has attachments.</summary>
+        private const int DeliveredProperty = 12;
+
         /// <summary>
         /// The texts of one new mail that a search looks in besides its subject and its text, and which of them Outlook
         /// did not give. A mail with such a gap is not "no match" but not checked.
@@ -62,8 +66,13 @@ namespace OutlookAI.Core.Com
         /// <param name="attachments">Its attachments.</param>
         /// <param name="attachmentsRead">Whether those are all of them.</param>
         /// <param name="deliveredUtc">When it was delivered; null when Outlook does not say.</param>
+        /// <param name="hasAttachments">
+        /// Whether its store says that it has attachments; null when Outlook does not say. A picture in the text is none, while the list of
+        /// attachments holds it.
+        /// </param>
         internal static ComSearchFields ReadSearchFields(
-            object item, bool textsRead, IReadOnlyList<ComAttachmentInfo> attachments, bool attachmentsRead, out DateTime? deliveredUtc)
+            object item, bool textsRead, IReadOnlyList<ComAttachmentInfo> attachments, bool attachmentsRead, out DateTime? deliveredUtc,
+            out bool? hasAttachments)
         {
             List<string> senderNames = new List<string>();
             List<string> senderAddresses = new List<string>();
@@ -73,6 +82,7 @@ namespace OutlookAI.Core.Com
             bool sendersAndOthersRead = false;
             bool shownRecipientsRead = false;
             deliveredUtc = null;
+            hasAttachments = null;
             object? accessor = null;
             try
             {
@@ -83,7 +93,7 @@ namespace OutlookAI.Core.Com
                     sendersAndOthersRead = true;
                     shownRecipientsRead = true;
                     int first = values.GetLowerBound(0);
-                    for (int i = 0; i < values.Length - 1; i++)
+                    for (int i = 0; i < DeliveredProperty; i++)
                     {
                         bool isRecipient = i >= FirstRecipientProperty && i < FirstOtherProperty;
                         bool given = TryReadTexts(values.GetValue(first + i), out IReadOnlyList<string> texts);
@@ -109,7 +119,8 @@ namespace OutlookAI.Core.Com
 
                     string? TextAt(int place) => values.GetValue(first + place) as string;
                     senderAddressesKnown = AllHaveAnAddress((TextAt(0), TextAt(1), TextAt(2)), (TextAt(3), TextAt(4), TextAt(5)));
-                    deliveredUtc = ComDateValue.FromTableValue(values.GetValue(first + values.Length - 1));
+                    deliveredUtc = ComDateValue.FromTableValue(values.GetValue(first + DeliveredProperty));
+                    hasAttachments = values.GetValue(first + DeliveredProperty + 1) as bool?;
                 }
             }
             catch (Exception ex) when (IsRefusal(ex))

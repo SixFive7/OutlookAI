@@ -20,7 +20,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class NewMailFieldsTests
 {
     private const string From = "0x0042001F", FromAddress = "0x0065001F", FromSmtp = "0x5D02001F", Sender = "0x0C1A001F", SenderSmtp = "0x5D01001F",
-        To = "0x0E04001F", Cc = "0x0E03001F", Bcc = "0x0E02001F", Categories = "#Keywords", Place = "8208001F", ToDo = "85A4001F", Delivered = "0x0E060040";
+        To = "0x0E04001F", Cc = "0x0E03001F", Bcc = "0x0E02001F", Categories = "#Keywords", Place = "8208001F", ToDo = "85A4001F", Delivered = "0x0E060040", Attachments = "0x0E1B000B";
 
     /// <summary>MAPI_E_NOT_ENOUGH_MEMORY: how Outlook refuses a text that is too long to be asked for this way.</summary>
     private const int TooLong = unchecked((int)0x8007000E);
@@ -29,7 +29,7 @@ public sealed class NewMailFieldsTests
         new() { Values = values.ToDictionary(v => v.Property, v => v.Value) };
 
     private static ComSearchFields Read(object item, bool textsRead = true) =>
-        OutlookComSession.ReadSearchFields(item, textsRead, Array.Empty<ComAttachmentInfo>(), true, out _);
+        OutlookComSession.ReadSearchFields(item, textsRead, Array.Empty<ComAttachmentInfo>(), true, out _, out _);
 
     private static (bool Recipients, bool Attachments, bool Others) Whole(ComSearchFields fields) =>
         (fields.RecipientsComplete, fields.AttachmentsComplete, fields.OthersComplete);
@@ -59,7 +59,7 @@ public sealed class NewMailFieldsTests
         };
 
         ComSearchFields read = OutlookComSession.ReadSearchFields(
-            mail, true, new[] { new ComAttachmentInfo(1, "report.pdf", 1), new ComAttachmentInfo(2, null, 1, "Fwd: plan") }, true, out DateTime? delivered);
+            mail, true, new[] { new ComAttachmentInfo(1, "report.pdf", 1), new ComAttachmentInfo(2, null, 1, "Fwd: plan") }, true, out DateTime? delivered, out _);
 
         Assert.Equal(1, properties.Calls);
         Assert.Equal(new[] { "Office Desk", "Carol Baker" }, read.SenderNames);
@@ -69,6 +69,18 @@ public sealed class NewMailFieldsTests
         Assert.Equal(new[] { "Travel", "Later", "Room 4", "Call back", "report.pdf", "Fwd: plan" }, read.Others);
         Assert.Equal((true, true, true), Whole(read));
         Assert.Equal(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc), delivered);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, null)]
+    public void WhetherAMailHasAttachments_IsWhatItsStoreSays_AsTheIndexHasIt(object? said, bool? read)
+    {
+        OutlookComSession.ReadSearchFields(
+            new FakeReport { PropertyAccessor = said == null ? Having() : Having((Attachments, said)) }, true, new[] { new ComAttachmentInfo(1, "logo.png", 1) }, true, out _,
+            out bool? hasAttachments);
+        Assert.Equal(read, hasAttachments);
     }
 
     /// <summary>However the runtime hands the error number over, "the mail does not have it" is an answer.</summary>
@@ -220,7 +232,7 @@ public sealed class NewMailFieldsTests
         {
             IReadOnlyList<ComAttachmentInfo> read = OutlookComSession.SnapshotAttachments(
                 new FakeOutlookItem { Attachments = FakeOutlookList.Of(attachments) }, out bool complete);
-            return OutlookComSession.ReadSearchFields(new FakeNewMail(), true, read, complete, out _);
+            return OutlookComSession.ReadSearchFields(new FakeNewMail(), true, read, complete, out _, out _);
         }
 
         FakeOutlookAttachment file = new("report.pdf", new byte[1]);

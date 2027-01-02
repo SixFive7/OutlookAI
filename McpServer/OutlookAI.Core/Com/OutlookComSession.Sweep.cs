@@ -1063,7 +1063,10 @@ namespace OutlookAI.Core.Com
                 IReadOnlyList<ComAttachmentInfo> attached = hasAttachments == false
                     ? Array.Empty<ComAttachmentInfo>()
                     : SnapshotAttachments(itemObject, out attachmentsRead);
-                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out deliveredUtc);
+                searchFields = ReadSearchFields(itemObject, subjectRead && bodyRead, attached, attachmentsRead, out deliveredUtc, out bool? marked);
+
+                // As the index says it. The list counts a logo in the text too.
+                hasAttachments = marked ?? hasAttachments;
                 if (bodyBudget != null)
                 {
                     body = bodyBudget.SpendOnBody(body, out bool cut);
