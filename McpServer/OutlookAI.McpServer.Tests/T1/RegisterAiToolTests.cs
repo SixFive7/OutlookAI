@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 using OutlookAI.Core.AddIn;
@@ -35,9 +36,9 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     [Fact]
     public void TheDocumentArrivesAsUtf8_WithTheExitCodeAndTheRunsOwnVariables()
     {
-        var tool = new RegisterAiTool(_standIn, new Dictionary<string, string> { ["Q246_MARKER"] = "scratch-home" });
+        var tool = new RegisterAiTool(_standIn, new Dictionary<string, string> { ["REGISTERAI_TEST_MARKER"] = "scratch-home" });
         const string script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-            + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":3,\"home\":\"' + $env:Q246_MARKER + '\",\"word\":\"caf' + [char]0xE9 + '\"}'); "
+            + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":3,\"home\":\"' + $env:REGISTERAI_TEST_MARKER + '\",\"word\":\"caf' + [char]0xE9 + '\"}'); "
             + "[Console]::Error.Write('said on stderr'); exit 3";
 
         RegisterAiRun run = tool.Run(Script(script), TimeSpan.FromSeconds(60));
@@ -54,36 +55,31 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     [Fact]
     public void ARunPastItsWaitIsAbandoned_NeverEnded_AndGoesOnToItsOwnEnd()
     {
-        string marker = Path.Combine(Path.GetTempPath(), "q246-abandoned-" + Guid.NewGuid().ToString("N") + ".txt");
+        string folder = Path.Combine(Path.GetTempPath(), "outlookai-abandoned-" + Guid.NewGuid().ToString("N"));
+        string goOn = Path.Combine(folder, "go-on.txt");
+        string marker = Path.Combine(folder, "marker.txt");
+        Directory.CreateDirectory(folder);
         try
         {
-            var tool = new RegisterAiTool(_standIn);
-            string script = "Start-Sleep -Milliseconds 2500; Set-Content -LiteralPath '" + marker + "' -Value 'ran to its end'";
+            // The stand-in goes on once this test says so, which is after Run is back: a Run that waited for its end would not be.
+            string script = "$since = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path -LiteralPath '" + goOn + "')) { if ($since.Elapsed.TotalSeconds -gt 60) { exit 1 }; "
+                + "Start-Sleep -Milliseconds 50 }; Set-Content -LiteralPath '" + marker + "' -Value 'ran to its end'";
 
-            var clock = Stopwatch.StartNew();
-            RegisterAiRun run = tool.Run(Script(script), TimeSpan.FromMilliseconds(300));
-            TimeSpan returnedAfter = clock.Elapsed;
+            RegisterAiRun run = new RegisterAiTool(_standIn).Run(Script(script), TimeSpan.FromMilliseconds(300));
 
             Assert.True(run.TimedOut);
             Assert.Null(run.ExitCode);
             Assert.Null(run.Failure);
-            Assert.True(returnedAfter < TimeSpan.FromSeconds(2), "Run waited " + returnedAfter + " for a wait of 300 ms");
             Assert.False(RegisterAiDocument.TryRead(run, out _, out RegisterAiProblem? problem));
             Assert.Contains("left to finish on its own", problem!.Text, StringComparison.Ordinal);
 
             // Ended, it would never write the marker; left alone, it does.
-            var deadline = Stopwatch.StartNew();
-            while (!File.Exists(marker) && deadline.Elapsed < TimeSpan.FromSeconds(30))
-                Thread.Sleep(100);
-            Assert.True(File.Exists(marker), "the abandoned run did not get to its end: it was ended");
+            File.WriteAllText(goOn, string.Empty);
+            Assert.True(SpinWait.SpinUntil(() => File.Exists(marker), TimeSpan.FromSeconds(30)), "the abandoned run did not get to its end: it was ended");
         }
         finally
         {
-            for (int i = 0; i < 20 && File.Exists(marker); i++)
-            {
-                try { File.Delete(marker); }
-                catch (IOException) { Thread.Sleep(100); }
-            }
+            ScratchFiles.TryDeleteTree(folder);
         }
     }
 
@@ -96,13 +92,13 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     {
         var tool = new RegisterAiTool(_standIn);
         const string script = "$p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 15' -NoNewWindow -PassThru; "
-            + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":0,\"child\":' + $p.Id + '}'); [Console]::Out.Flush(); exit 0";
+            + "[Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1,\"exitCode\":0,\"child\":' + $p.Id + ',\"saidAt\":\"' + [DateTime]::UtcNow.Ticks + '\"}'); [Console]::Out.Flush(); exit 0";
 
-        var clock = Stopwatch.StartNew();
         RegisterAiRun run = tool.Run(Script(script), TimeSpan.FromSeconds(60));
-        TimeSpan took = clock.Elapsed;
+        long backAt = DateTime.UtcNow.Ticks;
 
-        int? child = JsonTree.Integer(JsonTree.Parse(run.Output), "child");
+        object? document = JsonTree.Parse(run.Output);
+        int? child = JsonTree.Integer(document, "child");
         Process? holder = null;
         try
         {
@@ -110,7 +106,11 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
             Assert.NotNull(child);
             try { holder = Process.GetProcessById(child!.Value); }
             catch (ArgumentException) { }
-            Assert.True(took < TimeSpan.FromSeconds(4.5), "Run took " + took + " - it waited for a pipe a child still held");
+            Assert.True(holder != null, "the child was gone when Run was back, so it held no pipe open");
+
+            // Counted from the document, so that the time PowerShell takes to start does not count.
+            TimeSpan waited = TimeSpan.FromTicks(backAt - long.Parse(JsonTree.Text(document, "saidAt")!, CultureInfo.InvariantCulture));
+            Assert.True(waited < RegisterAiTool.OutputDrain, "Run came back " + waited + " after the whole document - it waited for a pipe a child still held");
         }
         finally
         {
@@ -130,11 +130,11 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     public void ARunThatEndsJustBeforeItsWaitStillHandsOverItsLastOutput()
     {
         TimeSpan wait = TimeSpan.FromSeconds(10);
-        DateTime ends = DateTime.UtcNow + wait - TimeSpan.FromMilliseconds(800);
+        DateTime ends = DateTime.UtcNow + wait - TimeSpan.FromSeconds(2);
         static string Until(DateTime utc) => "$ms = ([DateTime]::new(" + utc.Ticks + ", 'Utc') - [DateTime]::UtcNow).TotalMilliseconds; if ($ms -gt 0) { Start-Sleep -Milliseconds $ms }; ";
 
-        // The rest comes through the same pipe 1.5 s after the stand-in has ended: past the wait, within the drain.
-        string rest = Until(ends.AddMilliseconds(1500)) + "[Console]::Out.Write(',\"exitCode\":0}')";
+        // The rest comes through the same pipe 3 s after the stand-in has ended: past the wait, within the drain.
+        string rest = Until(ends.AddSeconds(3)) + "[Console]::Out.Write(',\"exitCode\":0}')";
         string script = "$null = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -NoNewWindow -PassThru -ArgumentList '"
             + string.Join("','", Script(rest)) + "'; [Console]::Out.Write('{\"tool\":\"registerai\",\"schema\":1'); [Console]::Out.Flush(); " + Until(ends) + "exit 0";
 
@@ -160,7 +160,7 @@ public sealed class RegisterAiToolTests : IClassFixture<RegisterAiStandIn>
     public void AnyOtherProgramIsRefused_EvenByItsFullPath_AndNothingIsStarted()
     {
         // powershell.exe is there, by its full path, and is not RegisterAI.exe.
-        string marker = Path.Combine(Path.GetTempPath(), "q246-refused-" + Guid.NewGuid().ToString("N") + ".txt");
+        string marker = Path.Combine(Path.GetTempPath(), "outlookai-refused-" + Guid.NewGuid().ToString("N") + ".txt");
         var tool = new RegisterAiTool(RegisterAiStandIn.PowerShell);
 
         RegisterAiRun run = tool.Run(Script("Set-Content -LiteralPath '" + marker + "' -Value 'started'"), TimeSpan.FromSeconds(10));
@@ -204,7 +204,7 @@ public sealed class RegisterAiStandIn : IDisposable
 
     public RegisterAiStandIn()
     {
-        Folder = Path.Combine(Path.GetTempPath(), "q246-registerai-standin-" + Guid.NewGuid().ToString("N"));
+        Folder = Path.Combine(Path.GetTempPath(), "outlookai-registerai-standin-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         Executable = Path.Combine(Folder, RegisterAiTool.FileName);
         File.Copy(PowerShell, Executable);

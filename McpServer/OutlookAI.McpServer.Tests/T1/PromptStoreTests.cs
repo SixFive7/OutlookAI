@@ -63,7 +63,7 @@ public sealed class PromptStoreTests
     [InlineData("Lengthen", "Lengthen: Expand the email with more detail, context, or explanation. Keep the same tone and intent.")]
     [InlineData("Formal", "Formal: Rewrite in a more formal, professional tone. Keep the same content and meaning.")]
     [InlineData("Friendly", "Friendly: Rewrite in a warmer, more conversational tone. Keep the same content and meaning.")]
-    public void ShippedButtonPrompts_AreTheTextTheAddInUsedToHardCode(string name, string prompt)
+    public void ShippedButtonPrompts_AreTheseTexts(string name, string prompt)
     {
         (PromptStoreCore store, _) = NewStore();
 
@@ -79,7 +79,7 @@ public sealed class PromptStoreTests
     [InlineData(PromptSection.SignatureRule, "The email signature is added automatically")]
     [InlineData(PromptSection.Preamble, "Ensure there is no trace of AI both in wording and character use.")]
     [InlineData(PromptSection.SignatureSelection, "Respond with EXACTLY one signature name")]
-    public void ShippedSections_CarryTheTextTheAddInUsedToHardCode(PromptSection section, string expected)
+    public void ShippedSections_AreTheseTexts(PromptSection section, string expected)
     {
         (PromptStoreCore store, _) = NewStore();
 

@@ -11,7 +11,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// before anything touches Outlook or the index, so these run anywhere. The gateway may not start Outlook: a check that came
 /// too late would end in an OutlookUnavailableException and not in the ArgumentException asked for here.
 /// </summary>
-public sealed class Phase3ValidationTests : IDisposable
+public sealed class ShowInOutlookValidationTests : IDisposable
 {
     private readonly MailService _service = new(new ComGateway(allowStartingOutlook: false));
 

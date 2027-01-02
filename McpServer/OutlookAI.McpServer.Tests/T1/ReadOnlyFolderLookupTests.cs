@@ -36,38 +36,22 @@ public sealed class ReadOnlyFolderLookupTests
     private const string SecondItemId = "02AA02BB03CC04DD05EE06FF07AA08BB09CC10DD11EE12FF13AA14BB15CC16DD17EE18FF19AA20BB"
         + "21CC22DD23EE24FF25AA26BB27CC28DD29EE30FF31AA32BB33CC34DD35EE36FF37AA38BB39CC40DD";
 
-    // ------------------------------------------------------------------ the controls: the fake makes folders, and that is seen
+    // ------------------------------------------------------------------ the control: the fake makes folders, and that is seen
 
     [Fact]
-    public void Control_ThePreFixLookup_OnTheMeasuredPst_CreatesExactlyWhatTheGuestSaw()
+    public void Control_AFolderThatOutlookIsAskedFor_IsMade_AndTheAssertionSeesIt()
     {
-        // 14 folders, no Archive and no Junk Email; after one plain lookup of the Archive both are there. If the fake did not
+        // As on a guest: 14 folders, no Archive and no Junk Email, and asking Outlook for the two makes them. If the fake did not
         // do that, "created nothing" below would prove nothing.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         Assert.Equal(14, pst.FolderCount);
 
-        (string? error, string? entryId, string? via) = PreFixReadOnlyResolution(pst);
+        _ = pst.GetDefaultFolder(ArchiveFolderResolution.OlFolderArchive);
+        _ = pst.GetDefaultFolder(SpecialFolders.OlFolderJunk);
 
-        Assert.Null(error);
-        Assert.Equal(pst.EntryIdOfSpecial(ArchiveFolderResolution.OlFolderArchive), entryId);
-        Assert.Equal(ArchiveFolderResolution.ViaOutlookDefaultFolder, via);
         Assert.Equal(new[] { ArchiveFolderResolution.OlFolderArchive, SpecialFolders.OlFolderJunk }, pst.Created);
         Assert.Equal(16, pst.FolderCount);
-    }
-
-    [Fact]
-    public void Control_TheNoCreationAssertion_FailsWhenAReadOnlyPathIsPointedBackAtGetDefaultFolder()
-    {
-        // The assertion of the read-only tests, run against a lookup that asks GetDefaultFolder: it has to fail.
-        FakeStore pst = FakeStore.MeasuredTierPst();
-        _ = PreFixReadOnlyResolution(pst);
-
         Assert.ThrowsAny<XunitException>(() => AssertCreatedNothing(pst));
-
-        // And against one single call for Junk Email, which is what the check of new mail would ask.
-        FakeStore sweepTarget = FakeStore.MeasuredTierPst();
-        _ = sweepTarget.GetDefaultFolder(SpecialFolders.OlFolderJunk);
-        Assert.ThrowsAny<XunitException>(() => AssertCreatedNothing(sweepTarget));
     }
 
     // ------------------------------------------------------------------ read-only archive resolution
@@ -75,7 +59,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void ReadOnlyArchive_OnThePstWithoutOne_AnswersNoDesignatedArchiveFolder_AndCreatesNothing()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveReadOnly(pst, FakeStore.StoreId);
 
@@ -90,7 +74,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void ReadOnlyArchive_OnAPstThatHasOne_FindsItFromTheInboxDesignation_WithoutAskingForIt()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.AddSpecial(ArchiveFolderResolution.OlFolderArchive, "Archive");
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveReadOnly(pst, FakeStore.StoreId);
@@ -108,22 +92,17 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void ReadOnlyArchive_OnTheExchangeShape_IsExactlyWhatItWasBefore()
+    public void ReadOnlyArchive_OnTheExchangeShape_ComesFromOutlooksOwnAnswer()
     {
-        // An Exchange mailbox has its default folders, so there the plain lookup is the right one: the same folder, found the
-        // same way by the same calls, and no property is read.
+        // An Exchange mailbox has its default folders, so there asking Outlook is right: it makes nothing, and no property is
+        // read.
         FakeStore mailbox = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveReadOnly(mailbox, FakeStore.StoreId);
-        (string? preError, string? preEntryId, string? preVia) = PreFixReadOnlyResolution(twin);
 
         Assert.Null(answer.Error);
-        Assert.Null(preError);
-        Assert.Equal(preEntryId, answer.EntryId);
-        Assert.Equal(preVia, answer.Via);
+        Assert.Equal(mailbox.EntryIdOfSpecial(ArchiveFolderResolution.OlFolderArchive), answer.EntryId);
         Assert.Equal(ArchiveFolderResolution.ViaOutlookDefaultFolder, answer.Via);
-        Assert.Equal(twin.GetDefaultFolderCalls, mailbox.GetDefaultFolderCalls);
         Assert.Equal(new[] { 39, 3, 4, 5, 6, 16, 23 }, mailbox.GetDefaultFolderCalls);
         Assert.Equal(0, mailbox.PropertyReads);
         Assert.Equal(0, mailbox.RootListings);
@@ -131,7 +110,7 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void ReadOnlyArchive_OnExchange_KeepsTheD39StorePropertyFallback()
+    public void ReadOnlyArchive_OnExchange_FallsBackToTheStoresOwnProperty()
     {
         // Where GetDefaultFolder(39) gives null on Exchange, the store object's PR_IPM_ARCHIVE_ENTRYID says where it is.
         FakeStore mailbox = FakeStore.ExchangeMailbox();
@@ -148,15 +127,14 @@ public sealed class ReadOnlyFolderLookupTests
     [Theory]
     [InlineData(0)] // olPrimaryExchangeMailbox
     [InlineData(1)] // olExchangeMailbox: a delegate or shared mailbox
-    public void ArchiveOnExchange_WhoseLookupFails_AnswersWhatItAlwaysDid_AndNeverListsTheRoot(int exchangeStoreType)
+    public void ArchiveOnExchange_WhoseLookupFails_NeverListsTheRoot(int exchangeStoreType)
     {
         // When Outlook does not hand over the Archive folder of an Exchange mailbox and the store designates none, the answer is
         // that it has no designated Archive folder: set one up and try again. That holds for the read-only lookup and for the
         // move. "Could not be read without asking Outlook to create one" is for other stores; on Exchange nothing would be made.
         FakeStore readOnlyStore = FakeStore.ExchangeMailbox();
         FakeStore moveStore = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
-        foreach (FakeStore store in new[] { readOnlyStore, moveStore, twin })
+        foreach (FakeStore store in new[] { readOnlyStore, moveStore })
         {
             store.ExchangeStoreTypeValue = exchangeStoreType;
             store.DefaultFolderCallFails.Add(ArchiveFolderResolution.OlFolderArchive);
@@ -164,11 +142,9 @@ public sealed class ReadOnlyFolderLookupTests
 
         ArchiveFolderAnswer readOnly = ArchiveFolderResolution.ResolveReadOnly(readOnlyStore, FakeStore.StoreId);
         ArchiveFolderAnswer forMove = ArchiveFolderResolution.ResolveForMove(moveStore, FakeStore.StoreId);
-        (string? preError, _, _) = PreFixReadOnlyResolution(twin);
 
-        Assert.Equal(ArchiveFolderResolution.NoDesignatedArchiveFolder, preError);
-        Assert.Equal(preError, readOnly.Error);
-        Assert.Equal(preError, forMove.Error);
+        Assert.Equal(ArchiveFolderResolution.NoDesignatedArchiveFolder, readOnly.Error);
+        Assert.Equal(ArchiveFolderResolution.NoDesignatedArchiveFolder, forMove.Error);
         Assert.False(forMove.Created);
         AssertCreatedNothing(readOnlyStore);
         AssertCreatedNothing(moveStore);
@@ -178,7 +154,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void ReadOnlyArchive_WhoseDesignationCannotBeRead_SaysSo_AndCreatesNothing()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.AddSpecial(ArchiveFolderResolution.OlFolderArchive, "Archive");
         pst.InboxDesignationRead = PropertyReadStatus.Failed;
 
@@ -193,7 +169,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void ReadOnlyArchive_ThatDesignatesACoreDefault_IsRefused_AndCreatesNothing()
     {
         // An Archive that is the Sent Items folder in truth is refused, and that check makes no folder either.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.DesignateOnInbox(ArchiveFolderResolution.OlFolderArchive, pst.EntryIdOfSpecial(SpecialFolders.OlFolderSentMail)!);
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveReadOnly(pst, FakeStore.StoreId);
@@ -209,7 +185,7 @@ public sealed class ReadOnlyFolderLookupTests
     /// has made the Archive folder: seven PersistData blocks and the sentinel. Block 0x800F names the Archive folder, by an
     /// EntryID that ends in <c>82830000</c>.
     /// </summary>
-    private const string MeasuredInboxPersistData =
+    private const string InboxPersistData =
         "01801C000100180000000000D5BFA8E240B6654FA879D711CDDBAA8CE2810000"
         + "06801C000100180000000000D5BFA8E240B6654FA879D711CDDBAA8C02820000"
         + "07801C000100180000000000D5BFA8E240B6654FA879D711CDDBAA8C22820000"
@@ -222,7 +198,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void TheMeasuredPersistData_DesignatesTheArchiveFolder_UnderPersistId0x800F()
     {
-        byte[] blob = Convert.FromHexString(MeasuredInboxPersistData);
+        byte[] blob = Convert.FromHexString(InboxPersistData);
 
         DesignatedEntryId archive = SpecialFolders.ReadPersistDataEntryId(blob, SpecialFolders.ArchivePersistId);
         Assert.Equal(DesignatedEntryIdKind.EntryId, archive.Kind);
@@ -239,7 +215,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void APersistDataBlob_ThatCannotBeRead_IsNeverReadAsNotDesignated()
     {
-        byte[] blob = Convert.FromHexString(MeasuredInboxPersistData);
+        byte[] blob = Convert.FromHexString(InboxPersistData);
 
         // Cut off before the archive block ends: not recognised, which is not "no archive".
         byte[] truncated = blob.Take(5 * 32 + 20).ToArray();
@@ -259,7 +235,7 @@ public sealed class ReadOnlyFolderLookupTests
         // archive_mail makes the Archive folder, and Outlook records it in the Inbox's PersistData and not in
         // PR_IPM_ARCHIVE_ENTRYID. A lookup that did not read the first would say that there is no Archive folder, and every sweep
         // of a live run would leave the archived mail behind.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.ArchiveDesignatedInPersistData = true;
 
         ArchiveFolderAnswer made = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
@@ -287,7 +263,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void TheResolverTheSweepsUse_FindsThePstArchive_FromItsPersistData()
     {
         // The sweeps of the live tests find the Archive through SpecialFolders.Resolve.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.ArchiveDesignatedInPersistData = true;
         _ = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
 
@@ -358,7 +334,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void MoveArchive_OnThePstWithoutOne_CreatesTheArchiveOnly_AndReportsIt()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
 
@@ -374,9 +350,9 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void MoveArchive_OnAPstThatAlreadyHasOne_ResolvesItAsBefore_AndReportsNothingCreated()
+    public void MoveArchive_OnAPstThatAlreadyHasOne_ResolvesIt_AndReportsNothingCreated()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.AddSpecial(ArchiveFolderResolution.OlFolderArchive, "Archive");
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
@@ -391,7 +367,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void MoveArchive_WhoseCreatedFolderIsRefusedByVerification_StillReportsTheCreation()
     {
         // A folder that was made and then refused is still there, and this server cannot delete folders.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.CreatedArchiveItemType = 1; // a non-mail folder: the verification refuses it
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
@@ -419,7 +395,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void MoveArchive_ThatCannotListTheRootFirst_DoesNotAskAtAll()
     {
         // Without the list from before nobody could tell that a folder was made, so nothing is asked for.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.RootListingFails = true;
 
         ArchiveFolderAnswer answer = ArchiveFolderResolution.ResolveForMove(pst, FakeStore.StoreId);
@@ -432,13 +408,13 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void MoveArchive_WhenOutlookReturnsNothing_ClaimsNothingCreatedOnlyIfTheRootProvesIt()
     {
-        FakeStore unchanged = FakeStore.MeasuredTierPst();
+        FakeStore unchanged = FakeStore.PstWithoutArchiveOrJunk();
         unchanged.ArchiveCallAnswersNull = true;
         Assert.Equal(
             ArchiveFolderResolution.NoDesignatedArchiveFolder,
             ArchiveFolderResolution.ResolveForMove(unchanged, FakeStore.StoreId).Error);
 
-        FakeStore changed = FakeStore.MeasuredTierPst();
+        FakeStore changed = FakeStore.PstWithoutArchiveOrJunk();
         changed.ArchiveCallAnswersNull = true;
         changed.ArchiveCallAddsUnreturnedRootFolder = true;
         Assert.Equal(
@@ -456,7 +432,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(SpecialFolders.OlFolderDrafts)]
     public void Resolve_OnTheMeasuredPst_FindsWhatItHas_WithoutCreatingAnything(int folderId)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         OutlookComSession.DefaultFolderResolution resolution = SpecialFolders.Resolve(pst, folderId, out object? folder, out _);
 
@@ -475,7 +451,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void Resolve_OnTheMeasuredPst_AnswersAbsentForWhatItLacks_WithoutAskingForIt(int folderId)
     {
         // Junk Email (23) among them, which every search of more than one folder looks for.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         OutlookComSession.DefaultFolderResolution resolution = SpecialFolders.Resolve(pst, folderId, out object? folder, out _);
 
@@ -490,7 +466,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(true)]
     public void SyncIssues_IsFoundByWhatTheInboxSaysOfIt_AndNeverAskedForByItsKind(bool exchange)
     {
-        FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.MeasuredTierPst();
+        FakeStore store = exchange ? FakeStore.ExchangeMailbox() : FakeStore.PstWithoutArchiveOrJunk();
         Assert.Empty(SpecialFolders.SyncIssuesEntryIds(store));
 
         // The three others usually stand below "Sync Issues", and count by themselves too.
@@ -521,7 +497,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(PropertyReadStatus.NotFound)]
     public void SyncIssues_OfAMailboxOnExchange_IsFound_ThoughItSaysNothingOfTheFoldersItHas(PropertyReadStatus mask)
     {
-        FakeStore store = FakeStore.MeasuredTierPst();
+        FakeStore store = FakeStore.PstWithoutArchiveOrJunk();
         store.MaskRead = mask;
         store.AddSpecial(SpecialFolders.OlFolderSyncIssues, "Synchronisatieproblemen");
 
@@ -536,7 +512,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void Resolve_TheSweepsFourFolders_OnTheMeasuredPst_CreatesNothing()
     {
         // Inbox, Sent Items, Deleted Items and Junk Email, in the order in which a search looks for new mail.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         List<OutlookComSession.DefaultFolderResolution> verdicts = new List<OutlookComSession.DefaultFolderResolution>();
         foreach (int folderId in new[] { 6, 5, 3, 23 })
         {
@@ -585,7 +561,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void Resolve_WhenTheStoreWillNotSayWhatItHas_IsUnreadable_AndAsksForNothing(PropertyReadStatus mask)
     {
         // Unreadable and not absent, and no guess that ends in a folder being made.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.MaskRead = mask;
 
         foreach (int folderId in new[] { 6, 5, 3, 4, 16, 23, 39 })
@@ -602,7 +578,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void Resolve_ADesignationPointingAtAFolderThatIsGone_IsAbsent_AndCreatesNothing()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.DesignateOnInbox(SpecialFolders.OlFolderJunk, "00000000DEADBEEFDEADBEEFDEADBEEFDEADBEEF01020304");
 
         Assert.Equal(
@@ -614,7 +590,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void Resolve_ADesignatedJunkFolder_IsFoundThroughTheInbox_NotThroughGetDefaultFolder()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.AddSpecial(SpecialFolders.OlFolderJunk, "Junk Email");
 
         Assert.Equal(
@@ -627,7 +603,7 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void Resolve_OnExchange_IsTheCallItAlwaysWas()
+    public void Resolve_OnExchange_IsOneCallToOutlook()
     {
         FakeStore mailbox = FakeStore.ExchangeMailbox();
 
@@ -646,7 +622,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void Resolve_AnUnreadableStoreType_TakesTheBranchThatNeverCreates()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.ExchangeStoreTypeValue = null;
 
         Assert.False(SpecialFolders.IsExchangeStore(null));
@@ -661,7 +637,7 @@ public sealed class ReadOnlyFolderLookupTests
     {
         // Of the Calendar (9) this resolver knows no designation. Only the call that makes it could tell whether it is there, so
         // the call is not made.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         Assert.Equal(
             OutlookComSession.DefaultFolderResolution.Unreadable,
@@ -712,7 +688,7 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void JunkIsReadAtIndexFour_OfTheShapeTheLiveProbeRecorded()
+    public void JunkIsReadAtIndexFour()
     {
         // As an Inbox in Outlook has it: five slots, and a trailer of 4 bytes that is no EntryID.
         object[] measured =
@@ -750,7 +726,7 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void ASingleBinaryDesignation_ReadsAsItAlwaysDid()
+    public void ASingleBinaryDesignation_IsRead()
     {
         Assert.Equal(Convert.ToHexString(Bytes(9)), SpecialFolders.ReadEntryId(Bytes(9)).Hex);
         Assert.Equal(DesignatedEntryIdKind.None, SpecialFolders.ReadEntryId(new byte[] { 1, 2 }).Kind);
@@ -913,24 +889,6 @@ public sealed class ReadOnlyFolderLookupTests
     // only compare folders, so they never need one to be there.
 
     [Fact]
-    public void Control_TheOldGuards_OnStoresLackingTheirFolders_CreateThem_AndTheAssertionSeesIt()
-    {
-        // The fake makes every folder it is asked for and does not have. Guards that ask GetDefaultFolder make some here, and
-        // the assertion the tests below rest on sees it.
-        FakeStore bare = FakeStore.WithoutSpecialFolders();
-        FakeFolder target = bare.AddPlain("Projects");
-        _ = PreFixMoveGuard(bare, target.EntryId, Chain(target.EntryId));
-        Assert.Equal(new[] { SpecialFolders.OlFolderDeletedItems, SpecialFolders.OlFolderOutbox }, bare.Created);
-        Assert.ThrowsAny<XunitException>(() => AssertCreatedNothing(bare));
-
-        FakeStore dataFile = FakeStore.NonDeliveryPst();
-        FakeFolder folder = dataFile.AddPlain("Projects");
-        _ = PreFixDraftsGate(dataFile, Chain(folder.EntryId));
-        Assert.Equal(new[] { SpecialFolders.OlFolderDrafts }, dataFile.Created);
-        Assert.ThrowsAny<XunitException>(() => AssertCreatedNothing(dataFile));
-    }
-
-    [Fact]
     public void MoveGuard_OnAStoreWithNeitherFolder_AsksForNeither_AndRefusesNothingOnThatGround()
     {
         // Nothing can be moved into a Deleted Items or an Outbox the store does not have.
@@ -959,7 +917,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void MoveGuard_StillRefusesTheOutbox_AndDeletedItems_AndEverythingUnderIt()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         string outbox = pst.EntryIdOfSpecial(SpecialFolders.OlFolderOutbox)!;
         string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         FakeFolder underDeleted = pst.AddPlain("Old");
@@ -980,7 +938,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(PropertyReadStatus.NotFound)]
     public void MoveGuard_FailsClosed_WhenTheStoreWillNotSayWhichFoldersItHas(PropertyReadStatus mask)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.MaskRead = mask;
         FakeFolder plain = pst.AddPlain("Projects");
 
@@ -995,7 +953,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void MoveGuard_FailsClosed_WhenAFolderResolvesButWillNotSayWhoItIs()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.EntryIdUnreadable.Add(pst.EntryIdOfSpecial(SpecialFolders.OlFolderOutbox)!);
         FakeFolder plain = pst.AddPlain("Projects");
 
@@ -1008,7 +966,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void MoveGuard_NamesAProvenRefusal_EvenWhenTheOtherLookupFailed()
     {
         // Refused either way, and the reason given is the one that is known.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.EntryIdUnreadable.Add(pst.EntryIdOfSpecial(SpecialFolders.OlFolderOutbox)!);
         string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         FakeFolder underDeleted = pst.AddPlain("Old");
@@ -1023,24 +981,21 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData("")]
     public void MoveGuard_FailsClosed_OnATargetThatWillNotSayWhoItIs(string? targetEntryId)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
 
         Assert.Equal(SpecialFolderGuards.TargetGuardUnreadable, SpecialFolderGuards.MoveTargetRefusal(pst, targetEntryId, Chain()));
     }
 
     [Fact]
-    public void MoveGuard_OnTheExchangeShape_AsksExactlyWhatTheOldGuardAsked_AndAnswersTheSame()
+    public void MoveGuard_OnTheExchangeShape_AsksOnlyForTheFoldersItNeeds()
     {
         // An Exchange mailbox has both folders, so there the guard asks for them outright: the calls in this order, no property
         // read, and the right answer for every kind of target.
         FakeStore mailbox = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
         string outbox = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderOutbox)!;
         string deleted = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         string underDeleted = mailbox.AddPlain("Old").EntryId;
         string plain = mailbox.AddPlain("Projects").EntryId;
-        Assert.Equal(underDeleted, twin.AddPlain("Old").EntryId);
-        Assert.Equal(plain, twin.AddPlain("Projects").EntryId);
 
         (string Target, string[] Folders, string? Expected)[] cases =
         {
@@ -1052,28 +1007,22 @@ public sealed class ReadOnlyFolderLookupTests
         foreach ((string target, string[] chain, string? expected) in cases)
         {
             Assert.Equal(expected, SpecialFolderGuards.MoveTargetRefusal(mailbox, target, Chain(chain)));
-            Assert.Equal(expected, PreFixMoveGuard(twin, target, Chain(chain)));
         }
 
-        Assert.Equal(twin.GetDefaultFolderCalls, mailbox.GetDefaultFolderCalls);
         Assert.Equal(new[] { 3, 4, 3, 4, 3, 4, 3, 4 }, mailbox.GetDefaultFolderCalls);
         Assert.Equal(0, mailbox.PropertyReads);
         AssertCreatedNothing(mailbox);
     }
 
     [Fact]
-    public void MoveGuard_OnExchange_ALookupThatFails_NowRefuses_WhereTheOldGuardLetTheMoveThrough()
+    public void MoveGuard_OnExchange_ALookupThatFails_Refuses()
     {
         // A failed lookup of Deleted Items must not read as "there is none", or a move into Deleted Items would go ahead.
         FakeStore mailbox = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
         mailbox.DefaultFolderCallFails.Add(SpecialFolders.OlFolderDeletedItems);
-        twin.DefaultFolderCallFails.Add(SpecialFolders.OlFolderDeletedItems);
         string deleted = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
 
-        Assert.Null(PreFixMoveGuard(twin, deleted, Chain(deleted)));
         Assert.Equal(SpecialFolderGuards.TargetGuardUnreadable, SpecialFolderGuards.MoveTargetRefusal(mailbox, deleted, Chain(deleted)));
-        Assert.Equal(twin.GetDefaultFolderCalls, mailbox.GetDefaultFolderCalls);
     }
 
     [Fact]
@@ -1092,7 +1041,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void DraftsGate_FindsDraftsThroughTheInboxDesignation_WithoutAskingForIt()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         string drafts = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
         string inbox = pst.EntryIdOfSpecial(SpecialFolders.OlFolderInbox)!;
         FakeFolder underDrafts = pst.AddPlain("Held");
@@ -1111,7 +1060,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(PropertyReadStatus.Found, PropertyReadStatus.Failed)]
     public void DraftsGate_FailsClosed_WhenWhereDraftsIsCannotBeRead(PropertyReadStatus mask, PropertyReadStatus inboxDesignation)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.MaskRead = mask;
         pst.InboxDesignationRead = inboxDesignation;
         string drafts = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
@@ -1129,7 +1078,7 @@ public sealed class ReadOnlyFolderLookupTests
         // Outside Exchange Drafts is found where MS-OXOSFLD 2.2.3 puts it, on the Inbox, or else on the store object or the
         // store's true root. A store that says it anywhere else reads as having no Drafts folder, and every draft in it is
         // refused as not_in_drafts_folder.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         pst.InboxDesignationRead = PropertyReadStatus.NotFound;
         string drafts = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
 
@@ -1138,42 +1087,35 @@ public sealed class ReadOnlyFolderLookupTests
     }
 
     [Fact]
-    public void DraftsGate_OnTheExchangeShape_AsksExactlyWhatTheOldGateAsked_AndAnswersTheSame()
+    public void DraftsGate_OnTheExchangeShape_AsksOnlyForDrafts()
     {
         FakeStore mailbox = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
         string drafts = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
         string inbox = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderInbox)!;
 
         Assert.Null(SpecialFolderGuards.DraftsFolderRefusal(mailbox, Chain(drafts)));
-        Assert.Null(PreFixDraftsGate(twin, Chain(drafts)));
         Assert.Equal(SpecialFolderGuards.NotInDraftsFolder, SpecialFolderGuards.DraftsFolderRefusal(mailbox, Chain(inbox)));
-        Assert.Equal(SpecialFolderGuards.NotInDraftsFolder, PreFixDraftsGate(twin, Chain(inbox)));
 
-        Assert.Equal(twin.GetDefaultFolderCalls, mailbox.GetDefaultFolderCalls);
         Assert.Equal(new[] { 16, 16 }, mailbox.GetDefaultFolderCalls);
         Assert.Equal(0, mailbox.PropertyReads);
         AssertCreatedNothing(mailbox);
     }
 
     [Fact]
-    public void DraftsGate_OnExchange_ALookupThatFails_IsStillRefused_NowWithTheTrueReason()
+    public void DraftsGate_OnExchange_ALookupThatFails_IsRefused_WithTheTrueReason()
     {
         // "Not in Drafts" would claim something that was not checked: the reason says that the check could not be made.
         FakeStore mailbox = FakeStore.ExchangeMailbox();
-        FakeStore twin = FakeStore.ExchangeMailbox();
         mailbox.DefaultFolderCallFails.Add(SpecialFolders.OlFolderDrafts);
-        twin.DefaultFolderCallFails.Add(SpecialFolders.OlFolderDrafts);
         string drafts = mailbox.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
 
-        Assert.Equal(SpecialFolderGuards.NotInDraftsFolder, PreFixDraftsGate(twin, Chain(drafts)));
         Assert.Equal(SpecialFolderGuards.DraftsFolderUnreadable, SpecialFolderGuards.DraftsFolderRefusal(mailbox, Chain(drafts)));
     }
 
     [Fact]
     public void ADraftInDeletedItemsOrBelowIt_IsKnownForSend_WithoutCreatingAnything()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         string drafts = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDrafts)!;
         FakeFolder below = pst.AddPlain("Old");
@@ -1188,12 +1130,12 @@ public sealed class ReadOnlyFolderLookupTests
     public void ADraftWhoseDeletedItemsCannotBeRead_IsNotHeldBack()
     {
         // The other way round than the guards above: it is a reason to think about the send, and none to stop it.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         pst.EntryIdUnreadable.Add(deleted);
         Assert.False(SpecialFolderGuards.IsInDeletedItems(pst, Chain(deleted)));
 
-        FakeStore mask = FakeStore.MeasuredTierPst();
+        FakeStore mask = FakeStore.PstWithoutArchiveOrJunk();
         mask.MaskRead = PropertyReadStatus.Failed;
         Assert.False(SpecialFolderGuards.IsInDeletedItems(mask, Chain(mask.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!)));
         AssertCreatedNothing(mask);
@@ -1233,7 +1175,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void TheWalkUp_FindsTheFolderAtEveryLevel_AndSaysNoOnlyAtTheTopOfTheStore()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         FakeFolder deleted = pst.Special(SpecialFolders.OlFolderDeletedItems);
         FakeFolder old = pst.AddPlain("Old", under: deleted);
         FakeFolder deep = pst.AddPlain("2024", under: old);
@@ -1262,7 +1204,7 @@ public sealed class ReadOnlyFolderLookupTests
     public void TheWalkUp_DoesNotKnow_WhereAFolderOnTheWayDoesNotRead(Broken what)
     {
         // "No" here would let a move go into a folder under Deleted Items.
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         FakeFolder deleted = pst.Special(SpecialFolders.OlFolderDeletedItems);
         FakeFolder above = pst.AddPlain("Projects");
         FakeFolder folder = pst.AddPlain("Invoices", under: above);
@@ -1280,7 +1222,7 @@ public sealed class ReadOnlyFolderLookupTests
     [Fact]
     public void TheWalkUp_DoesNotKnow_PastItsDepthGuard_NorFromAFolderThatDoesNotSayWhoItIs()
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         string deleted = pst.EntryIdOfSpecial(SpecialFolders.OlFolderDeletedItems)!;
         FakeFolder folder = pst.AddPlain("1");
         for (int level = 2; level < OutlookComSession.FolderWalkDepthGuard; level++)
@@ -1303,7 +1245,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(Broken.Top)]
     public void MoveGuard_RefusesATargetWhosePlaceIsNotKnown_WithAReasonOfItsOwn(Broken what)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         FakeFolder above = pst.AddPlain("Projects");
         FakeFolder target = pst.AddPlain("Invoices", under: above);
         Assert.Null(SpecialFolderGuards.MoveTargetRefusal(pst, target.EntryId, Walk(pst, target)));
@@ -1335,7 +1277,7 @@ public sealed class ReadOnlyFolderLookupTests
     [InlineData(Broken.Top)]
     public void DraftsGate_RefusesAnItemWhosePlaceIsNotKnown_WithAReasonOfItsOwn(Broken what)
     {
-        FakeStore pst = FakeStore.MeasuredTierPst();
+        FakeStore pst = FakeStore.PstWithoutArchiveOrJunk();
         FakeFolder drafts = pst.Special(SpecialFolders.OlFolderDrafts);
         FakeFolder above = pst.AddPlain("Projects");
         FakeFolder folder = pst.AddPlain("Invoices", under: above);
@@ -1360,44 +1302,6 @@ public sealed class ReadOnlyFolderLookupTests
     private static Func<string, bool?> Chain(params string[] entryIds)
     {
         return wanted => entryIds.Any(entryId => string.Equals(entryId, wanted, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>
-    /// A guard for move_mail that asks <c>GetDefaultFolder</c> for both folders and reads a failed lookup as "no such folder":
-    /// what the real one may not do.
-    /// </summary>
-    private static string? PreFixMoveGuard(FakeStore store, string targetEntryId, Func<string, bool?> targetIsOrIsUnder)
-    {
-        string? deletedItemsEntryId = PreFixEntryId(store, SpecialFolders.OlFolderDeletedItems);
-        string? outboxEntryId = PreFixEntryId(store, SpecialFolders.OlFolderOutbox);
-        if (outboxEntryId != null && string.Equals(targetEntryId, outboxEntryId, StringComparison.OrdinalIgnoreCase))
-        {
-            return SpecialFolderGuards.TargetIsOutbox;
-        }
-
-        return deletedItemsEntryId != null && targetIsOrIsUnder(deletedItemsEntryId) == true
-            ? SpecialFolderGuards.TargetIsDeletedItems
-            : null;
-    }
-
-    /// <summary>A Drafts gate that asks <c>GetDefaultFolder(16)</c> and reads a failed lookup as "not in Drafts".</summary>
-    private static string? PreFixDraftsGate(FakeStore store, Func<string, bool?> itemFolderIsOrIsUnder)
-    {
-        string? draftsEntryId = PreFixEntryId(store, SpecialFolders.OlFolderDrafts);
-        return draftsEntryId != null && itemFolderIsOrIsUnder(draftsEntryId) == true ? null : SpecialFolderGuards.NotInDraftsFolder;
-    }
-
-    private static string? PreFixEntryId(FakeStore store, int folderId)
-    {
-        try
-        {
-            object? folder = store.GetDefaultFolder(folderId);
-            return folder == null ? null : store.EntryIdOf(folder);
-        }
-        catch (COMException)
-        {
-            return null;
-        }
     }
 
     [Fact]
@@ -1556,68 +1460,6 @@ public sealed class ReadOnlyFolderLookupTests
         Assert.True(
             store.Created.Count == 0,
             "a lookup that only reads made folder(s) " + string.Join(", ", store.Created) + " in the store");
-    }
-
-    /// <summary>
-    /// A lookup of the Archive folder that asks <c>GetDefaultFolder</c> for it, then the store's property, and then
-    /// <c>GetDefaultFolder</c> for each folder the Archive may not be: what a read-only lookup may not do outside Exchange.
-    /// </summary>
-    private static (string? Error, string? EntryId, string? Via) PreFixReadOnlyResolution(FakeStore store)
-    {
-        object? folder;
-        string via = ArchiveFolderResolution.ViaOutlookDefaultFolder;
-        try
-        {
-            folder = store.GetDefaultFolder(ArchiveFolderResolution.OlFolderArchive);
-        }
-        catch (COMException)
-        {
-            folder = null;
-        }
-
-        if (folder == null)
-        {
-            via = ArchiveFolderResolution.ViaStoreArchiveProperty;
-            PropertyRead read = store.ReadStoreProperty(ArchiveFolderResolution.ArchiveEntryIdPropertySchema);
-            string? hex = read.Status == PropertyReadStatus.Found ? ArchiveFolderResolution.TryReadEntryIdHex(read.Value) : null;
-            if (hex != null && store.OpenFolder(hex, out object? opened) == PropertyReadStatus.Found)
-            {
-                folder = opened;
-            }
-        }
-
-        if (folder == null)
-        {
-            return (ArchiveFolderResolution.NoDesignatedArchiveFolder, null, null);
-        }
-
-        SpecialFolderFacts facts = store.Describe(folder);
-        if (!string.Equals(facts.StoreId, FakeStore.StoreId, StringComparison.OrdinalIgnoreCase))
-        {
-            return ("ArchiveFolderVerificationFailed:store", null, null);
-        }
-
-        if (facts.DefaultItemType != 0)
-        {
-            return ("ArchiveFolderVerificationFailed:itemType", null, null);
-        }
-
-        foreach (int coreDefault in new[] { 3, 4, 5, 6, 16, 23 })
-        {
-            try
-            {
-                object? defaultFolder = store.GetDefaultFolder(coreDefault);
-                if (string.Equals(store.EntryIdOf(defaultFolder!), facts.EntryId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return ("ArchiveFolderVerificationFailed:coreDefault", null, null);
-                }
-            }
-            catch (COMException)
-            {
-            }
-        }
-
-        return (null, facts.EntryId, via);
     }
 
     private static byte[] Bytes(byte seed)
@@ -1786,7 +1628,7 @@ public sealed class ReadOnlyFolderLookupTests
         public int? ExchangeStoreType => ExchangeStoreTypeValue;
 
         /// <summary>A POP3 data file with 14 folders, and no Archive or Junk Email among them.</summary>
-        internal static FakeStore MeasuredTierPst()
+        internal static FakeStore PstWithoutArchiveOrJunk()
         {
             FakeStore store = new FakeStore(TierStore, StoreTypes.NotExchange);
             store.AddSpecial(SpecialFolders.OlFolderDeletedItems, "Deleted Items");

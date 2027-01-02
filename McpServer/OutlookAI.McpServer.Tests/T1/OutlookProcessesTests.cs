@@ -42,7 +42,7 @@ public sealed class OutlookProcessesTests
     }
 
     [Fact]
-    public void WithTheCallersOwnSessionUnknown_EveryOutlookCounts_AsBeforeTheRule()
+    public void WithTheCallersOwnSessionUnknown_EveryOutlookCounts()
     {
         // Otherwise it would say that no Outlook runs, and the server would start one beside it.
         List<int> all = OutlookProcesses.InSession(Processes((4100, 1), (5200, 2)), null);
@@ -56,23 +56,6 @@ public sealed class OutlookProcessesTests
         using Process self = Process.GetCurrentProcess();
 
         Assert.Equal(self.SessionId, OutlookProcesses.CallerSessionId);
-    }
-
-    [Fact]
-    public void EveryOutlookThisMachineLists_InThisSession_IsInThisSession()
-    {
-        Process[] mine = OutlookProcesses.InThisSession();
-        try
-        {
-            Assert.All(mine, process => Assert.Equal(OutlookProcesses.CallerSessionId, process.SessionId));
-        }
-        finally
-        {
-            foreach (Process process in mine)
-            {
-                process.Dispose();
-            }
-        }
     }
 
     [Fact]

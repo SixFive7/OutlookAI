@@ -97,10 +97,10 @@ public sealed class RegisterAiReadingTests
 
     /// <summary>White space between tokens is what char.IsWhiteSpace says, so no file is called malformed for it.</summary>
     [Fact]
-    public void JsonTree_TakesWhiteSpaceAsTheEditorAlwaysHas()
+    public void JsonTree_TakesEveryWhiteSpaceBetweenTokens()
     {
-        Assert.Equal(1.0, JsonTree.Member(JsonTree.Parse("{ \"a\" :\u000b1 }"), "a"));
-        Assert.True(McpConfigEditor.TryValidateJsonObject("{ \"a\": 1}", out _));
+        Assert.Equal(1.0, JsonTree.Member(JsonTree.Parse("{\u00A0\"a\"\u2003:\u000b1 }"), "a"));
+        Assert.True(McpConfigEditor.TryValidateJsonObject("{\u00A0\"a\": 1}", out _));
     }
 
     [Fact]

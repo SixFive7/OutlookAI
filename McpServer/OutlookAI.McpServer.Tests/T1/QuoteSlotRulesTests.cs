@@ -16,8 +16,8 @@ public sealed class QuoteSlotRulesTests
     [Theory]
     [InlineData("\r")]
     [InlineData(" \r")]
-    [InlineData(" \r")]
-    [InlineData("\t  \v\r")]
+    [InlineData("\u00A0\r")]
+    [InlineData("\t \u00A0\v\r")]
     [InlineData("")]
     public void AParagraphHoldingNothingAPersonWrote_IsBlank(string text)
     {
@@ -27,7 +27,7 @@ public sealed class QuoteSlotRulesTests
     [Theory]
     [InlineData("a\r")]
     [InlineData(" Met vriendelijke groet\r")]
-    [InlineData(" .\r")]
+    [InlineData("\u00A0.\r")]
     public void AParagraphWithText_IsNotBlank(string text)
     {
         Assert.False(QuoteSlotRules.IsBlankParagraphText(text));

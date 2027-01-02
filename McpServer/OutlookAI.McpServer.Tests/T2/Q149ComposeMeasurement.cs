@@ -20,7 +20,7 @@ namespace OutlookAI.McpServer.Tests.T2;
 /// </para>
 /// <para>
 /// Everything in this file takes names, texts and numbers and gives texts and verdicts, without Outlook, so
-/// <c>T1/Q149ComposeMeasurementTests</c> tests all of it. <see cref="LiveComposeProbe"/> and the <c>LiveQ149...Tests</c> classes do
+/// <c>T1/ComposeMeasurementTests</c> tests all of it. <see cref="LiveComposeProbe"/> and the <c>LiveQ149...Tests</c> classes do
 /// the work on a test machine.
 /// </para>
 /// </summary>

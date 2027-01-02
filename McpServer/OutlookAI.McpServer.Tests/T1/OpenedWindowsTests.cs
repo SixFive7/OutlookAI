@@ -127,7 +127,7 @@ public sealed class OpenedWindowsTests
         List<string> bare = new();
         int opened = 0;
         int raised = 0;
-        foreach ((_, string place, string code) in CoreCode())
+        foreach ((_, string place, string code) in ServerCode())
         {
             if (!code.Contains(".Display(", StringComparison.Ordinal))
             {
@@ -201,7 +201,7 @@ public sealed class OpenedWindowsTests
     public void NothingElseInTheServer_MovesAWindow()
     {
         string[] movers = { "SetWindowPos(", "MoveWindow(", "SetWindowPlacement(", "DeferWindowPos(" };
-        List<string> found = CoreCode()
+        List<string> found = ServerCode()
             .Where(c => movers.Any(m => c.Code.Contains(m, StringComparison.Ordinal)) && !c.Code.Contains(" extern ", StringComparison.Ordinal))
             .Select(c => c.Type)
             .ToList();
@@ -216,8 +216,8 @@ public sealed class OpenedWindowsTests
         Regex far = new(@"-\s*(?:[1-9]\d{4,}|[1-9]\d?_\d{3})\b", RegexOptions.CultureInvariant);
         Assert.Matches(far, "public const int ParkX = -32000;");
         Assert.Matches(far, "int x = -32_000;");
-        Assert.Empty(CoreCode().Where(c => c.Type.StartsWith("Com/", StringComparison.Ordinal) && c.Type.Contains("Window", StringComparison.Ordinal) && far.IsMatch(c.Code)).Select(c => c.Place));
-        Assert.Empty(CoreCode().Where(c => c.Type == Surface && far.IsMatch(c.Code)).Select(c => c.Place));
+        Assert.Empty(ServerCode().Where(c => c.Type.StartsWith("Com/", StringComparison.Ordinal) && c.Type.Contains("Window", StringComparison.Ordinal) && far.IsMatch(c.Code)).Select(c => c.Place));
+        Assert.Empty(ServerCode().Where(c => c.Type == Surface && far.IsMatch(c.Code)).Select(c => c.Place));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class OpenedWindowsTests
     public void OnlyOutlooksOwnThread_HidesAWindowOfOutlooks()
     {
         Assert.Contains("ShowWindowAsync(h, NativeWindows.SW_HIDE)", SourceText.CodeOnly(Body(Surface, "private static void HideTheDraftsWindow(")), StringComparison.Ordinal);
-        Assert.Empty(CoreCode().Where(c => Regex.IsMatch(c.Code, @"\bShowWindow\([^)]*SW_HIDE")).Select(c => c.Place));
+        Assert.Empty(ServerCode().Where(c => Regex.IsMatch(c.Code, @"\bShowWindow\([^)]*SW_HIDE")).Select(c => c.Place));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -260,18 +260,21 @@ public sealed class OpenedWindowsTests
         return new OutlookFrame(new IntPtr(handle), visible, minimized: false, place);
     }
 
-    private static string CoreDir() => Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", "OutlookAI.Core"));
-
     private static string Body(string type, string declaration)
     {
         return SourceText.MemberBody(SourceText.Lines(SourceText.OfType("McpServer/OutlookAI.Core/" + type)), declaration, "        ", type);
     }
 
-    /// <summary>Every line of Core's sources that is code, with its type (from Core's folder, forward slashes), and its file and number.</summary>
-    private static List<(string Type, string Place, string Code)> CoreCode()
+    /// <summary>
+    /// Every line of code in the sources of the server, of its Outlook helper and of what both are made of, with its type (from
+    /// Core's folder, or from its project's), and its file and number.
+    /// </summary>
+    private static List<(string Type, string Place, string Code)> ServerCode()
     {
         List<(string Type, string Place, string Code)> code = new();
-        foreach ((string folder, string path) in new[] { CoreDir(), CoreDir() + ".AddIn" }
+        HashSet<string> projects = new(StringComparer.Ordinal);
+        foreach ((string folder, string path) in new[] { "OutlookAI.Core", "OutlookAI.Core.AddIn", "OutlookAI.McpServer", "OutlookAI.ComHost" }
+            .Select(project => Path.GetFullPath(Path.Combine(RepoPaths.TestProjectDir(), "..", project)))
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories), (folder, path) => (folder, path)))
         {
             string file = Path.GetRelativePath(folder, path).Replace('\\', '/');
@@ -286,12 +289,13 @@ public sealed class OpenedWindowsTests
             {
                 if (!lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal))
                 {
-                    code.Add((type, file + " line " + (i + 1), lines[i]));
+                    code.Add((type, Path.GetFileName(folder) + "/" + file + " line " + (i + 1), lines[i]));
+                    projects.Add(folder);
                 }
             }
         }
 
-        Assert.True(code.Count > 10_000, "Core's sources were not found where this test looks - it has stopped proving anything");
+        Assert.True(code.Count > 10_000 && projects.Count == 4, "the server's sources were not found where this test looks - it has stopped proving anything");
         return code;
     }
 }

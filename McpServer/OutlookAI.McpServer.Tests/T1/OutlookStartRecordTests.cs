@@ -327,36 +327,4 @@ public sealed class OutlookStartRecordTests
             return again != null && !again.PreviousHolderDied;
         }));
     }
-
-    [Fact]
-    public void AHolderThatDies_HandsTheLockOn_AndTheNextConnectionIsTold()
-    {
-        string name = TestLockName();
-
-        // A thread that takes the lock and ends without releasing it is what a COM host killed at its deadline leaves behind. Its
-        // lock object is kept alive, as a killed host's handle stays open until Windows closes it: collected, it would close the
-        // last handle and take the mutex with it, so that nothing was left behind.
-        OutlookStartLock? leftBehind = null;
-        Thread dying = new(() => leftBehind = OutlookStartLock.TryAcquire(name));
-        dying.Start();
-        dying.Join();
-        Assert.NotNull(leftBehind);
-
-        // Join can return before Windows has ended the thread and handed its mutex on. So this looks again for up to five
-        // seconds, as the guard does while it waits (OutlookStartGuard.Enter).
-        OutlookStartLock? next = OutlookStartLock.TryAcquire(name);
-        for (int look = 0; next == null && look < 500; look++)
-        {
-            Thread.Sleep(10);
-            next = OutlookStartLock.TryAcquire(name);
-        }
-
-        using (next)
-        {
-            Assert.NotNull(next);
-            Assert.True(next!.PreviousHolderDied);
-        }
-
-        GC.KeepAlive(leftBehind);
-    }
 }

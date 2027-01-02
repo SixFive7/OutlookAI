@@ -131,7 +131,7 @@ public sealed class PaneLayoutTests
 
     /// <summary>At its design's width the pane stands as it was drawn: the frames, the buttons, and what is under them.</summary>
     [Fact]
-    public void TheShippedButtons_AtTheDesignsWidth_StandAsTheyDidInTheLastRelease()
+    public void TheShippedButtons_AtTheDesignsWidth_StandWhereTheyWereDrawn()
     {
         PaneLayout layout = Lay(PaneLayout.DesignWidth, 1f, Shipped);
 

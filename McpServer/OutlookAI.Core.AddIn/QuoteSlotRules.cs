@@ -38,7 +38,7 @@ namespace OutlookAI.Core.AddIn
 
             foreach (char c in text)
             {
-                if (!char.IsWhiteSpace(c) && c != ' ' && c != '​' && c != '﻿')
+                if (!char.IsWhiteSpace(c) && c != '\u200B' && c != '\uFEFF')
                 {
                     return false;
                 }

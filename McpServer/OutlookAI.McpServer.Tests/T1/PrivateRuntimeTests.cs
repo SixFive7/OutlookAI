@@ -274,6 +274,36 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Contains("download failed: HttpRequestException", Log(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ARuntimeThatCannotBeMovedIntoPlace_LeavesTheEarlierOneThere()
+    {
+        string resolver = Older();
+        string zip = Zip("good.zip", RuntimeLayout);
+        FileStream? held = null;
+        try
+        {
+            // Windows moves no folder in which a program has a file open, as a virus scanner can have: here one is open in the new
+            // runtime's folder from before it is unpacked.
+            using var runtime = new PrivateRuntime(Root, PackageOf(zip), (_, _) =>
+            {
+                string unpacked = Path.Combine(WorkFolders().Single(), "runtime");
+                Directory.CreateDirectory(unpacked);
+                held = new FileStream(Path.Combine(unpacked, "held.txt"), FileMode.Create);
+                return File.OpenRead(zip);
+            });
+
+            Assert.Equal(PrivateRuntime.Outcome.SwapFailed, runtime.Ensure(null, CancellationToken.None));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        Assert.Contains("is set aside", Log(), StringComparison.Ordinal);
+        Assert.Equal("old", File.ReadAllText(resolver));
+        Assert.Equal(new[] { "11.0.0" }, ServerDotnetRuntime.VersionsIn(Root));
+    }
+
     /// <summary>Otherwise one broken connection leaves the PC without its mail server until the next Outlook start.</summary>
     [Fact]
     public void ADownloadThatBreaksOffHalfWayIsAskedForAgain_AndSaysSo()

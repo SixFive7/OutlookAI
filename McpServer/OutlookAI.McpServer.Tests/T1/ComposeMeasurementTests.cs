@@ -13,7 +13,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// attempt line, the HTML facts, the HTML-only composer it measures, and the layout comparison. The rest runs only on a test
 /// guest.
 /// </summary>
-public sealed class Q149ComposeMeasurementTests
+public sealed class ComposeMeasurementTests
 {
     private const string Marker = "q9abcdef0123456789";
     private const string Hub = "tier@vm.invalid";
@@ -100,7 +100,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void ThePresenceSamplesAreThePlansOffsets_DerivedFromTheExitTime()
+    public void ThePresenceSamples_AreDerivedFromTheExitTime()
     {
         IReadOnlyList<int> offsets = Q149LifetimeRules.SampleOffsets(30_000);
         Assert.Equal(0, offsets[0]);
@@ -119,7 +119,7 @@ public sealed class Q149ComposeMeasurementTests
     // ------------------------------------------------------------------ the decision rules
 
     [Fact]
-    public void D1_TheDecisiveCellDecidesThePin()
+    public void TheDecisiveCellDecidesThePin()
     {
         Assert.Contains("pin is required", Q149Decisions.Lifetime(20, 20), StringComparison.Ordinal);
         Assert.Contains("pin is required", Q149Decisions.Lifetime(18, 20), StringComparison.Ordinal);
@@ -131,7 +131,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void D2_TheCheapestWayToTheEditorWins_InThePlansOrder()
+    public void TheCheapestWayToTheEditorWins()
     {
         Assert.StartsWith("D2: a bounded re-read", Q149Decisions.Availability((10, 10, 0), (0, 3, 0), (0, 10), (0, 10), (0, 9)), StringComparison.Ordinal);
 
@@ -144,7 +144,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void D3_ACommitVariantMustCommitEveryDraftWithNoSideEffect()
+    public void ACommitVariantMustCommitEveryDraftWithNoSideEffect()
     {
         Assert.Contains("B1", Q149Decisions.Commit(new[] { ("B1", 20, 20, 0), ("B2", 0, 20, 0) }), StringComparison.Ordinal);
         Assert.Contains("keep the Activate", Q149Decisions.Commit(new[] { ("B1", 19, 20, 0), ("B3", 20, 20, 1) }), StringComparison.Ordinal);
@@ -152,7 +152,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void D4_TheHtmlOnlyDraftReplacesWordOnlyWhenEveryAspectIsTheSame()
+    public void TheHtmlOnlyDraftReplacesWordOnlyWhenEveryAspectIsTheSame()
     {
         Assert.Contains("(c) can replace Word", Q149Decisions.Parity(new[] { ("a", true), ("b", true) }), StringComparison.Ordinal);
         string verdict = Q149Decisions.Parity(new[] { ("stylesheet", true), ("looks", false) });
@@ -176,7 +176,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void EveryQ149LiveTest_AsksTheGateFirst_AndSitsInItsCollection()
+    public void EveryLiveTestOfTheMeasurement_AsksTheGateFirst_AndSitsInItsCollection()
     {
         List<Type> classes = typeof(Q149Cells).Assembly.GetTypes()
             .Where(t => t.Namespace == "OutlookAI.McpServer.Tests.T2" && t.Name.StartsWith("LiveQ149", StringComparison.Ordinal) && t.Name.EndsWith("Tests", StringComparison.Ordinal))
@@ -202,7 +202,7 @@ public sealed class Q149ComposeMeasurementTests
     }
 
     [Fact]
-    public void EveryCellHasItsOwnName_InItsStage_AndNoneIsAnotherCellsLineName()
+    public void EveryCellHasItsOwnName_AndNoneIsAnotherCellsLineName()
     {
         // The suite writes a cell's re-reads as <cell>-commit, its process lines as <cell>-process and the product's drafts as
         // <cell>-product. A cell with such a name would be read as the lines of another. (W6's own name ends in "-process", and

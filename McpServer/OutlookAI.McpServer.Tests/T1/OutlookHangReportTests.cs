@@ -269,7 +269,7 @@ public sealed class OutlookHangReportTests
         OutlookStartObservation look = Look(OutlookLivenessState.Hung, hasWindow: false);
         OutlookStartVerdict verdict = OutlookStartPolicy.Decide(look.ToFacts());
 
-        OutlookStartHealthView view = MailService.DescribeStart(look, verdict, OutlookStartRecord.ReadNote(OutlookStartRecord.StartedValueName));
+        OutlookStartHealthView view = MailService.DescribeStart(look, verdict, startedNote: null);
 
         Assert.Equal("not-responding", view.State);
         Assert.Equal(76888, view.ProcessId);
@@ -277,7 +277,7 @@ public sealed class OutlookHangReportTests
         Assert.False(view.HasWindow);
         Assert.True(view.AddInStarted);
         Assert.EndsWith(OutlookStartLog.FileName, view.LogPath, StringComparison.Ordinal);
-        Assert.Contains(view.StartedBy, new[] { "outlookai", "unknown" });
+        Assert.Equal("unknown", view.StartedBy);
     }
 
     [Fact]

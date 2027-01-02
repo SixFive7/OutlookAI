@@ -77,8 +77,8 @@ public sealed class OutlookSessionRegistryTests
             "outlook stamp=notastamp pin=12",
             "outlook stamp=4100@638000000000000000 pin=77 pinBy=5100.1.1 pinSince=9",
             "outlook stamp=4100@638000000000000000 pin=88",
-            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=5 startedOutlook=1",
-            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=6 startedOutlook=0",
+            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=5 unknown=1",
+            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=6",
             "session key= process=5100@1 outlook=4100@1",
             "session key=x process=bad outlook=4100@1",
             "outlook stamp=4200@638100000000000000 pin=abc promoted=xyz",
@@ -156,7 +156,7 @@ public sealed class OutlookSessionRegistryTests
     }
 
     [Fact]
-    public void Join_RecordsTheSession_AndNotWhoStartedOutlook()
+    public void Join_RecordsTheSession_Once()
     {
         SessionRegistryState state = new();
         RegisteredSession first = Session(HostA, 1, Outlook);
@@ -169,20 +169,6 @@ public sealed class OutlookSessionRegistryTests
         // The same key again replaces, never duplicates.
         SessionRegistryRules.Join(state, first);
         Assert.Equal(3, state.Sessions.Count);
-
-        // Who started an Outlook is the start record's to say, so the file says nothing of it, and a word the reader does not
-        // know is passed over.
-        string text = SessionRegistryRules.Format(state);
-        Assert.DoesNotContain("startedBy", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("startedOutlook", text, StringComparison.Ordinal);
-        SessionRegistryState earlier = SessionRegistryRules.Parse(string.Join("\n", new[]
-        {
-            SessionRegistryRules.Header,
-            "outlook stamp=4100@638000000000000000 startedBy=5100.638000000100000000.1",
-            "session key=5100.638000000100000000.1 process=5100@638000000100000000 outlook=4100@638000000000000000 since=5 startedOutlook=1",
-        }));
-        Assert.Single(earlier.Sessions);
-        Assert.NotNull(earlier.Find(Outlook));
     }
 
     // ------------------------------------------------------------------ leave: who closes the pin
