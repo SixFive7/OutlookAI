@@ -31,7 +31,7 @@ public sealed class SlowCallTests
     }
 
     [Fact]
-    public async Task ASlowCall_AnswersInTime_AndItsValueGivesItsOwnResult()
+    public async Task ASlowCall_AnswersInTime_AndItsValueGivesItsOwnResult_Once()
     {
         await using McpStdioClient client = await StartAsync("sessionanswer:8000:GetAccounts;sessionanswer:0:*", 60_000);
 
@@ -53,7 +53,7 @@ public sealed class SlowCallTests
         (answer, _) = await client.CallToolWithIsErrorAsync("list_signatures", new { });
         Assert.True(answer.TryGetProperty("signatures", out _));
 
-        // Each caller gets the result, also the second, after the first has it.
+        // Each caller gets the result, also the second, after the first has it, and gets it once.
         foreach (string asked in new[] { value, second })
         {
             do
@@ -64,9 +64,20 @@ public sealed class SlowCallTests
 
             Assert.False(isError);
             Assert.Equal(0, answer.GetProperty("accounts").GetArrayLength());
+
+            (answer, isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = asked });
+            Assert.True(isError);
+            Assert.Equal("InvalidArgument", answer.GetProperty("error").GetProperty("type").GetString());
+            Assert.DoesNotContain(asked, answer.GetRawText(), StringComparison.Ordinal);
         }
 
         Assert.InRange(took.Elapsed.TotalSeconds, 7.9, 20);
+
+        // Whoever has a value gets the result, so the server's log, which is its stderr, does not hold it.
+        string log = await client.CloseAndReadStderrAsync();
+        Assert.NotEmpty(log);
+        Assert.DoesNotContain(value, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(second, log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -85,29 +96,6 @@ public sealed class SlowCallTests
 
         Assert.True(isError);
         Assert.Equal("Timeout", answer.GetProperty("error").GetProperty("type").GetString());
-    }
-
-    [Fact]
-    public async Task AResult_CanBeFetchedOnce_AndNoAnswerRepeatsItsValue()
-    {
-        await using McpStdioClient client = await StartAsync("sessionanswer:5000:GetAccounts;sessionanswer:0:*", 60_000);
-        (JsonElement answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
-        string value = answer.GetProperty("call").GetString()!;
-        do
-        {
-            (answer, _) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
-        }
-        while (answer.TryGetProperty("status", out _));
-
-        Assert.True(answer.TryGetProperty("accounts", out _));
-
-        (answer, bool isError) = await client.CallToolWithIsErrorAsync(RunningCalls.WaitTool, new { call = value });
-        Assert.True(isError);
-        Assert.Equal("InvalidArgument", answer.GetProperty("error").GetProperty("type").GetString());
-        Assert.DoesNotContain(value, answer.GetRawText(), StringComparison.Ordinal);
-
-        // Nor does the server's log, which is its stderr.
-        Assert.DoesNotContain(value, await client.DrainStderrAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

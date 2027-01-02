@@ -374,8 +374,22 @@ public sealed class McpStdioClient : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Closes the server as <see cref="CloseAndAwaitExitAsync"/> does and gives all it wrote to stderr, for a test about that.
+    /// It throws when the server does not exit or its stderr cannot be read.
+    /// </summary>
+    public async Task<string> CloseAndReadStderrAsync()
+    {
+        if (!await CloseAndAwaitExitAsync(TimeSpan.FromSeconds(60)))
+        {
+            throw new InvalidOperationException("The server did not exit within 60 s after its stdin was closed.");
+        }
+
+        return await _stderrTask.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     /// <summary>Ends the server when it still runs, and gives what it wrote to stderr.</summary>
-    public Task<string> DrainStderrAsync() => McpWire.DrainStderrAsync(_server, _stderrTask);
+    private Task<string> DrainStderrAsync() => McpWire.DrainStderrAsync(_server, _stderrTask);
 
     /// <summary>
     /// Throws for a message this test may not send. Only a <c>tools/call</c> is judged: nothing else reaches a tool.
