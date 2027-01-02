@@ -44,7 +44,8 @@
 
 .PARAMETER Reason
     Free text in the lease, which says why the VM is awake. It also makes the lease its taker's own: renew
-    and release it with the same -Reason.
+    and release it with the same -Reason. So a lease is not taken without one: two callers who give none
+    could not be told apart, and each would renew or release the other's.
 
 .PARAMETER SelfTest
     Check the rule above on leases in a scratch directory, never the machine's, with two hidden helper
@@ -94,6 +95,8 @@ function Get-LeaseVerdict {
     param([string] $VMName, [object] $Lease, [string] $Reason, [long] $NowUnix, [string] $ComputerName, [scriptblock] $IsAlive, [switch] $Release)
 
     $decision = Get-LeaseDecision -Lease $Lease -Reason $Reason -NowUnix $NowUnix -IsAlive $IsAlive -ComputerName $ComputerName
+    # A lease without a reason is nobody's own, so no caller who gives none renews or releases it.
+    if ($decision -eq 'ours' -and [string]::IsNullOrWhiteSpace($Reason)) { $decision = 'theirs' }
     if ($decision -eq 'free' -or $decision -eq 'ours') { return [pscustomobject]@{ Take = $true; Text = '' } }
 
     $held = [string]$Lease.reason
@@ -135,6 +138,7 @@ function Get-LeaseVerdict {
 function Set-Lease {
     param([string] $VMName, [int] $Minutes, [string] $Reason, [string] $CallerScript, [int] $ClaimTimeoutSeconds = 60)
 
+    if ([string]::IsNullOrWhiteSpace($Reason)) { throw "REFUSING: a lease on $VMName needs a -Reason. It says whose the lease is, and you renew and release it with the same one." }
     $leasePath = Join-Path (Get-TestbedLeaseDirectory) "$VMName.lease.json"
     $byHand = -not $CallerScript
     $claim = $null
@@ -163,7 +167,7 @@ function Set-Lease {
             reason          = $Reason
         } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $leasePath -Encoding UTF8
 
-        $line = "Leased $VMName until $($expires.ToString('u')) ($Minutes min)$(if ($Reason) { " - $Reason" })."
+        $line = "Leased $VMName until $($expires.ToString('u')) ($Minutes min) - $Reason."
         if ($verdict.Text) { $line += " $($verdict.Text)" }
         return $line
     }
@@ -240,6 +244,10 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a lease that names no process ends only when it expires or is released' $false $v.Take
     $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease '' $false) -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive $alive
     Assert-SelfTestEqual 'a holder who gave no reason is called that' $true ($v.Text.Contains('by a holder who gave no reason'))
+    $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease '' $true -Script '') -Reason '' -NowUnix $now -ComputerName $me -IsAlive $alive
+    Assert-SelfTestEqual 'and a caller who gives none either is not that holder: no renewal' $false $v.Take
+    $v = Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease '' $true -Script '') -Reason '' -NowUnix $now -ComputerName $me -IsAlive $alive -Release
+    Assert-SelfTestEqual 'and no release' $false $v.Take
     $asked = $null
     [void](Get-LeaseVerdict -VMName 'OutlookAI-Build' -Lease (New-Lease 'build-vm run A' $false) -Reason 'by hand' -NowUnix $now -ComputerName $me -IsAlive { param($r) $script:asked = $r; $true })
     Assert-SelfTestEqual 'a holder''s process is asked about as a queue ticket''s: its id and the second it started' @('4242', "$($now - 900)") @($script:asked.pid, $script:asked.processStartUnix)
@@ -294,6 +302,8 @@ function Invoke-SelfTest {
         function Write-LeaseFile([object] $Lease) { [System.IO.File]::WriteAllText($path, ($Lease | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) }
         $ownStart = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeSeconds()
 
+        $why = Get-Refusal { Set-Lease -VMName $vm -Minutes 30 -Reason ' ' -CallerScript '' }
+        Assert-SelfTestEqual 'a free lease is not taken without a -Reason' @('True', 'False') @($why.StartsWith("REFUSING: a lease on $vm needs a -Reason"), (Test-Path -LiteralPath $path))
         $out = Set-Lease -VMName $vm -Minutes 30 -Reason 'build-vm run S' -CallerScript 'Invoke-TestsOnBuildVm.ps1'
         $l = Read-LeaseFile
         Assert-SelfTestEqual 'a script takes a free lease' $true ([string]$out).StartsWith("Leased $vm until ")
