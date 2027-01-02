@@ -462,13 +462,7 @@ namespace OutlookAI.Core.Com
             {
                 if (attempt > 0)
                 {
-                    // Wait only when a size is still missing. The wait pumps messages, because Thread.Sleep on this
-                    // thread would keep Outlook from storing the attachment.
-                    if (!AttachmentSnapshotMerge.HasUnsizedAttachment(best))
-                    {
-                        break;
-                    }
-
+                    // It pumps messages, because Thread.Sleep on this thread would keep Outlook from storing the attachment.
                     PumpedStaRunner.PumpedWait(AttachmentSizeSettleDelayMs);
                 }
 

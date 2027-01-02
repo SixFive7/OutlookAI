@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Collections.Generic;
+using System.Linq;
 
 namespace OutlookAI.Core.Com
 {
@@ -21,42 +22,13 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public static bool HasUnsizedAttachment(IReadOnlyList<ComAttachmentInfo> attachments)
         {
-            if (attachments == null)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < attachments.Count; i++)
-            {
-                long? size = attachments[i].SizeBytes;
-                if (!(size.HasValue && size.Value > 0))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return attachments.Any(a => !(a.SizeBytes > 0));
         }
 
         /// <summary>The sum of the sizes above zero.</summary>
         public static long KnownBytes(IReadOnlyList<ComAttachmentInfo> attachments)
         {
-            if (attachments == null)
-            {
-                return 0;
-            }
-
-            long total = 0;
-            for (int i = 0; i < attachments.Count; i++)
-            {
-                long? size = attachments[i].SizeBytes;
-                if (size.HasValue && size.Value > 0)
-                {
-                    total += size.Value;
-                }
-            }
-
-            return total;
+            return attachments.Sum(a => a.SizeBytes > 0 ? a.SizeBytes.Value : 0);
         }
 
         /// <summary>
@@ -67,16 +39,6 @@ namespace OutlookAI.Core.Com
             IReadOnlyList<ComAttachmentInfo> candidate,
             IReadOnlyList<ComAttachmentInfo> current)
         {
-            if (candidate == null)
-            {
-                return false;
-            }
-
-            if (current == null)
-            {
-                return true;
-            }
-
             if (candidate.Count != current.Count)
             {
                 return candidate.Count > current.Count;
