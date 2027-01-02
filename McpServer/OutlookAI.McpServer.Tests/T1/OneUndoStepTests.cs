@@ -17,6 +17,10 @@ public sealed class OneUndoStepTests
     private static (bool Inserted, string? Error) WriteAnswer(FakeWordDocument draft) =>
         ComposeDocument.WriteDraftText(draft, "New\nwords", DraftTextLayout.Paragraphs);
 
+    /// <summary>A change as <c>update_draft</c> makes it, with a save that goes well.</summary>
+    private static OneUndoStep.Outcome Update(FakeWordDocument draft, Func<string?> change) =>
+        OneUndoStep.Run(draft, "OutlookAI", change, () => null);
+
     [Theory]
     [InlineData(Signature)]
     [InlineData(null)]
@@ -135,14 +139,14 @@ public sealed class OneUndoStepTests
         FakeWordDocument draft = FakeWordDocument.Draft("Old words|", Signature);
         string before = draft.Everything;
 
-        Assert.Null(OneUndoStep.Run(draft, "OutlookAI", () => Both(null)).Error);
+        Assert.Null(Update(draft, () => Both(null)).Error);
         Assert.StartsWith("New\rwords\r", draft.Content.Text, StringComparison.Ordinal);
         Assert.Empty(ComposeDocument.ReadSignatureText(draft));
         Assert.Equal(1, draft.UndoSteps);
         Assert.True(draft.Undo(1));
         Assert.Equal(before, draft.Everything);
 
-        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () => Both("no more"));
+        OneUndoStep.Outcome failed = Update(draft, () => Both("no more"));
         Assert.Equal(("no more", false), (failed.Error, failed.PartlyChanged));
         Assert.Equal(before, draft.Everything);
         Assert.Equal(0, draft.UndoSteps);
@@ -184,7 +188,7 @@ public sealed class OneUndoStepTests
             }
         };
 
-        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        OneUndoStep.Outcome failed = Update(draft, () =>
         {
             Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
             return "the user typed";
@@ -214,7 +218,7 @@ public sealed class OneUndoStepTests
             }
         };
 
-        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        OneUndoStep.Outcome failed = Update(draft, () =>
         {
             Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
             asked = draft.Content.Text;
@@ -326,22 +330,26 @@ public sealed class OneUndoStepTests
     }
 
     /// <summary>
-    /// Word says that it records, and nothing of this mail is in the record: a mark set at the end goes with one undo, and the
-    /// change is still there. It is not said to be gone.
+    /// Word says that it records, and nothing of this mail is in the record: the mark that is set again after a save that
+    /// failed goes with one undo, and the change is still there. It is not said to be gone.
     /// </summary>
     [Fact]
-    public void AChangeMarkedAtItsEnd_IsNotSaidToBeTakenBack_WhenTheMarkAloneWas()
+    public void AChangeThatCouldNotBeSaved_IsNotSaidToBeTakenBack_WhenTheMarkAloneWas()
     {
         FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
         draft.RecordGroups = false;
 
-        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
-        {
-            draft.Range(0, 3).Text = "Odd";
-            return "no more";
-        });
+        OneUndoStep.Outcome failed = OneUndoStep.Run(
+            draft,
+            "OutlookAI",
+            () =>
+            {
+                draft.Range(0, 3).Text = "Odd";
+                return null;
+            },
+            () => "not saved");
 
-        Assert.Equal(("no more", true), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(("not saved", true), (failed.Error, failed.PartlyChanged));
         Assert.StartsWith("Oddest words", draft.Content.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
     }
@@ -374,26 +382,6 @@ public sealed class OneUndoStepTests
         FakeWordDocument unsaid = FakeWordDocument.Draft("Old words|", Signature);
         _ = unsaid.FailReads.Add("TrackRevisions");
         Assert.Equal((true, null), WriteAnswer(unsaid));
-    }
-
-    /// <summary>Without its own mark in the record nobody knows which step is the change's, so none is undone and it says so.</summary>
-    [Fact]
-    public void AFailedChangeWhoseRecordHasEnded_Stands_AndNoStepIsUndone()
-    {
-        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
-        Assert.True(WriteAnswer(draft).Inserted);
-        string asked = string.Empty;
-
-        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
-        {
-            Assert.True(ComposeDocument.WriteDraftText(draft, "Asked", DraftTextLayout.Paragraphs).Inserted);
-            asked = draft.Everything;
-            draft.Application.UndoRecord.EndCustomRecord();
-            return "no more";
-        });
-
-        Assert.Equal(("no more", true), (failed.Error, failed.PartlyChanged));
-        Assert.Equal(asked, draft.Everything);
     }
 
     /// <summary>The add-in needs Visual Studio to build, and the build VM has none, so this reads its source.</summary>

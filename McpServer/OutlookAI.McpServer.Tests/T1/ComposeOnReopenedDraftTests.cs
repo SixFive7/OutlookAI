@@ -253,7 +253,7 @@ public sealed class ComposeOnReopenedDraftTests
             @"if \(openOnScreen\)\s+\{\s+\(error, done\.SignatureRemoved, done\.AccountDefaultApplied, done\.Objects\) = AsOneStep\(\s+written, held!, signature == null && !removeSignature,\s+"
             + @"\(\) => WriteInto\([^;]+;\s+string\? refused = DraftEdit\.MarkChanged\(inspector!\);\s+saving = refused == null;\s+return refused \?\? DraftEdit\.Save\(inspector!\);",
             body);
-        Assert.Contains("OneUndoStep.Run(document, \"OutlookAI\", () =>", CodeOnly(MemberBody("AsOneStep")), StringComparison.Ordinal);
+        Assert.Matches(@"OneUndoStep\.Run\(\s*document,\s*""OutlookAI"",\s*\(\) =>[^;]+;[^;]+;\s*\},\s*save\);", CodeOnly(MemberBody("AsOneStep")));
         Assert.DoesNotContain(".Undo(", body, StringComparison.Ordinal);
     }
 

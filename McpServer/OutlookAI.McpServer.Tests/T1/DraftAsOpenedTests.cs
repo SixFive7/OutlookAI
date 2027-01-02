@@ -257,8 +257,9 @@ public sealed class DraftAsOpenedTests
     [Fact]
     public void AnUpdateThePersonTypedInTheMiddleOf_IsTakenBack_AndNoneMovesTheSignaturesMark()
     {
+        // The first change is the mark that the whole of it is undone by. What was typed by then is a part of the text that goes.
         List<int> refused = new();
-        for (int change = 1; change <= 6; change++)
+        for (int change = 1; change <= 7; change++)
         {
             FakeWordDocument document = FakeWordDocument.Draft("Dear all,|Bye|", "J. Voorbeeld|Voorbeeld B.V.|", "From: A. Sender|The question|");
             DraftAsOpened opened = DraftAsOpened.Read(document, onScreen: true);
@@ -286,7 +287,7 @@ public sealed class DraftAsOpenedTests
             }
         }
 
-        Assert.Contains(1, refused);
+        Assert.Contains(2, refused);
         Assert.True(refused.Count < 6, "an update nobody typed in was refused");
     }
 
@@ -325,6 +326,30 @@ public sealed class DraftAsOpenedTests
             error);
         Assert.Contains("Asked", asked, StringComparison.Ordinal);
         Assert.Equal(wordUndoes ? kept : asked, document.Everything);
+    }
+
+    /// <summary>
+    /// A person who types in another mail ends Word's undo record, which is the one of all of Word. An update of this draft that
+    /// then fails is taken back all the same.
+    /// </summary>
+    [Fact]
+    public void AnUpdateThatFailsAfterAnotherMailEndedTheUndoRecord_IsTakenBack()
+    {
+        FakeWordDocument document = FakeWordDocument.Draft("Oldest,|", "J. Voorbeeld|", "From: A. Sender|The question|");
+        string before = document.Everything;
+
+        (string? error, _, _, _) = OutlookComSession.AsOneStep(
+            document, DraftAsOpened.Read(document, onScreen: true), signatureStays: true,
+            () =>
+            {
+                Assert.True(ComposeDocument.WriteDraftText(document, "Asked", DraftTextLayout.LineBreaks).Inserted);
+                document.Application.UndoRecord.EndCustomRecord();
+                return ("no more", false, false, DraftWriteReport.Nothing);
+            },
+            save: () => null);
+
+        Assert.Equal("no more; the draft's open window shows the text of before again, without what was typed there during the change", error);
+        Assert.Equal(before, document.Everything);
     }
 
     /// <summary>What <c>update_draft</c> does with a document, and what it then looks for in the saved draft.</summary>

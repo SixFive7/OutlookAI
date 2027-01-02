@@ -670,7 +670,7 @@ public sealed class LiveDraftAsAskedTests
                                 made = StateOf(document, except: OneUndoStep.Mark); // which is in the draft until the step ends
                                 return failure;
                             };
-                            OneUndoStep.Outcome outcome = OneUndoStep.Run(record ? (object)document : new WithoutAnUndoRecord(document), "test", work);
+                            OneUndoStep.Outcome outcome = OneUndoStep.Run(record ? (object)document : new WithoutAnUndoRecord(document), "test", work, () => null);
 
                             string after = StateOf(document);
                             string what = (record ? "with" : "without") + " a record, " + change + ", " + (failure ?? "made");

@@ -351,11 +351,15 @@ namespace OutlookAI.Core.Com
             Func<string?> save)
         {
             (string? Error, bool SignatureRemoved, bool AccountDefaultApplied, DraftWriteReport Objects) written = default;
-            OneUndoStep.Outcome step = OneUndoStep.Run(document, "OutlookAI", () =>
-            {
-                written = write();
-                return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? save() : TypedMeanwhile);
-            });
+            OneUndoStep.Outcome step = OneUndoStep.Run(
+                document,
+                "OutlookAI",
+                () =>
+                {
+                    written = write();
+                    return written.Error ?? (opened.StandsBelowTheTextOf(document, signatureStays) ? null : TypedMeanwhile);
+                },
+                save);
             string? error = step.Error == null ? null : step.Error + (step.PartlyChanged ? StillThere : TakenBack);
             return (error, written.SignatureRemoved, written.AccountDefaultApplied, written.Objects ?? DraftWriteReport.Nothing);
         }

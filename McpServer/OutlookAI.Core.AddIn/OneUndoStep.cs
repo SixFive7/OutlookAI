@@ -67,20 +67,12 @@ namespace OutlookAI.Core.AddIn
         private static bool _running;
 
         /// <summary>
-        /// As the other, for a change that saves the mail itself and ends by saying why: what <paramref name="change"/> returns,
-        /// when it is not null, is the failure, and what it had done by then is taken back. The mark would be saved with the mail,
-        /// so here it is set only when the change failed, and where the record has ended by then the change stands.
-        /// </summary>
-        public static Outcome Run(object document, string name, Func<string?> change) =>
-            Run(document, name, OrThrow(change), save: null, marksFirst: false);
-
-        /// <summary>
         /// As the other, for a change after which the mail is saved: what <paramref name="change"/> or <paramref name="save"/>
         /// returns, when it is not null, is the failure. The mark is gone when <paramref name="save"/> runs, so it is not saved
         /// with the mail, and a save that failed is taken back with the change.
         /// </summary>
         public static Outcome Run(object document, string name, Func<string?> change, Func<string?> save) =>
-            Run(document, name, OrThrow(change), OrThrow(save), marksFirst: true);
+            Run(document, name, OrThrow(change), OrThrow(save));
 
         private static Action OrThrow(Func<string?> work) => () =>
         {
@@ -101,9 +93,9 @@ namespace OutlookAI.Core.AddIn
         /// one's step and is not taken back by itself: the outer change ends too when it gets a failure, and takes back both.
         /// </para>
         /// </summary>
-        public static Outcome Run(object document, string name, Action change) => Run(document, name, change, save: null, marksFirst: true);
+        public static Outcome Run(object document, string name, Action change) => Run(document, name, change, save: null);
 
-        private static Outcome Run(object document, string name, Action change, Action? save, bool marksFirst)
+        private static Outcome Run(object document, string name, Action change, Action? save)
         {
             if (_running)
             {
@@ -125,14 +117,10 @@ namespace OutlookAI.Core.AddIn
             bool goesAlone = !recording;
             try
             {
-                if (marksFirst || !recording)
-                {
-                    SetMark(document);
-                }
-
+                SetMark(document);
                 _running = begun = true;
                 change();
-                if ((marksFirst || !recording) && HasMark(document))
+                if (HasMark(document))
                 {
                     goesAlone = !recording || !IsRecording(document);
                     RemoveMark(document);
