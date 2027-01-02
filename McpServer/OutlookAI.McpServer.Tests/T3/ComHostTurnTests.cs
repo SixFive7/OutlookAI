@@ -30,6 +30,36 @@ public sealed class ComHostTurnTests
     private const string AnswersTheRest = ";" + ComHostFaultInjection.SessionAnswerKind + ":0:*";
     private const int Ample = 60_000;
 
+    /// <summary>An answer of the stand-in that comes when the test lets it, and not after a time that may be too short or too long.</summary>
+    private sealed class HeldAnswer : IDisposable
+    {
+        private readonly string _name = "OutlookAI-T3-" + Guid.NewGuid().ToString("N");
+        private readonly EventWaitHandle _asked;
+        private readonly EventWaitHandle _answer;
+
+        internal HeldAnswer()
+        {
+            _asked = new EventWaitHandle(false, EventResetMode.ManualReset, _name + ComHostFaultInjection.AskedSuffix);
+            _answer = new EventWaitHandle(false, EventResetMode.ManualReset, _name + ComHostFaultInjection.AnswerSuffix);
+        }
+
+        /// <summary>What to inject, so that the answer to <paramref name="operation"/> is held.</summary>
+        internal string To(string operation) => ComHostFaultInjection.SessionAnswerKind + ":" + _name + ":" + operation;
+
+        /// <summary>Comes back once the stand-in has the request.</summary>
+        internal void AwaitAsked() => Assert.True(_asked.WaitOne(Ample), "the stand-in was not asked");
+
+        internal void Answer() => _answer.Set();
+
+        /// <summary>Lets an answer go that a failed test still holds.</summary>
+        public void Dispose()
+        {
+            Answer();
+            _asked.Dispose();
+            _answer.Dispose();
+        }
+    }
+
     private static ComHostSupervisor Supervisor(string faults, OutlookLivenessState outlook = OutlookLivenessState.Responsive)
     {
         return new ComHostSupervisor(
@@ -278,22 +308,25 @@ public sealed class ComHostTurnTests
     [InlineData("forward_draft", nameof(IOutlookSession.TryCreateDerivedDraft))]
     public async Task ADraftTheAppGaveUpOn_IsStillRegisteredAndLogged(string tool, string operation)
     {
-        ComHostSupervisor supervisor = Supervisor(
-            ComHostFaultInjection.SessionAnswerKind + ":4000:" + operation + AnswersTheRest);
+        using HeldAnswer held = new();
+        ComHostSupervisor supervisor = Supervisor(held.To(operation) + AnswersTheRest);
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         using MailService service = new(new RemoteComGateway(supervisor));
         string source = new('A', 96);
         int before = DraftLines(tool);
 
-        using CancellationTokenSource gaveUp = new(1_500);
-        Stopwatch took = Stopwatch.StartNew();
-        _ = await OutlookTools.GuardAsync(gaveUp.Token, () => tool switch
+        using CancellationTokenSource gaveUp = new();
+        Task<CallToolResult> call = OutlookTools.GuardAsync(gaveUp.Token, () => tool switch
         {
             "new_draft" => service.NewDraft("me@example.com", to: "you@example.com", cc: null, bcc: null, subject: "A subject", body: "A body"),
             "reply_draft" => service.ReplyDraft(source, "A body"),
             _ => service.ForwardDraft(source, "A body", "you@example.com"),
         });
-        Assert.True(took.Elapsed > TimeSpan.FromSeconds(3), "the draft was made before the app gave up; this proves nothing");
+        held.AwaitAsked();
+        gaveUp.Cancel();
+        Assert.Equal(before, DraftLines(tool));
+        held.Answer();
+        _ = await call;
 
         Assert.Equal(before + 1, DraftLines(tool));
 
@@ -307,8 +340,8 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task TheSameCallAfterTheAppGaveUp_GetsTheDraftThatWasMade()
     {
-        ComHostSupervisor supervisor = Supervisor(
-            ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        using HeldAnswer held = new();
+        ComHostSupervisor supervisor = Supervisor(held.To(nameof(IOutlookSession.TryCreateNewDraft)) + AnswersTheRest);
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         using MailService service = new(new RemoteComGateway(supervisor));
         RunningCalls calls = new(TimeSpan.FromSeconds(45), RunningCalls.KeptFor, TimeProvider.System);
@@ -324,10 +357,15 @@ public sealed class ComHostTurnTests
             }),
             cancellationToken);
 
-        using CancellationTokenSource gaveUp = new(1_500);
-        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await NewDraft(gaveUp.Token));
+        using CancellationTokenSource gaveUp = new();
+        Task<CallToolResult> first = NewDraft(gaveUp.Token).AsTask();
+        held.AwaitAsked();
+        gaveUp.Cancel();
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
 
-        CallToolResult repeated = await NewDraft(CancellationToken.None);
+        ValueTask<CallToolResult> repeat = NewDraft(CancellationToken.None);
+        held.Answer();
+        CallToolResult repeated = await repeat;
         Assert.NotEqual(true, repeated.IsError);
         string answer = Assert.IsType<TextContentBlock>(Assert.Single(repeated.Content)).Text;
         Assert.Contains(ComHostFaultInjection.AnsweredDraftEntryId, answer, StringComparison.Ordinal);
@@ -340,8 +378,8 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task ADraftAtWorkWhenTheServerEnds_IsStillLogged()
     {
-        ComHostSupervisor supervisor = Supervisor(
-            ComHostFaultInjection.SessionAnswerKind + ":5000:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
+        using HeldAnswer held = new();
+        ComHostSupervisor supervisor = Supervisor(held.To(nameof(IOutlookSession.TryCreateNewDraft)) + AnswersTheRest);
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         MailService service = new(new RemoteComGateway(supervisor));
         RunningCalls calls = new(TimeSpan.FromSeconds(1), RunningCalls.KeptFor, TimeProvider.System);
@@ -356,7 +394,10 @@ public sealed class ComHostTurnTests
         Assert.Contains("still_running", Assert.IsType<TextContentBlock>(Assert.Single(answer.Content)).Text, StringComparison.Ordinal);
         Assert.Equal(before, DraftLines("new_draft"));
 
-        await calls.EndAsync(TimeSpan.FromSeconds(30));
+        held.AwaitAsked();
+        Task end = calls.EndAsync(TimeSpan.FromSeconds(30));
+        held.Answer();
+        await end;
         service.Dispose();
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }

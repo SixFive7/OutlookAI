@@ -21,7 +21,8 @@ namespace OutlookAI.ComHost.Host
     /// <item><c>sessionthrow:folder:*</c>, <c>sessionthrow:com:*</c> or <c>sessionthrow:stuck:*</c> - fail inside the
     /// Outlook session; the last as a connection does that gave up on Outlook</item>
     /// <item><c>sessionanswer:2500:*</c> - answer after the given milliseconds, from a stand-in for the session: nothing
-    /// reaches Outlook, and a created draft exists only in the answer</item>
+    /// reaches Outlook, and a created draft exists only in the answer. With a name in place of the milliseconds it answers
+    /// when the test says so (<see cref="WhenTheTestSaysSo"/>)</item>
     /// </list>
     /// </para>
     /// <para>
@@ -38,6 +39,12 @@ namespace OutlookAI.ComHost.Host
 
         /// <summary>The kind that answers in the session's place, after a wait.</summary>
         internal const string SessionAnswerKind = "sessionanswer";
+
+        /// <summary>Ends the name of the event by which a held answer says that it is asked for.</summary>
+        internal const string AskedSuffix = "-asked";
+
+        /// <summary>Ends the name of the event that lets a held answer go.</summary>
+        internal const string AnswerSuffix = "-answer";
 
         /// <summary>The EntryID of the draft a <see cref="SessionAnswerKind"/> stand-in says it created.</summary>
         internal const string AnsweredDraftEntryId = "00000000A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A501000000";
@@ -166,14 +173,29 @@ namespace OutlookAI.ComHost.Host
                 return true;
             }
 
-            if (string.Equals(parts[0], SessionAnswerKind, StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int wait))
+            if (string.Equals(parts[0], SessionAnswerKind, StringComparison.OrdinalIgnoreCase))
             {
-                session = FaultingSession.Create(parts[1], wait);
+                session = FaultingSession.Create(
+                    parts[1],
+                    int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int milliseconds)
+                        ? () => Thread.Sleep(milliseconds)
+                        : () => WhenTheTestSaysSo(parts[1]));
                 return true;
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Tells the test that the operation has begun and waits for its word to answer, a minute at most: by two events the
+        /// test made, the name with <see cref="AskedSuffix"/> and with <see cref="AnswerSuffix"/> behind it.
+        /// </summary>
+        private static void WhenTheTestSaysSo(string name)
+        {
+            using EventWaitHandle asked = EventWaitHandle.OpenExisting(name + AskedSuffix);
+            using EventWaitHandle answer = EventWaitHandle.OpenExisting(name + AnswerSuffix);
+            _ = asked.Set();
+            _ = answer.WaitOne(TimeSpan.FromMinutes(1));
         }
 
         /// <summary>The first specification that names <paramref name="operation"/>, or null.</summary>
@@ -190,23 +212,23 @@ namespace OutlookAI.ComHost.Host
         internal class FaultingSession : DispatchProxy
         {
             private string _shape = string.Empty;
-            private int? _waitMilliseconds;
+            private Action? _wait;
 
-            internal static IOutlookSession Create(string shape, int? waitMilliseconds = null)
+            internal static IOutlookSession Create(string shape, Action? wait = null)
             {
                 object proxy = Create<IOutlookSession, FaultingSession>()
                     ?? throw new InvalidOperationException("DispatchProxy.Create returned null.");
                 ((FaultingSession)proxy)._shape = shape;
-                ((FaultingSession)proxy)._waitMilliseconds = waitMilliseconds;
+                ((FaultingSession)proxy)._wait = wait;
                 return (IOutlookSession)proxy;
             }
 
             /// <inheritdoc />
             protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
             {
-                if (_waitMilliseconds is int wait)
+                if (_wait != null)
                 {
-                    Thread.Sleep(wait);
+                    _wait();
                     return Answer(targetMethod!.Name);
                 }
 
