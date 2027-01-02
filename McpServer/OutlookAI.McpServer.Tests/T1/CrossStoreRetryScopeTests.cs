@@ -262,7 +262,7 @@ public sealed class CrossStoreRetryScopeTests
                     BareEntryId, null, false, null, new Dictionary<string, string>(), null, Array.Empty<ComAttachmentInfo>(), null, Array.Empty<string>()),
                 nameof(IOutlookSession.TryGetMailInfo) => mail,
                 nameof(IOutlookSession.TryMoveItemToFolder) => new ComMoveItemResult(
-                    BareEntryId, "AB01", "Work", "Inbox", "Projects", Array.Empty<string>()),
+                    BareEntryId, "AB01", "Work", "Inbox", "Projects"),
                 nameof(IOutlookSession.TryGetSendableDraftState) => new ComSendableDraftState(
                     BareEntryId, store, "Work", "Drafts", "A subject", isSent: true, null, null, Array.Empty<ComRecipientInfo>()),
                 nameof(IOutlookSession.TryCreateDerivedDraft) => new ComDraftCreateResult(mail, true, false, false, null, false),

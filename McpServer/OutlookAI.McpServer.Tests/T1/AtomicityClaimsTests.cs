@@ -1276,7 +1276,7 @@ public sealed class AtomicityClaimsTests
                         return null;
                     }
 
-                    return new ComMoveItemResult(ItemId, ItemId, "Work", "Inbox", "Archive", Array.Empty<string>());
+                    return new ComMoveItemResult(ItemId, ItemId, "Work", "Inbox", "Archive");
 
                 case nameof(IOutlookSession.TrySaveAttachment):
                     AttachmentCalls++;

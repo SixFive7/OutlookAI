@@ -711,30 +711,27 @@ public sealed class ComHostProtocolTests
         Assert.Equal(4096L, read.Outputs["sizeBytes"].GetInt64());
     }
 
-    [Fact]
-    public void ACollectionOutputParameter_SurvivesTheExactPairOfCallsTheProxyMakes()
+    [Theory]
+    [InlineData("Archive", "ArchiveFolderVerificationFailed:probe")]
+    [InlineData(null, null)]
+    public async Task TheFolderThatAnArchiveMade_CrossesBesideAnError_AndNoneCrossesAsNull(string? created, string? error)
     {
-        // A move that is refused names the folders it had made, in an out parameter that is a list. The child writes
-        // it by its declared type and the server reads it by the same one, and that type is an interface. The tests
-        // that stand in for the session do not see whether the serializer can build one.
-        IReadOnlyList<string> created = new List<string> { "Archive/2026", "Archive/2026/Acme" };
+        // No tool deletes a folder, so the answer names the one that was made, also when the lookup failed after that.
+        ComHostResponse sent = new ComHostResponse
+        {
+            Id = 6,
+            Ok = true,
+            Outputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            {
+                ["createdFolderPath"] = JsonSerializer.SerializeToElement(created, ComHostProtocol.Json),
+                ["error"] = JsonSerializer.SerializeToElement(error, ComHostProtocol.Json),
+            },
+        };
 
-        JsonElement wire = JsonSerializer.SerializeToElement(created, typeof(IReadOnlyList<string>), ComHostProtocol.Json);
-        object? back = wire.Deserialize(typeof(IReadOnlyList<string>), ComHostProtocol.Json);
+        using MemoryStream stream = new MemoryStream(ComHostProtocol.EncodeFrame(sent));
+        ComHostResponse? read = await ComHostProtocol.ReadFrameAsync<ComHostResponse>(stream, CancellationToken.None);
 
-        IReadOnlyList<string> rebuilt = Assert.IsAssignableFrom<IReadOnlyList<string>>(back);
-        Assert.Equal(created, rebuilt);
-    }
-
-    [Fact]
-    public void AnAbsentCollectionOutputParameter_CrossesAsNullRatherThanAsAnEmptyList()
-    {
-        // "No folders were made" may not arrive as an empty list, which the answer would show as a part with nothing
-        // in it.
-        JsonElement wire = JsonSerializer.SerializeToElement(
-            (IReadOnlyList<string>?)null, typeof(IReadOnlyList<string>), ComHostProtocol.Json);
-
-        Assert.Equal(JsonValueKind.Null, wire.ValueKind);
+        Assert.Equal((created, error), (read!.Outputs!["createdFolderPath"].GetString(), read.Outputs["error"].GetString()));
     }
 
     [Fact]

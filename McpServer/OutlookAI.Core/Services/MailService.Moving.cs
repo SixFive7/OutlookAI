@@ -17,6 +17,9 @@ namespace OutlookAI.Core.Services
             "Not attempted: the 4 minutes in which one call starts its moves were over. A wait for another call to Outlook "
             + "counts too. Call again with the rest.";
 
+        private const string ItemNotOpenedMessage =
+            "The item could not be opened. Re-run search - it may have moved (EntryIDs change on moves).";
+
         /// <summary>The most ids one move_mail or archive_mail call takes.</summary>
         public const int MoveIdsCap = 50;
 
@@ -199,7 +202,7 @@ namespace OutlookAI.Core.Services
                     allowConnectFloor: true);
                 if (info?.StoreDisplayName == null)
                 {
-                    return FailedItem(id, "The item could not be opened. Re-run search - it may have moved (EntryIDs change on moves).");
+                    return FailedItem(id, ItemNotOpenedMessage);
                 }
 
                 string store = string.IsNullOrEmpty(info.StoreId) ? info.StoreDisplayName : info.StoreId!;
@@ -544,7 +547,7 @@ namespace OutlookAI.Core.Services
             switch (comError)
             {
                 case ComErrorTokens.ItemNotFound:
-                    return "The item could not be opened. Re-run search - it may have moved (EntryIDs change on moves).";
+                    return ItemNotOpenedMessage;
                 case "NotAMailItem":
                     return "Only mail items can be moved by this tool.";
                 case "TargetFolderNotFound":

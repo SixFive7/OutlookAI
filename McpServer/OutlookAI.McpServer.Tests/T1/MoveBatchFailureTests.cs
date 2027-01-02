@@ -349,7 +349,7 @@ public sealed class MoveBatchFailureTests
 
                     string id = (string)args![0]!;
                     return new ComMoveItemResult(
-                        id, moves == 2 && secondWithoutItsId ? null : id + "11", "Work", "Inbox", "Projects", Array.Empty<string>(),
+                        id, moves == 2 && secondWithoutItsId ? null : id + "11", "Work", "Inbox", "Projects",
                         TestFolders.FolderEntryId("Work", "Inbox"));
                 default:
                     return null;

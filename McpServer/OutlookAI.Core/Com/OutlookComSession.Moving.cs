@@ -383,7 +383,6 @@ namespace OutlookAI.Core.Com
                 origin.StoreName,
                 ToStoreRelativeFolderPath(origin.FolderPath, origin.StoreName),
                 toFolderPath,
-                Array.Empty<string>(),
                 origin.FolderEntryId,
                 toFolderEntryId);
         }

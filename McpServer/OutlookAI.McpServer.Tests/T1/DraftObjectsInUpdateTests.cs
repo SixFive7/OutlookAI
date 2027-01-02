@@ -272,7 +272,7 @@ public sealed class DraftObjectsInUpdateTests
                 case nameof(IOutlookSession.TryDiscardDraft):
                     return new ComDraftDiscardResult(DraftId, MovedId, "Work", "Drafts", "Deleted Items", "A subject");
                 case nameof(IOutlookSession.TryMoveItemToFolder):
-                    return new ComMoveItemResult(DraftId, MovedId, "Work", "Drafts", "Projects", Array.Empty<string>());
+                    return new ComMoveItemResult(DraftId, MovedId, "Work", "Drafts", "Projects");
                 case nameof(IOutlookSession.TryUpdateDraft):
                     Body = args?[2] as ComDraftBody ?? Body;
                     Resume = args?[12] as ComDraftUpdateResume;

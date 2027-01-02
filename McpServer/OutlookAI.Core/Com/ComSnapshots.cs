@@ -1275,7 +1275,6 @@ namespace OutlookAI.Core.Com
         string storeDisplayName,
         string fromFolderPath,
         string toFolderPath,
-        IReadOnlyList<string> createdFolderPaths,
         string? fromFolderEntryId = null,
         string? toFolderEntryId = null)
     {
@@ -1292,9 +1291,6 @@ namespace OutlookAI.Core.Com
 
         /// <summary>From the store's top down, joined with '/'.</summary>
         public string ToFolderPath { get; } = toFolderPath;
-
-        /// <summary>Folders made for this move, the outermost first.</summary>
-        public IReadOnlyList<string> CreatedFolderPaths { get; } = createdFolderPaths;
 
         /// <summary><c>Folder.EntryID</c>; null when it did not read.</summary>
         public string? FromFolderEntryId { get; } = fromFolderEntryId;

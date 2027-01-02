@@ -832,7 +832,7 @@ internal sealed class SearchWorld
         from.InOutlook.Remove(mail);
         Mail moved = Put(to, mail.Subject, mail.ReceivedUtc, mail.Body, size: mail.Size, noMail: mail.NoMail);
         return new ComMoveItemResult(
-            mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, Array.Empty<string>(), from.EntryId, to.EntryId);
+            mail.EntryId, moved.EntryId, from.Mailbox.Name, from.Path, to.Path, from.EntryId, to.EntryId);
     }
 
     private Folder? FolderOf(string entryId) =>

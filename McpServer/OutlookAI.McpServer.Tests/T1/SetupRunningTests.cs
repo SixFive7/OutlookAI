@@ -106,7 +106,7 @@ public sealed class SetupRunningTests
                     }
 
                     string id = (string)args![0]!;
-                    return new ComMoveItemResult(id, id, "Work", "Inbox", "Archive", Array.Empty<string>());
+                    return new ComMoveItemResult(id, id, "Work", "Inbox", "Archive");
                 default:
                     return null;
             }
