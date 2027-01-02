@@ -828,7 +828,7 @@ $request.Remove('revision')
 $record['request'] = $request
 
 # ---- The machine, so that a result can be explained by what stands in run.json ----
-$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$os = Get-CimInstance -ClassName Win32_OperatingSystem -Property Caption, Version, BuildNumber
 $cs = Get-CimInstance -ClassName Win32_ComputerSystem
 $dotnetExe = Join-Path $DotnetRoot 'dotnet.exe'
 $record['machine'] = [ordered]@{
@@ -852,7 +852,7 @@ Set-Content -LiteralPath $MemoryLog -Value 'time,freeMB,committedMB' -Encoding A
 $memoryJob = Start-Job -ArgumentList $MemoryLog -ScriptBlock {
     param($path)
     while ($true) {
-        $os = Get-CimInstance -ClassName Win32_OperatingSystem
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -Property FreePhysicalMemory, TotalVirtualMemorySize, FreeVirtualMemory
         Add-Content -LiteralPath $path -Encoding ASCII -Value ('{0:HH:mm:ss},{1},{2}' -f (Get-Date), [int]($os.FreePhysicalMemory / 1024), [int](($os.TotalVirtualMemorySize - $os.FreeVirtualMemory) / 1024))
         Start-Sleep -Seconds 5
     }

@@ -396,7 +396,7 @@ if (-not (Test-Path -LiteralPath $profileKey)) {
 }
 if (-not (Test-Path -LiteralPath $OutlookExe)) { throw "Outlook is not at $OutlookExe." }
 
-$uptime = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
+$uptime = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime).LastBootUpTime).TotalSeconds
 $wait = Get-UptimeWait $uptime $MinUptimeSeconds
 if ($wait -gt 0) {
     Write-Host ("waiting {0} s before starting Outlook: the guest has been up {1:N0} s, and an Outlook started within about two minutes of a boot meets the Object Model Guard prompt" -f $wait, $uptime)

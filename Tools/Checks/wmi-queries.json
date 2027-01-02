@@ -9,22 +9,13 @@
       "process": 1,
       "why": "runs inside a test VM, never on the host, where the queries cost: the command line of the oldest Outlook process, once per corpus build."
     },
-    "Testbed/guest/Complete-FirstLogon.ps1": {
-      "osAll": 1,
-      "why": "runs inside a test VM, never on the host, where the queries cost: the Windows caption, once, at a new guest's first logon."
-    },
     "Testbed/guest/Install-MailSink.ps1": {
       "process": 1,
       "why": "runs inside a test VM, never on the host, where the queries cost: the mail sink's process, when the sink is installed or checked."
     },
     "Testbed/guest/Invoke-BuildVmRun.ps1": {
       "process": 1,
-      "osAll": 2,
-      "why": "runs inside a test VM, never on the host, where the queries cost: the build VM's process tree at a step's time limit, the machine's facts once a run, and its memory every 5 s while a run lasts."
-    },
-    "Testbed/guest/Start-OutlookUnelevated.ps1": {
-      "osAll": 1,
-      "why": "runs inside a test VM, never on the host, where the queries cost: the guest's uptime, once, before Outlook is started."
+      "why": "runs inside a test VM, never on the host, where the queries cost: the build VM's process tree at a step's time limit."
     },
     "Testbed/host/Restart-Guest.ps1": {
       "osAll": 3,

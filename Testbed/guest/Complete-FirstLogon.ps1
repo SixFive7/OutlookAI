@@ -289,7 +289,7 @@ foreach ($probe in @(
                 }) -join ' ; '
             }
         }
-        @{ What = 'Windows'; Body = { (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version } }
+        @{ What = 'Windows'; Body = { (Get-CimInstance Win32_OperatingSystem -Property Caption).Caption + ' ' + [Environment]::OSVersion.Version } }
     )) {
     try {
         Write-Line ("  {0,-38} {1}" -f $probe.What, (& $probe.Body))
