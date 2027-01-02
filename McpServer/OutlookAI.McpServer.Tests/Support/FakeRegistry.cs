@@ -50,10 +50,10 @@ internal class FakeRegistry : IWindowsRegistry
     public List<(string Key, string Name)> Deletes { get; } = new();
 
     /// <summary><see cref="Writes"/> as "key\value".</summary>
-    public List<string> WriteAttempts => Writes.Select(w => Address(w.Key, w.Name)).ToList();
+    public IReadOnlyList<string> WriteAttempts => Writes.Select(w => Address(w.Key, w.Name)).ToList();
 
     /// <summary><see cref="Deletes"/> as "key\value".</summary>
-    public List<string> DeleteAttempts => Deletes.Select(d => Address(d.Key, d.Name)).ToList();
+    public IReadOnlyList<string> DeleteAttempts => Deletes.Select(d => Address(d.Key, d.Name)).ToList();
 
     /// <summary>Sets a value as something outside the code under test would: no refusal, no record.</summary>
     public void Set(string keyPath, string valueName, object value) => KeyIn(_user, keyPath)[valueName] = value;

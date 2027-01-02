@@ -405,7 +405,7 @@ public sealed class TuningReconcilerTests
     {
         var store = new FakeRegistry();
         TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now);
-        store.WriteAttempts.Clear();
+        store.Writes.Clear();
 
         TuningReconcileResult second = TuningReconciler.Reconcile(store, Catalog(), isStartup: true, Now.AddMinutes(5));
 
