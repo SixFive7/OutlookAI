@@ -1406,7 +1406,7 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `guest/Measure-SignatureDialog.ps1` | For `-SignatureDialog`: reads what Outlook's own Signatures dialog allows, and presses nothing but Cancel |
 | `guest/Serve-SearchServiceRequests.ps1` | For `-SearchServiceRequests`: does to Windows Search what a test asks for by file |
 | `guest/Set-SearchRepairTestState.ps1` | For `-SearchRepairs`: two small services that depend on Windows Search, and administrator rights without a question. It has no undo but the restore |
-| `guest/Measure-OfflineWindow.ps1` | On the Exchange VM: reads and sets how much mail the test account keeps on the PC, in the profile and through Outlook's own dialog. The runner uses it around every run (runbook section 4.23) |
+| `guest/Measure-OfflineWindow.ps1` | On the Exchange VM: sets in the profile how much mail the test account keeps on the PC, and reads it from Outlook's own dialog. The runner uses it around every run (runbook section 4.23) |
 | `guest/Reset-OutlookOfflineStore.ps1` | On the Exchange VM: sets the `.ost` files aside after a checkpoint was restored, has the index built again and waits for it |
 | `host/Read-CrashDump.ps1` | Reads a crash dump with what Windows has: the exception, the module, the stack. The live runner runs it on every dump (runbook section 4.6) |
 | `host/Invoke-ReleaseRehearsal.ps1` | The release candidate as people get it: the released version on a guest updates itself to the candidate, and more cases by name (runbook section 4.19) |
