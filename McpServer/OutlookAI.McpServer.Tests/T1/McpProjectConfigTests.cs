@@ -39,10 +39,16 @@ public sealed class McpProjectConfigTests : IDisposable
 
     private void Add()
     {
-        Assert.True(McpProjectConfig.TryAddServer(_folder, Server, out string path, out string error), error);
+        Assert.True(McpProjectConfig.TryAddServer(_folder, Server, out string path, out string command, out string error), error);
         Assert.Equal(Config, path);
-        // No file of the swap stays in somebody's project.
+        Assert.Equal(Server, command);
         Assert.Equal(new[] { Config }, Directory.GetFiles(_folder));
+    }
+
+    private string Refused()
+    {
+        Assert.False(McpProjectConfig.TryAddServer(_folder, Server, out _, out _, out string error));
+        return error;
     }
 
     private static string? CommandIn(byte[] file)
@@ -98,43 +104,82 @@ public sealed class McpProjectConfigTests : IDisposable
         byte[] before = Encoding.Latin1.GetBytes(OthersText);
         File.WriteAllBytes(Config, before);
 
-        Assert.False(McpProjectConfig.TryAddServer(_folder, Server, out _, out string error));
-
-        Assert.Equal("OutlookAI did not change the existing .mcp.json: it is not written in UTF-8. Save it in UTF-8 first.", error);
+        Assert.Equal("OutlookAI did not change the existing .mcp.json: it is not written in UTF-8. Save it in UTF-8 first.", Refused());
         Assert.Equal(before, File.ReadAllBytes(Config));
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("  \r\n")]
     [InlineData("{ \"mcpServers\": ")]
-    public void AFileThatDoesNotParseOrIsEmptyIsRefused_AndStaysAsItIs(string text)
+    [InlineData("{ \"mcpServers\": { \"outlookai\": { \"command\": \"D:\\\\mine.exe\" } } }")]
+    public void AFileThatIsRefusedStaysAsItIs(string text)
     {
         File.WriteAllText(Config, text);
 
-        Assert.False(McpProjectConfig.TryAddServer(_folder, Server, out _, out string error));
+        string error = Refused();
 
-        Assert.StartsWith("OutlookAI did not change the existing .mcp.json: ", error, StringComparison.Ordinal);
+        Assert.StartsWith("OutlookAI did not change the existing .mcp.json: it ", error, StringComparison.Ordinal);
         Assert.EndsWith(".", error, StringComparison.Ordinal);
         Assert.Equal(text, File.ReadAllText(Config));
     }
 
+    /// <summary>A file that somebody made and did not fill yet. It is no file in the middle of a write: that one cannot be opened.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \r\n")]
+    public void AnEmptyFileIsFilled(string text)
+    {
+        File.WriteAllText(Config, text);
+
+        Add();
+
+        Assert.Equal(Server, CommandIn(File.ReadAllBytes(Config)));
+    }
+
+    /// <summary>
+    /// A server that somebody adds in the moment between the reading and the writing would be gone without a word. So their program
+    /// cannot write to the file then, which it says, or what it wrote is there afterwards.
+    /// </summary>
     [Fact]
-    public void AFileThatCannotBeWrittenIsSaid_AndNothingIsLeftBesideIt()
+    public void WhatAnotherProgramSavesMeanwhileIsNotLost()
     {
         File.WriteAllText(Config, OthersText);
-        using var held = new FileStream(Config, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        bool saved = false;
 
-        Assert.False(McpProjectConfig.TryAddServer(_folder, Server, out _, out string error));
+        McpProjectConfig.TryAddServer(_folder, Server, () =>
+        {
+            try
+            {
+                File.WriteAllText(Config, OthersText.Replace("\"mine\"", "\"added meanwhile\"", StringComparison.Ordinal));
+                saved = true;
+            }
+            catch (IOException)
+            {
+                // Their program hears that the file is in use.
+            }
+        }, out _, out _, out _);
 
-        Assert.StartsWith("Could not write " + Config + ": ", error, StringComparison.Ordinal);
+        Assert.Contains(saved ? "\"added meanwhile\"" : "\"mine\"", File.ReadAllText(Config), StringComparison.Ordinal);
+        Assert.Equal(Server, CommandIn(File.ReadAllBytes(Config)));
+    }
+
+    /// <summary>A program that writes a file empties it first. Taken for an empty file then, it would lose everything in it.</summary>
+    [Theory]
+    [InlineData(FileAccess.Write, FileShare.ReadWrite)]
+    [InlineData(FileAccess.Read, FileShare.Read)]
+    public void AFileThatAnotherProgramHoldsIsLeftToIt_AndThatIsSaid(FileAccess access, FileShare share)
+    {
+        File.WriteAllText(Config, OthersText);
+        using (new FileStream(Config, FileMode.Open, access, share))
+            Assert.StartsWith("Could not write " + Config + ": ", Refused(), StringComparison.Ordinal);
+
+        Assert.Equal(OthersText, File.ReadAllText(Config));
         Assert.Equal(new[] { Config }, Directory.GetFiles(_folder));
     }
 
     [Fact]
     public void AFolderThatIsGoneIsSaid()
     {
-        Assert.False(McpProjectConfig.TryAddServer(Path.Combine(_folder, "gone"), Server, out _, out string error));
+        Assert.False(McpProjectConfig.TryAddServer(Path.Combine(_folder, "gone"), Server, out _, out _, out string error));
         Assert.Equal("That folder no longer exists.", error);
     }
 }

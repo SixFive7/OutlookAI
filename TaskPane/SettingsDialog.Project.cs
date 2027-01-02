@@ -50,12 +50,12 @@ namespace OutlookAI.TaskPane
                     folder = picker.SelectedPath;
                 }
 
-                string configPath, error;
+                string configPath, command, error;
                 bool ok;
                 try
                 {
                     Cursor = Cursors.WaitCursor;
-                    ok = McpRegistrationService.TryRegisterInProject(folder, out configPath, out error);
+                    ok = McpRegistrationService.TryRegisterInProject(folder, out configPath, out command, out error);
                 }
                 finally
                 {
@@ -69,7 +69,7 @@ namespace OutlookAI.TaskPane
                 }
 
                 var sb = new StringBuilder();
-                sb.AppendLine("Written to:");
+                sb.AppendLine("The mail server is in this file:");
                 sb.AppendLine(configPath);
                 sb.AppendLine();
                 sb.AppendLine("The first time you open Claude Code in that folder it will ask you to approve "
@@ -77,7 +77,7 @@ namespace OutlookAI.TaskPane
                               + "answer it.");
                 sb.AppendLine();
                 sb.Append(".mcp.json is normally committed to source control. ");
-                if (McpConfigEditor.ContainsEnvironmentReference(McpConfigEditor.PreferredCommand(_resolvedServerPath, McpConfigEditor.ProcessEnvironmentLookup())))
+                if (McpConfigEditor.IsPortable(command))
                 {
                     sb.Append("Because the entry points at ${LOCALAPPDATA} rather than a fixed path, it is "
                               + "portable: teammates who have OutlookAI installed get a working mail server, "
@@ -86,9 +86,9 @@ namespace OutlookAI.TaskPane
                 }
                 else
                 {
-                    sb.Append("This entry names a fixed path on this machine (the mail server is not in the "
-                              + "default install location here), so it will not resolve on a teammate's "
-                              + "machine - they would see a failed-connection warning for this one server.");
+                    sb.Append("This entry names a fixed path on this machine, so it will not resolve on a "
+                              + "teammate's machine - they would see a failed-connection warning for this "
+                              + "one server.");
                 }
 
                 MessageBox.Show(this, sb.ToString(), "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -108,8 +108,8 @@ namespace OutlookAI.TaskPane
                 if (string.IsNullOrEmpty(_resolvedServerPath))
                     return;
 
-                // Not the ${LOCALAPPDATA} form the button writes: PowerShell expands ${NAME} itself, quoted or not,
-                // so the path would reach the CLI blanked out. Claude Code expands it when it reads the file.
+                // Not the ${LOCALAPPDATA} form the button writes: in double quotes PowerShell expands ${NAME} itself, so the
+                // path would reach the CLI without it. Claude Code expands it when it reads the file.
                 string command = "claude mcp add --scope project outlookai -- \"" + _resolvedServerPath + "\"";
                 Clipboard.SetText(command);
                 MessageBox.Show(

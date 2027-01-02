@@ -1484,10 +1484,12 @@ refused, 21 failed, 22 not attempted, 23 settings not set.
 (`McpProjectConfig.TryAddServer`). It is the one MCP file the add-in writes itself. The rules are in
 `McpConfigEditor`, held by `T1/McpConfigEditorTests`:
 
-- Only the value of `mcpServers` changes; every other byte stays. A file that does not parse, or reads back empty, is
-  refused and not touched, and the result is read back before it takes the old file's place.
-- An entry that is right already writes nothing, so the button leaves no empty difference in source control. No backup
-  file stays behind either: source control is the better way back.
+- The entry goes in where there is none; every other byte stays. A file that does not parse is refused and not touched.
+- An `outlookai` entry that starts this server, in whatever form its path is written, stays as it is, so the button
+  leaves no empty difference in source control. One that starts another program is somebody's own: the button refuses
+  and says what it starts.
+- The file stays open from the reading to the writing, so no other program writes to it in between, and nothing is made
+  beside it: source control is the better way back.
 - **The add-in does not approve the server for the project.** Claude Code asks the user the first time it opens the
   folder; to skip that by writing `enabledMcpjsonServers` would pass a security check in the user's place. A
   `claude -p` run starts the server without asking. The approval of the *tools* goes by the server's name, so the
@@ -1495,7 +1497,7 @@ refused, 21 failed, 22 not attempted, 23 settings not set.
 - Nothing looks at the file again later, an uninstall included.
 
 The file says `${LOCALAPPDATA}/...`, which Claude Code expands when it reads it. The command that **Copy CLI command**
-gives names the real path, because PowerShell would expand `${...}` itself, to nothing.
+gives names the real path, because in double quotes PowerShell would expand `${...}` itself, to nothing.
 
 ### A server you built yourself
 

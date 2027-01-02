@@ -223,7 +223,7 @@ OutlookAI uses the program RegisterAI for this, which comes with it. RegisterAI 
 
 ### Registering for a Single Project
 
-To have the mail server in one Claude Code project and not in all of them, switch Claude Code off on the **AI apps** tab and press **Add to a specific project** there. You pick a folder, and OutlookAI adds its entry to the `.mcp.json` in it. The rest of that file stays as it is, and a file that cannot be read is refused.
+To have the mail server in one Claude Code project and not in all of them, switch Claude Code off on the **AI apps** tab and press **Add to a specific project** there. You pick a folder, and OutlookAI adds its entry to the `.mcp.json` in it. The rest of that file stays as it is. A file that cannot be read is refused, and so is one that has an `outlookai` entry for another program: OutlookAI says which, and you take it out yourself.
 
 - Claude Code asks you to approve the server the first time you open that folder.
 - `.mcp.json` is normally committed, so the people you share the project with get the entry too. It works for whoever has OutlookAI; the others see one server that does not connect.

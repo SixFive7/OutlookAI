@@ -51,13 +51,14 @@ namespace OutlookAI.Services
         /// Puts the mail server into the <c>.mcp.json</c> of one project, which the person picked
         /// (<see cref="McpProjectConfig.TryAddServer"/>). Never throws.
         /// </summary>
-        internal static bool TryRegisterInProject(string folderPath, out string configPath, out string error)
+        internal static bool TryRegisterInProject(string folderPath, out string configPath, out string command, out string error)
         {
             string serverPath = ResolveInstalledServerPath();
             if (serverPath != null)
-                return McpProjectConfig.TryAddServer(folderPath, serverPath, out configPath, out error);
+                return McpProjectConfig.TryAddServer(folderPath, serverPath, out configPath, out command, out error);
 
             configPath = "";
+            command = "";
             error = "The OutlookAI mail server was not found next to the installed add-in, so there is nothing to register.";
             return false;
         }

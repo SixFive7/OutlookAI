@@ -74,7 +74,7 @@ public sealed class RegisterAiReadingTests
         Assert.Throws<FormatException>(() => JsonTree.Parse(text));
     }
 
-    /// <summary>The parts of the reader that McpConfigEditor goes through Claude Code's file with and checks it by.</summary>
+    /// <summary>The parts of the reader that McpConfigEditor finds its place in a project's file with.</summary>
     [Fact]
     public void JsonTree_SkipsAValueWithoutBuildingIt_AndReadsAStringWhereItStands()
     {
@@ -100,7 +100,6 @@ public sealed class RegisterAiReadingTests
     public void JsonTree_TakesEveryWhiteSpaceBetweenTokens()
     {
         Assert.Equal(1.0, JsonTree.Member(JsonTree.Parse("{\u00A0\"a\"\u2003:\u000b1 }"), "a"));
-        Assert.True(McpConfigEditor.TryValidateJsonObject("{\u00A0\"a\": 1}", out _));
     }
 
     [Fact]
