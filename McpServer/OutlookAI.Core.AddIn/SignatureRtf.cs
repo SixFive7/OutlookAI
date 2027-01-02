@@ -210,12 +210,14 @@ namespace OutlookAI.Core.AddIn
             IReadOnlyList<RtfPicture> pictures = originalRtf == null ? Array.Empty<RtfPicture>() : FindPictures(originalRtf);
             string withOriginals = PictureToken.Replace(editedRtf, match =>
             {
-                int number = int.Parse(match.Groups["n"].Value, CultureInfo.InvariantCulture);
-                RtfPicture? picture = pictures.FirstOrDefault(p => p.Number == number);
+                string number = match.Groups["n"].Value;
+                RtfPicture? picture = int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
+                    ? pictures.FirstOrDefault(p => p.Number == n)
+                    : null;
                 if (picture == null)
                 {
                     throw new ArgumentException(
-                        "body_rtf names [[picture:" + number.ToString(CultureInfo.InvariantCulture) + "]], but the signature's RTF has "
+                        "body_rtf names [[picture:" + number + "]], but the signature's RTF has "
                         + pictures.Count.ToString(CultureInfo.InvariantCulture) + " picture(s). Nothing was written.");
                 }
 
@@ -233,10 +235,28 @@ namespace OutlookAI.Core.AddIn
                         + "pictures (add it with 'pictures' in the same call) or an absolute path. Nothing was written.");
                 }
 
-                int? width = match.Groups["w"].Success ? int.Parse(match.Groups["w"].Value, CultureInfo.InvariantCulture) : (int?)null;
-                int? height = match.Groups["h"].Success ? int.Parse(match.Groups["h"].Value, CultureInfo.InvariantCulture) : (int?)null;
+                int? width = Pixels(match.Groups["w"].Value);
+                int? height = Pixels(match.Groups["h"].Value);
+                if (match.Groups["w"].Success && (width == null || height == null))
+                {
+                    throw new ArgumentException(
+                        "body_rtf gives [[picture-file:" + file + "]] the size " + match.Groups["w"].Value + "x" + match.Groups["h"].Value
+                        + ", and a side may be at most " + MostPixels.ToString(CultureInfo.InvariantCulture) + " pixels. Nothing was written.");
+                }
+
                 return PictureGroup(bytes, width, height);
             });
+        }
+
+        /// <summary>The longest side a picture can have here: RTF's numbers are of 32 bits, and a pixel is 26.5 of its units.</summary>
+        private const int MostPixels = int.MaxValue / 27;
+
+        /// <summary>A number of pixels; null for what is none, or more than <see cref="MostPixels"/>.</summary>
+        private static int? Pixels(string digits)
+        {
+            return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int pixels) && pixels <= MostPixels
+                ? pixels
+                : (int?)null;
         }
 
         /// <summary>
@@ -256,7 +276,11 @@ namespace OutlookAI.Core.AddIn
                 throw new ArgumentException("A picture placed in the RTF rendition must be a PNG or a JPEG. Nothing was written.");
             }
 
-            SignaturePictures.TryReadSize(image, out int ownWidth, out int ownHeight);
+            if (!SignaturePictures.TryReadSize(image, out int ownWidth, out int ownHeight) || Math.Max(ownWidth, ownHeight) > MostPixels)
+            {
+                ownWidth = ownHeight = 0;
+            }
+
             int width = widthPixels ?? (ownWidth > 0 ? ownWidth : 100);
             int height = heightPixels ?? (ownHeight > 0 ? ownHeight : 100);
             StringBuilder group = new StringBuilder(image.Length * 2 + 200);
@@ -1406,10 +1430,7 @@ namespace OutlookAI.Core.AddIn
         private static int? PixelAttribute(string attributes, string name)
         {
             string? value = Attribute(attributes, name);
-            return value != null && int.TryParse(value.Trim().Replace("px", string.Empty), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pixels)
-                && pixels > 0
-                ? pixels
-                : (int?)null;
+            return Pixels((value ?? string.Empty).Replace("px", string.Empty).Trim()) is int pixels && pixels > 0 ? pixels : (int?)null;
         }
     }
 }
