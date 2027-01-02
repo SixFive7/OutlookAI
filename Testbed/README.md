@@ -1902,7 +1902,7 @@ Afterwards Outlook is closed, the test account's own period stands again, and th
 pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName OutlookAI-Exchange [<commit-or-branch>]
 ```
 
-Its filter is `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox`
+Its filter is `Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=SharedMailbox`
 (`LiveRunFilters.ExchangeTestAccount`, pinned by `T1/LiveTierInventoryTests`): the broadest the VM can
 honestly run - every live test, read and write, except those that write a signature or touch an
 account's default one (`LocalSignatures`: this Office roams signatures wherever the testbed's
@@ -1941,7 +1941,7 @@ first item. Where those days stand, how they start again, and what to do when th
 `MEDIA.md`: the summary's `licence` line gives the days left, the day the grace ends and the re-arms
 left, and summary.json's `officeLicence` the same. Past the grace a run keeps to the tests that write
 nothing - its filter with `&Writes=Nothing`, for the derived one
-`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox&Writes=Nothing`
+`Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=SharedMailbox&Writes=Nothing`
 (`LiveRunFilters.ExchangeTestAccountWritesNothing`) - and its first line says NARROWED BY OFFICE'S
 LICENCE. A licence it could not read - no row, as while the licensing service starts - leaves the filter
 as it is, and the line says NOT READ.
