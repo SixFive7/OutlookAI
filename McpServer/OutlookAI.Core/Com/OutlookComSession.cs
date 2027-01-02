@@ -6037,8 +6037,9 @@ namespace OutlookAI.Core.Com
                 // Ask for the inspector once and hold it. Each GetInspector makes another hidden inspector, and a
                 // second one after the first was released has made an Outlook without a window hang for good.
                 //
-                // In a new draft this is the moment at which Outlook puts in the account's default signature, which the
-                // length of the text before and after tells.
+                // This is the moment at which Outlook could put in the account's default signature itself, which the
+                // length of the text before and after tells. It has done that only in an inspector on the object a
+                // creator returned, which is never opened (ComposeReopened).
                 if (measureSignatureInjection)
                 {
                     textBeforeTouch = CountNonWhitespaceText(TryGetString(() => (string?)draft.HTMLBody) ?? string.Empty);
