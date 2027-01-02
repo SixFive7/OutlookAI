@@ -8,8 +8,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// RegisterAI answering whatever a test hands it, with every command line recorded. What a RegisterAI that
-/// keeps its rules answers is <see cref="SimulatedRegisterAi"/>'s.
+/// RegisterAI answering whatever a test hands it, with every command line recorded. <see cref="SimulatedRegisterAi"/>
+/// answers as one that keeps its rules.
 /// </summary>
 internal sealed class FakeRegisterAi : IRegisterAi
 {
@@ -42,10 +42,10 @@ internal sealed class FakeRegisterAi : IRegisterAi
 }
 
 /// <summary>
-/// RegisterAI's documents, built for a test in the form its contract for 1.0.1 gives them
-/// (docs/reference/output.md in its repository). No test starts RegisterAI or an app: the build VM has neither,
-/// and no test may touch a real app's configuration. Every path is under the placeholder profile,
-/// <c>C:\Users\</c> and then the word user in angle brackets, the one the personal-data guard asks for.
+/// RegisterAI's documents, in the form its contract for 1.0.1 gives them (docs/reference/output.md in its repository). No
+/// test starts RegisterAI or an app: the build VM has neither, and no test may touch a real app's configuration. Every path
+/// is under the placeholder profile, <c>C:\Users\</c> and then the word user in angle brackets, because the personal-data
+/// guard refuses a real one.
 /// </summary>
 internal static class RegisterAiDocuments
 {
@@ -100,11 +100,10 @@ internal static class RegisterAiDocuments
 }
 
 /// <summary>
-/// RegisterAI played with state, by the rules of its contract for 1.0.1 (docs/reference/commands.md, output.md
-/// and rules.md, and a page per app) and with the sentences of its code: each app's entry, and what a call does
-/// to it. A pass runs against it as against the real one, so a test sees what an app's entry ends at and what the
-/// next pass makes of that. A command line it does not know is refused with exit code 2 and nothing is run, as the
-/// real one does, so an option RegisterAI dropped fails every test it is passed in.
+/// RegisterAI played with state, by the rules of its contract for 1.0.1 (docs/reference/commands.md, output.md and rules.md,
+/// and a page per app) and with the sentences of its code: each app's entry, and what a call does to it. So a test sees what
+/// an app's entry ends at and what the next call makes of that. A command line it does not know is refused with exit code 2
+/// and changes nothing, as by the real one, so a test fails when OutlookAI passes an option that RegisterAI does not have.
 /// </summary>
 internal sealed class SimulatedRegisterAi : IRegisterAi
 {

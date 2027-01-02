@@ -5,8 +5,8 @@ using OutlookAI.McpServer.Tests.T2;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Live-test settings that name one store, the hub, and nothing else: the least a rule of the live
-/// tier can be asked about. The one copy (Q154).
+/// Settings of the live tests that name one store, the hub, and nothing else: the least that a rule of the live tests can be
+/// asked about.
 /// </summary>
 internal static class HubOnlyLiveSettings
 {

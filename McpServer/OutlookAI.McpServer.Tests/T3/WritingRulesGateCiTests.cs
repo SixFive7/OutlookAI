@@ -10,17 +10,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The writing-rules gate ON THE WIRE: the rules the user typed into OutlookAI's prompt
-/// settings actually reach an MCP client, in a real tools/call response from the real server
-/// exe, and they stop arriving once they have been delivered.
+/// The writing rules that the user typed into OutlookAI Settings reach an AI app word for word, with the refusal of the first
+/// drafting call, and they come only once. T1 tests when a call is refused; this tests what goes over the wire.
 /// <para>
-/// T1 pins the gate's logic against an injected rules source. This tier pins the two things
-/// only the wire can show: that the text an agent receives is the text the store holds
-/// (nothing truncates or reformats it in between), and that the rejection is genuinely
-/// transient - the retry meets the tool's normal behaviour instead of the gate again.
+/// The rules are read from the registry, and the other arguments here are refused before Outlook is asked, so no Outlook is
+/// needed.
 /// </para>
-/// CI-safe: the gate answers from a registry read and a hash before any COM work, and the
-/// arguments used here are rejected by argument validation, so nothing needs Outlook.
 /// </summary>
 public sealed class WritingRulesGateCiTests
 {
@@ -32,9 +27,8 @@ public sealed class WritingRulesGateCiTests
     }
 
     /// <summary>
-    /// A drafting call whose arguments fail validation BEFORE any COM work: a blank account is
-    /// refused with InvalidArgument. That is what makes the retry observable on a machine with
-    /// no Outlook - and what keeps this test from starting one.
+    /// A drafting call with a blank account, which is refused before Outlook is asked. So the call after the rules has an answer
+    /// of its own on a machine without Outlook, and the test starts none.
     /// </summary>
     private static object DraftArguments => new
     {
@@ -48,8 +42,7 @@ public sealed class WritingRulesGateCiTests
     [Fact]
     public async Task FirstDraftingCall_IsRefused_AndCarriesTheUsersWritingRulesVerbatim()
     {
-        // The same store the server reads, so this asserts against THIS machine's rules -
-        // the developer's own overrides if they have any, the shipped text if not.
+        // From where the server reads them too: the user's own rules on this machine, or the ones that come with OutlookAI.
         string expected = PromptStore.GetSection(PromptSection.Preamble);
 
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
@@ -58,42 +51,33 @@ public sealed class WritingRulesGateCiTests
 
         if (string.IsNullOrWhiteSpace(expected))
         {
-            // A user who cleared the section has no rules to hand over, and the gate must not
-            // spend a call refusing a draft to deliver nothing.
+            // A user who emptied them has nothing to hand over, and then no call is refused for it.
             Assert.False(IsTheGate(error), error.GetRawText());
             return;
         }
 
-        // A real MCP error, not a success carrying an error-shaped payload: the specification's
-        // guidance is that tool errors are what a model can see and self-correct from, and
-        // self-correction is the entire mechanism here.
+        // Marked as an error, because a model reads those and puts its call right.
         Assert.True(isError, "the gate rejection must be flagged as an MCP tool error");
         Assert.Equal("HeldBack", error.GetProperty("type").GetString());
         Assert.Equal("writing_rules", error.GetProperty("reason").GetString());
 
-        // Verbatim, byte for byte: what the user sees in the sidebar is what the agent gets.
+        // What the user sees in the settings is what the AI gets.
         Assert.Equal(expected, error.GetProperty("writingRules").GetString());
 
-        // It has to read as a retry rather than a dead end, or an agent reports a failure to
-        // the user and stops. It opens as every answer that holds a valid call back once does, and does not
-        // ask for the same call again: the second one has another body.
+        // It reads as a call to make again and not as a failure. It does not say "the same call", because the second one has
+        // another body.
         string message = error.GetProperty("message").GetString()!;
         Assert.StartsWith(HeldBackException.Opening + "nothing was changed, ", message, StringComparison.Ordinal);
         Assert.Contains("make the call again: it goes through", message, StringComparison.Ordinal);
         Assert.DoesNotContain("exactly the same call", message, StringComparison.Ordinal);
 
-        // And the clarification the rules themselves cannot carry: they were written for the
-        // sidebar's plain-text insertion, so their no-HTML line must not read as a ban on
-        // body_html, and the tool's own contract still applies.
+        // The rules are written for plain text in Outlook's side pane. An AI that reads them as a ban on HTML needs to hear that
+        // body_html stays allowed.
         string advice = error.GetProperty("advice").GetString()!;
         Assert.Contains("body_html", advice, StringComparison.Ordinal);
         Assert.Contains("exactly one of body or body_html", advice, StringComparison.Ordinal);
 
-        // The outcome field, ON THE WIRE. It is the machine-readable half of every failure
-        // (unchanged | applied | unknown) and this is the one error reachable in CI without an
-        // Outlook, so it is where the field's presence and serialisation get proved. "unchanged"
-        // is earned here rather than assumed: the gate runs before GuardAsync, decides from a
-        // registry read and a hash, and starts no COM host at all.
+        // What the refused call left behind: nothing, because Outlook was not asked.
         Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
 
         _output.WriteLine($"gate rejection: {payload.GetRawText()}");
@@ -107,12 +91,8 @@ public sealed class WritingRulesGateCiTests
         JsonElement first = await client.CallToolAsync("new_draft", DraftArguments);
         JsonElement second = await client.CallToolAsync("new_draft", DraftArguments);
 
-        // What this CANNOT assert is that the retry SUCCEEDS. A successful new_draft needs a
-        // resolvable account and a running Outlook, and this tier has neither by design (CI
-        // runners have no Outlook, and starting one on a developer's machine would put a test
-        // in front of a real mailbox). So the retry is aimed at an argument error instead, and
-        // what is asserted is that the answer changed hands: the gate is done with this
-        // process, and the call is now being judged on its own merits.
+        // Another answer than the rules: the call is judged by its arguments now. That it then makes a draft needs an Outlook,
+        // and is in Phase4LiveMcpToolShapeTests.
         string secondType = second.GetProperty("error").GetProperty("type").GetString()!;
         Assert.Equal("InvalidArgument", secondType);
         Assert.Contains("account", second.GetProperty("error").GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
@@ -125,9 +105,8 @@ public sealed class WritingRulesGateCiTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
-        // Fresh process, so the gate is still armed - but this call changes a subject, not a
-        // body. Rules about how to write have nothing to say about it, and refusing it would
-        // tax every recipient fix and every attachment removal.
+        // A new subject writes no text, so the rules have nothing to say about it, although this server has not handed them
+        // over yet.
         JsonElement result = await client.CallToolAsync("update_draft", new { id = "h424242", subject = "New subject" });
 
         Assert.False(IsTheGate(result.GetProperty("error")), result.GetRawText());

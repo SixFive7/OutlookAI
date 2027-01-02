@@ -7,34 +7,30 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// What the refusal of a draft whose subject is too long has to say, checked once for both tiers that check it:
-/// in process (<c>T1/DraftValidationTests</c>) and over stdio (<c>T3/DraftOptionsCiToolShapeTests</c>), which
-/// each wrote the same five assertions out (the code-sharing refactor's S5a, the survey's T15).
+/// What the refusal of a draft whose subject is too long has to say, for the test in this process
+/// (<c>T1/DraftValidationTests</c>) and the one over the wire (<c>T3/DraftOptionsCiToolShapeTests</c>).
 /// </summary>
 internal static class DraftRefusals
 {
     /// <summary>The refusal <paramref name="message"/> of a subject <paramref name="supplied"/> characters long.</summary>
     internal static void AssertOverlongSubjectMessage(string message, int supplied)
     {
-        // 1. It names the argument at fault - a draft call carries several strings.
+        // The argument at fault: a draft call has several texts.
         Assert.Contains("subject", message, StringComparison.OrdinalIgnoreCase);
 
-        // 2. The LIMIT, as a number, derived from the constant the service enforces.
+        // The limit, from the constant that the service uses.
         Assert.Contains(
             "max " + MailService.SubjectCharsCap.ToString(CultureInfo.InvariantCulture) + " characters",
             message,
             StringComparison.Ordinal);
 
-        // 3. What was WRONG with what was supplied, including how long it actually was.
-        //    Without this the model cannot tell a near miss from an order-of-magnitude
-        //    one, and cannot compute how much to cut.
+        // How long the subject was, so that the AI knows how much to cut.
         Assert.Contains(
             supplied.ToString(CultureInfo.InvariantCulture) + " characters supplied",
             message,
             StringComparison.Ordinal);
 
-        // 4. That nothing was written, and that the SAME call with a shorter subject
-        //    works - so the retry is obvious and needs no user round trip.
+        // That nothing was written, and that the same call with a shorter subject works: no need to ask the user.
         Assert.Contains("Nothing was created or changed", message, StringComparison.Ordinal);
         Assert.Contains("call again", message, StringComparison.OrdinalIgnoreCase);
     }

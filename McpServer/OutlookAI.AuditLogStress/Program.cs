@@ -16,33 +16,28 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.AuditLogStress
 {
     /// <summary>
-    /// The audit log's multi-process stress writer (Q117, 2026-10-03) - test tooling, never shipped.
-    /// <c>T1/AuditLogStressTests</c> starts copies of it, the .NET 11 and the .NET Framework 4.8 build
-    /// side by side, against one throwaway log under %TEMP%: many PROCESSES appending to one file is
-    /// the case the writer exists for, and threads in one test host cannot stand in for it.
+    /// What a test cannot do in its own process; it is never shipped. <c>T1/AuditLogStressTests</c> starts the .NET 11 and the
+    /// .NET Framework 4.8 build side by side on one log, because many processes that append to one file are what the audit log
+    /// has to stand, and threads of one process cannot show that.
     /// <code>
     /// write &lt;dir&gt; &lt;writer&gt; &lt;lines | -1&gt; &lt;seed&gt; &lt;lock: on | off&gt; &lt;start event&gt;
-    ///     waits for the start event, then appends lines 1..lines (-1: until killed) through
-    ///     AuditLog.AppendTo - with the writer lock, or with it deliberately skipped - and prints its
-    ///     append latencies.
+    ///     waits for the start event, then appends that many lines (-1: until it is ended) through AuditLog.AppendTo, with the
+    ///     lock between processes or without it, and prints how long the appends took.
     /// tear &lt;dir&gt; &lt;ready event&gt;
-    ///     takes the writer lock, appends the first half of a line and stops there, holding the lock:
-    ///     a writer that dies mid-write, once it is killed.
+    ///     takes the lock, appends the first half of a line and stops there: a writer that is ended in the middle of a line.
     /// bench &lt;dir&gt; &lt;count&gt; &lt;bytes&gt;
-    ///     the cost of FILE_FLAG_WRITE_THROUGH: open-append-close latencies with and without it, and
-    ///     the product's whole append.
+    ///     what FILE_FLAG_WRITE_THROUGH costs: open, append and close with it and without it, and the product's whole append.
     /// signature &lt;dir&gt; &lt;text | html | rtf&gt; &lt;body&gt;
-    ///     makes a signature in the directory from that one body, as the first thing this process does:
-    ///     what a fresh mail server does when manage_signature is its first call, and what no test in
-    ///     the test host can be, because another test there has set the process up already
-    ///     (T1/SignatureCodePageTests).
+    ///     makes a signature in the directory from that one body, as the first thing this process does: a new mail server does
+    ///     so when manage_signature is its first call. In the tests' own process another test may have set up the code pages
+    ///     already (T1/SignatureCodePageTests).
     /// settings-window &lt;mailboxes left out&gt; [locked]
     ///     the .NET Framework build only: opens OutlookAI Settings and says what it shows (<c>SettingsWindow</c>); locked: after
     ///     Outlook settings that an earlier OutlookAI locked were unlocked, at the second of two starts.
     /// settings-window lock
     ///     locks them for the user who runs it, on the Exchange test machine alone (T2/LiveEarlierPolicyRemovalTests).
     /// </code>
-    /// It refuses any directory outside %TEMP%, so it can never be pointed at the real log.
+    /// It takes no directory outside %TEMP%, so it cannot write in the real log or among the real signatures.
     /// </summary>
     internal static class Program
     {
@@ -136,7 +131,7 @@ namespace OutlookAI.AuditLogStress
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, AuditLog.LogFileName);
 
-            // Held to the end: killed holding it, the mutex is ABANDONED, which is what the next writer sees.
+            // Held to the end: when this process is ended, the next writer finds a lock whose owner died.
             AuditLog.AuditWriterLock held = AuditLog.AuditWriterLock.Acquire(path);
             if (!held.Owned)
             {
@@ -159,7 +154,7 @@ namespace OutlookAI.AuditLogStress
 
             using (handle!)
             {
-                // Half the line - well inside the 4,000-character value - and no terminator.
+                // Half of the line, inside its long value, and no line end.
                 AuditLogFile.Append(handle!, bytes, bytes.Length / 2);
             }
 
@@ -245,16 +240,15 @@ namespace OutlookAI.AuditLogStress
             }
             catch (Exception ex)
             {
-                // On the output, which the test reads: it has to say why.
+                // On stdout, which the test reads.
                 Say("not created: " + ex);
                 return 1;
             }
         }
 
         /// <summary>
-        /// Office LTSC 2021's build and nothing else, whatever this machine has. That Office keeps no
-        /// signatures in a mailbox, so a create reads no installed signature first - which is what sets
-        /// the process up on an Office that may.
+        /// An Office LTSC 2021, whatever this machine has. That one keeps no signatures in a mailbox. With an Office that may, a
+        /// create reads the installed signatures first, and that sets up the code pages the test is about.
         /// </summary>
         private sealed class OfficeThatNeverRoams : ISignatureSettingsRegistry
         {

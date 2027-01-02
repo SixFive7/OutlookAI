@@ -11,14 +11,10 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// D38 wire acceptance: the manage_signature tool over REAL stdio MCP against the
-/// real Signatures folder - create/update/delete of ONE "OutlookAI-McpTest-" named
-/// signature (the only granted scope), asserting the JSON outcome shapes (camelCase
-/// fields, backupPath under %LOCALAPPDATA%\OutlookAI\signature-backups, the
-/// default_for {profile,account,scope} object rejected pre-registry for a profile
-/// that does not exist) and the audit line per operation written by the SERVER process. Runs in
-/// the guarded LiveSignatureManage collection: the fixture's snapshot proves the real
-/// signatures bit-identical afterwards.
+/// manage_signature over the wire, on the real Signatures folder: one signature with the tests' prefix is made, changed and
+/// deleted. It checks the fields of the answers, the backups, that a default for a profile that does not exist is refused before
+/// anything is written, and the audit lines. The collection's fixture shows afterwards that the person's own signatures are the
+/// same byte for byte.
 /// </summary>
 [Collection(LiveCollections.SignatureManage)]
 [Trait("Category", "Live")]
@@ -47,7 +43,7 @@ public sealed class LiveManageSignatureMcpToolTests
         {
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(5));
 
-            // CREATE over the wire.
+            // Create.
             JsonElement created = await client.CallToolAsync("manage_signature", new
             {
                 action = "create",
@@ -60,13 +56,12 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.False(created.TryGetProperty("backupPath", out _), "create must not report a backup");
             Assert.True(File.Exists(Path.Combine(directory, name + ".htm")));
 
-            // list_signatures over the wire sees it.
+            // list_signatures gives it.
             JsonElement listed = await client.CallToolAsync("list_signatures", new { });
             Assert.Contains(Field(listed, "signatures").EnumerateArray(),
                 s => s.GetProperty("name").GetString() == name);
 
-            // UPDATE: backupPath present, under the documented root. Every rendition the signature has is sent
-            // (Q205 (d)): create wrote all three.
+            // An update keeps a backup. It has to bring every form that the signature has, and create wrote all three.
             JsonElement updated = await client.CallToolAsync("manage_signature", new
             {
                 action = "update",
@@ -81,7 +76,7 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.StartsWith(SignatureManager.DefaultBackupRoot, updateBackup!, StringComparison.OrdinalIgnoreCase);
             Assert.True(Directory.Exists(updateBackup!), "the update backup directory must exist");
 
-            // A profile that does not exist in the object-shaped default_for: rejected, files intact.
+            // A default for a profile that does not exist is refused, and the files stay as they are.
             JsonElement rejected = await client.CallToolAsync("manage_signature", new
             {
                 action = "update",
@@ -93,7 +88,7 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.Contains("does not exist", Field(rejected, "error").GetProperty("message").GetString(),
                 StringComparison.OrdinalIgnoreCase);
 
-            // DELETE: backup again, files gone.
+            // Delete: another backup, and the files are gone.
             JsonElement deleted = await client.CallToolAsync("manage_signature", new { action = "delete", name });
             string? deleteBackup = Field(deleted, "backupPath").GetString();
             Assert.NotNull(deleteBackup);
@@ -101,7 +96,7 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.True(Field(deleted, "filesDeleted").GetArrayLength() >= 3);
             Assert.False(File.Exists(Path.Combine(directory, name + ".htm")));
 
-            // Audit lines written by the SERVER process (load-bearing contract).
+            // The audit lines of the server's own process.
             IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
             Assert.Contains(lines, l => l.Contains(" op=manage_signature ", StringComparison.Ordinal)
                 && l.Contains("action=\"create\"", StringComparison.Ordinal)
@@ -146,16 +141,15 @@ public sealed class LiveManageSignatureMcpToolTests
         Assert.Empty(Directory.GetFileSystemEntries(directory, SignatureCatalog.TestSignaturePrefix + "*Wire*"));
     }
 
-    /// <summary>A field of a tool's answer, or a failure that shows the answer: a red run has to say what the tool said instead.</summary>
+    /// <summary>A field of a tool's answer, or a failure that shows what the tool answered instead.</summary>
     private static JsonElement Field(JsonElement answer, string name)
     {
         Assert.True(answer.TryGetProperty(name, out JsonElement value), "the tool answered without '" + name + "': " + answer.GetRawText());
         return value;
     }
 
-    // The REAL log, deliberately: the lines asserted here are written by the server CHILD process,
-    // which this test process's audit redirect (AuditIsolation, Q86) cannot reach - nothing may
-    // redirect a shipped process. This class runs only in the live tier, on a test machine.
+    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
+    // This class runs on a test machine only.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skip) => AuditLines.After(AuditLog.DefaultLogPath, skip);

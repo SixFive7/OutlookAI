@@ -10,12 +10,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the Phase-4 draft tools: all four called
-/// over REAL stdio MCP against the built server exe with golden-shape asserts, and an
-/// audit-log line asserted for EVERY write (the Phase-4 audit goes live). All artifacts
-/// target the test hub (S2), carry tag + run marker, use display:false, and are deleted
-/// after assert with a 0-remaining count (S3). Output is content-free for business
-/// stores (S4) - everything logged here is agent-authored hub content or booleans.
+/// The four tools that make a draft, over the wire on a mail that the hub sent to itself: the fields of their answers, and a
+/// line in the audit log for each draft. Every mail is in the hub with the tag and this run's marker, none is shown on the
+/// screen, and all are gone afterwards.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
@@ -44,7 +41,7 @@ public sealed class Phase4LiveMcpToolShapeTests
         var draftEntryIds = new List<string>();
         try
         {
-            // Seed (D20: hub -> itself) and wait for the Inbox copy.
+            // The mail to answer, from the hub to itself.
             DateTime sentUtc = LiveOutlookTestMailer.SendSelfMail(Hub, seedSubject, "T3 seed body " + Marker, null);
             ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, seedSubject, sentUtc);
 
@@ -53,12 +50,11 @@ public sealed class Phase4LiveMcpToolShapeTests
             string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
             _output.WriteLine($"seed found over stdio: secondsAfterSend={(DateTime.UtcNow - sentUtc).TotalSeconds:F1}");
 
-            // The first drafting call of a server process is answered with the user's writing
-            // rules instead of the work (WritingRulesGate). Spend it here: the four golden
-            // shapes below are this test's subject, and its priming call cannot reach Outlook.
+            // The first drafting call of every server is refused with the user's writing rules. This takes that one, and it
+            // never reaches Outlook.
             await client.PrimeWritingRulesGateAsync();
 
-            // --- reply_draft / replyall_draft / forward_draft / new_draft golden shapes.
+            // --- The four drafts.
             JsonElement reply = await client.CallToolAsync("reply_draft", new
             {
                 id = hitId,
@@ -94,7 +90,7 @@ public sealed class Phase4LiveMcpToolShapeTests
             });
             draftEntryIds.Add(AssertDraftShape(fresh, "new"));
 
-            // --- audit: one structured line for EVERY write, with the draft's EntryID.
+            // --- The audit log has a line for each, with the draft's EntryID.
             IReadOnlyList<string> newLines = ReadAuditLinesAfter(auditLinesBefore);
             AssertAuditLine(newLines, "reply_draft", draftEntryIds[0]);
             AssertAuditLine(newLines, "replyall_draft", draftEntryIds[1]);
@@ -117,9 +113,8 @@ public sealed class Phase4LiveMcpToolShapeTests
     {
         if (!outcome.TryGetProperty("kind", out _))
         {
-            // Domain error payload instead of a draft outcome - surface WHAT the server
-            // said (test-artifact content only, S4-safe) instead of a bare
-            // KeyNotFoundException (live-bitten: a reply against a ~1 s-old seed).
+            // The tool answered with an error. Its text says more than a missing property would, and everything in it is the
+            // test's own.
             Assert.Fail($"{expectedKind}: tool returned no draft outcome: {outcome.GetRawText()}");
         }
 
@@ -144,9 +139,8 @@ public sealed class Phase4LiveMcpToolShapeTests
         return entryId;
     }
 
-    // The REAL log, deliberately: the lines asserted here are written by the server CHILD process,
-    // which this test process's audit redirect (AuditIsolation, Q86) cannot reach - nothing may
-    // redirect a shipped process. This class runs only in the live tier, on a test machine.
+    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
+    // This class runs on a test machine only.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.DefaultLogPath, skipCount);

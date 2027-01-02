@@ -13,36 +13,24 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// End-to-end proof that a wedged Outlook call becomes a bounded, structured failure and
-/// that the server recovers - the whole point of the COM-host split (Docs/com-host.md).
+/// An Outlook that does not answer gives a failure within a time limit, and the server goes on after it: that is what the COM
+/// host, a process of its own, is for (McpServer/Docs/com-host.md). Without it a tool call would hang until the AI app gives
+/// up, which takes Claude Code half an hour.
 /// <para>
-/// CI-safe, and that is not an accident. Faults are injected in the COM host BEFORE the
-/// call reaches Outlook - <c>ComHostServer</c> applies them above the routing proxy, so no
-/// session is ever asked for - and the entire timeout / kill / respawn path therefore runs
-/// on a machine with no Outlook installed. Reproducing this against a genuinely wedged
-/// Outlook would be untestable in CI and unsafe on a machine holding real mail.
-/// </para>
-/// <para>
-/// The four tests that could NOT keep that promise now live in
-/// <see cref="ComHostSupervisionLiveTests"/>: everything they assert is published only by
-/// <c>outlook_health</c>, which probes the store list over COM and queries the Windows
-/// Search index, neither of which any fault specification can neutralise. They were running
-/// in every <c>Category!=Live</c> pass against the maintainer's own mailbox.
-/// </para>
-/// <para>
-/// This is the regression test for the 2026-08-15 incident, in which two search calls
-/// each hung for the full 1800 s client timeout with no response of any kind.
+/// No Outlook is needed or asked. <see cref="ComHostFaultInjection"/> makes the COM host hang, crash or fail before a call
+/// reaches Outlook. An Outlook that really hangs cannot be had on demand, and would be unsafe on a machine with real mail. What
+/// only <c>outlook_health</c> shows is in <see cref="ComHostSupervisionLiveTests"/>, because that tool also asks Outlook and the
+/// Windows Search index.
 /// </para>
 /// </summary>
 public sealed class ComHostSupervisionCiTests
 {
-    /// <summary>Short enough to keep the suite quick, long enough not to be flaky on a loaded CI box.</summary>
+    /// <summary>Short, to keep the tests quick, and long enough for a busy machine.</summary>
     private const string DeadlineMs = "4000";
 
     /// <param name="spec">The <c>OUTLOOKAI_COMHOST_FAULT</c> specification.</param>
     /// <param name="childExitCostMilliseconds">
-    /// When given, how long the COM host child takes to exit once its pipe closes. Only the
-    /// shutdown test needs it; see that test for what it stands in for.
+    /// How long the COM host takes to exit once its pipe closes, for the test of the shutdown.
     /// </param>
     private static Dictionary<string, string> Fault(string spec, int? childExitCostMilliseconds = null)
     {
@@ -51,11 +39,8 @@ public sealed class ComHostSupervisionCiTests
             ["OUTLOOKAI_COMHOST_FAULT"] = spec,
             ["OUTLOOKAI_COMHOST_DEADLINE_MS"] = DeadlineMs,
 
-            // These tests are about the machinery BELOW the liveness gate - deadlines, kills,
-            // respawns, the breaker. The gate sits in front of all of it and, by design,
-            // refuses instantly when Outlook is absent or hung, which is exactly the state of
-            // a CI box and was the state of the dev machine these were written on. Forcing the
-            // observed state keeps the tests deterministic and testing what they claim to.
+            // The server asks first whether Outlook runs, and refuses at once when it does not. These tests are about what
+            // comes after that, and the build VM has no Outlook.
             ["OUTLOOKAI_COMHOST_LIVENESS"] = "Responsive",
         };
 
@@ -69,16 +54,10 @@ public sealed class ComHostSupervisionCiTests
     }
 
     /// <summary>
-    /// Starts a server whose faulted operation is neutralised in the COM host, and says so.
-    /// <para>
-    /// <see cref="McpStdioClient.OutlookReachingToolsAllowed"/> is passed because every test
-    /// below calls <c>list_accounts</c>, which reaches Outlook for every argument shape. Here
-    /// it does not: the fault is applied in <c>ComHostServer</c> ABOVE the routing proxy, so
-    /// the call is answered - or hung, or crashed - before it can reach a session. That is
-    /// the one legitimate way to name an Outlook-reaching tool outside the live tier, and
-    /// T1 LiveTierInventoryTests recognises it by the injected fault rather than taking the
-    /// declaration on trust.
-    /// </para>
+    /// Starts a server with a fault in its COM host. It declares <see cref="McpStdioClient.OutlookReachingToolsAllowed"/>
+    /// because the tests call <c>list_accounts</c>, which asks Outlook. Here it does not: the fault answers, hangs or crashes
+    /// before a session is reached. <c>T1/LiveTierInventoryTests</c> accepts the declaration outside the live tests only
+    /// beside such a fault.
     /// </summary>
     private static Task<McpStdioClient> StartAsync(TimeSpan timeout, string faultSpec)
     {
@@ -95,8 +74,7 @@ public sealed class ComHostSupervisionCiTests
         JsonElement result = await CallRawAsync(client, "list_accounts", new { });
         elapsed.Stop();
 
-        // The defining property: it ANSWERS. Before this change the same call produced no
-        // response of any kind until the client gave up 1800 s later.
+        // It answers at all: a call without a limit holds the AI app until it gives up by itself.
         Assert.True(
             elapsed.Elapsed < TimeSpan.FromSeconds(60),
             $"the call must fail on its budget, not hang; took {elapsed.Elapsed.TotalSeconds:F1}s");
@@ -106,8 +84,7 @@ public sealed class ComHostSupervisionCiTests
         JsonElement error = PayloadOf(result).GetProperty("error");
         Assert.Equal("Timeout", error.GetProperty("type").GetString());
 
-        // The message must name the operation and the budget, so a human reading it knows
-        // what was slow rather than merely that something was.
+        // With the operation and the limit, so that somebody who reads it knows what was slow.
         string message = error.GetProperty("message").GetString()!;
         Assert.Contains("GetAccounts", message, StringComparison.Ordinal);
         Assert.Contains(DeadlineMs, message, StringComparison.Ordinal);
@@ -116,10 +93,8 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task TimeoutIsReportedAsATimeout_NotAsALostConnection()
     {
-        // Regression guard for a real defect: killing the host tore down the connection,
-        // and the teardown path failed everything outstanding with the vaguer "the host
-        // stopped" cause, winning the race against the deadline watchdog and hiding both
-        // that we ended it and why.
+        // Ending the host breaks its connection too, and that must not be what the caller is told: it would hide that the
+        // server ended the host, and why.
         await using McpStdioClient client = await StartAsync(TimeSpan.FromSeconds(120), "hang:GetAccounts");
 
         JsonElement result = await CallRawAsync(client, "list_accounts", new { });
@@ -132,7 +107,7 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task AWedgedHostDoesNotTakeDownToolsThatDoNotNeedOutlook()
     {
-        // Previously a single wedge disabled 19 of 21 tools for the life of the process.
+        // Only what needs Outlook may fail with it.
         await using McpStdioClient client = await StartAsync(TimeSpan.FromSeconds(120), "hang:GetAccounts");
 
         _ = await CallRawAsync(client, "list_accounts", new { });
@@ -150,13 +125,12 @@ public sealed class ComHostSupervisionCiTests
 
         JsonElement result = await CallRawAsync(client, "list_accounts", new { });
 
-        // A crashed host is a different failure from a wedged one, and must also answer
-        // rather than leave the caller waiting on a process that no longer exists.
+        // The caller must not wait for a process that is gone.
         Assert.True(result.GetProperty("isError").GetBoolean());
         string type = PayloadOf(result).GetProperty("error").GetProperty("type").GetString()!;
         Assert.Contains(type, new[] { "ComHostUnavailable", "Timeout" });
 
-        // And the server itself stays usable.
+        // And the server goes on.
         JsonElement signatures = await CallRawAsync(client, "list_signatures", new { });
         Assert.True(PayloadOf(signatures).TryGetProperty("signatures", out _));
     }
@@ -164,13 +138,11 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task RepeatedTimeouts_StopCostingTheFullBudget()
     {
-        // Bounding each call is necessary but not sufficient. Measured against a genuinely
-        // wedged Outlook on 2026-08-16: search, list_accounts and list_folders each burned
-        // their full 120 s budget, independently, every single time - so the tenth request
-        // in a row still took two minutes to rediscover what the first had established.
+        // A limit on each call is not enough: over an Outlook that hangs, every call would take its whole limit again to find
+        // out what the first one found.
         await using McpStdioClient client = await StartAsync(TimeSpan.FromSeconds(180), "hang:GetAccounts");
 
-        // Two timeouts to open the breaker.
+        // As many as it takes before the server answers at once.
         for (int i = 0; i < ComHostPolicy.UnresponsiveTimeoutThreshold; i++)
         {
             JsonElement timedOut = await CallRawAsync(client, "list_accounts", new { });
@@ -184,9 +156,7 @@ public sealed class ComHostSupervisionCiTests
         Assert.True(result.GetProperty("isError").GetBoolean());
         Assert.Equal("OutlookUnresponsive", PayloadOf(result).GetProperty("error").GetProperty("type").GetString());
 
-        // The point of the whole mechanism: this must be effectively instant, not another
-        // budget. Generous bound so a loaded CI box cannot make it flaky - the real
-        // measurement is milliseconds against seconds.
+        // At once means milliseconds, and another whole limit would be 4 s. The 2 s leave room for a busy machine.
         Assert.True(
             elapsed.Elapsed < TimeSpan.FromSeconds(2),
             $"a known-unresponsive Outlook must be reported immediately, not re-discovered; took {elapsed.Elapsed.TotalSeconds:F1}s");
@@ -195,18 +165,10 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task AnErrorRaisedInsideTheHost_ReachesTheCallerWithItsOwnMessage()
     {
-        // The 2026-08-18 defect, end to end. A search naming a folder that does
-        // not exist came back as ComHostRemoteException: "Exception has been thrown by the
-        // target of an invocation." - the message of a reflection wrapper, not of the
-        // failure. The good message the session builds ("Folder 'X' was not found in store
-        // 'Y' ... Use list_folders for paths") was constructed, thrown, and then discarded
-        // at the process boundary, on the primary store and on a delegate store alike.
-        //
-        // The wrapper was earned twice: the routing proxy calls the session by reflection,
-        // and the host dispatches by reflection, so the host peeled one layer and shipped
-        // the other. That means it was never one message that was lost - EVERY deliberate
-        // error raised inside the session read the same, and the parent's whole
-        // exception-type mapping was unreachable.
+        // The session says what is wrong and what to do ("Use list_folders for paths"). On its way out the error passes two
+        // calls by reflection, in the routing proxy and in the host, and each wraps it in an exception of its own ("Exception
+        // has been thrown by the target of an invocation."). Both wrappers have to come off, or every error raised in the
+        // session reads the same.
         await using McpStdioClient client = await StartAsync(
             TimeSpan.FromSeconds(120), $"{ComHostFaultInjection.SessionThrowKind}:folder:GetAccounts");
 
@@ -217,16 +179,13 @@ public sealed class ComHostSupervisionCiTests
         string type = error.GetProperty("type").GetString()!;
         string message = error.GetProperty("message").GetString()!;
 
-        // The message is the caller's whole diagnosis, so it is asserted first and in full.
+        // The message is all that the caller learns, so it is compared whole.
         Assert.Equal(ComHostFaultInjection.SessionFolderMessage, message);
 
-        // And the failure this replaces, named explicitly - a future reflective layer
-        // anywhere on this path would silently reintroduce it.
+        // And it is not the wrapper's.
         Assert.DoesNotContain("target of an invocation", message, StringComparison.OrdinalIgnoreCase);
 
-        // The TYPE has to cross too, not only the text: the tool layer branches on it to
-        // choose the error payload, so a flattened type downgrades every mapped failure to
-        // an anonymous one even when the message happens to survive.
+        // The type too: the tool layer chooses the error it answers by it.
         Assert.Equal(nameof(InvalidOperationException), type);
         Assert.NotEqual("ComHostRemoteException", type);
         Assert.NotEqual("TargetInvocationException", type);
@@ -235,10 +194,8 @@ public sealed class ComHostSupervisionCiTests
     [Fact]
     public async Task AComFailureInsideTheHost_KeepsItsTypeAndHresult()
     {
-        // The same crossing, for the payload the machinery reads rather than the human. A
-        // COMException's HRESULT is what ComGateway keys its disconnect rebuild on and what
-        // the tool layer reports as ComFailure; a TargetInvocationException carries neither,
-        // so a genuine RPC_E_DISCONNECTED stopped being recognisable as one.
+        // The same for what the server goes by: ComGateway makes a new session on the HRESULT of a broken connection, and the
+        // tool layer reports a COMException as ComFailure. The wrapper has neither.
         await using McpStdioClient client = await StartAsync(
             TimeSpan.FromSeconds(120), $"{ComHostFaultInjection.SessionThrowKind}:com:GetAccounts");
 
@@ -248,8 +205,7 @@ public sealed class ComHostSupervisionCiTests
         JsonElement error = PayloadOf(result).GetProperty("error");
         Assert.Equal("ComFailure", error.GetProperty("type").GetString());
 
-        // Guard renders a COM failure as "<TypeName> 0x<HRESULT>", so both halves of the
-        // reconstruction are visible in one string.
+        // The message is "<TypeName> 0x<HRESULT>", so it shows both.
         string message = error.GetProperty("message").GetString()!;
         Assert.Contains(nameof(System.Runtime.InteropServices.COMException), message, StringComparison.Ordinal);
         Assert.Contains(
@@ -259,20 +215,12 @@ public sealed class ComHostSupervisionCiTests
     }
 
     /// <summary>
-    /// A request whose caller gives up still has its wedged COM host reclaimed at its deadline (Q179 (b),
-    /// decided by the maintainer 2026-11-18).
+    /// A call that the app gave up still has a deadline. Its COM host serves one request at a time, so a call that hangs in
+    /// Outlook would otherwise hold it for good, and every later one with it.
     /// <para>
-    /// THE DEFECT THIS PINS. The supervisor's own description said the deadline watchdog runs whoever is
-    /// awaiting the result, and its cancel path disarmed it: a cancelled request was removed and its
-    /// deadline disposed. A call wedged inside Outlook then held the host - which serves serially - for
-    /// good. On 2026-11-15 a request the client had interrupted stayed stuck for twelve minutes, and when
-    /// that Outlook was ended its one-shot retry started Outlook again.
-    /// </para>
-    /// <para>
-    /// HOW. The injected hang never returns, so nothing but the deadline can end the host. The request is
-    /// sent, the host found by its parent process, and the request cancelled the way an MCP client does,
-    /// some seconds after the host appeared so it has been dispatched; the deadline is 15 s, long enough
-    /// that the cancel lands well before it. Without the fix the host lives until the test gives up.
+    /// The injected hang never returns, so nothing but the deadline can end the host. The call is cancelled as an MCP client
+    /// does it, a few seconds after the host appeared, so that it is at work by then. The deadline of 15 s leaves room for
+    /// that.
     /// </para>
     /// </summary>
     [Fact]
@@ -287,7 +235,7 @@ public sealed class ComHostSupervisionCiTests
         int hostId = await ComHostOfAsync(client.ServerProcess.Id, TimeSpan.FromSeconds(60));
         using Process host = Process.GetProcessById(hostId);
 
-        // Dispatch follows the host's handshake within a second on any machine this runs on.
+        // The call reaches the host within a second of its start.
         await Task.Delay(TimeSpan.FromSeconds(5));
         Assert.False(host.HasExited, "the COM host ended before the request was cancelled - the deadline is too short for this test");
         await client.NotifyAsync("notifications/cancelled", new { requestId, reason = "the caller gave up" });
@@ -304,10 +252,10 @@ public sealed class ComHostSupervisionCiTests
     }
 
     /// <summary>
-    /// A write that Outlook does not answer does not keep a server whose client has left. While the client is there,
-    /// the server waits for a write to its deadline whoever gives up, so the draft it makes is registered and logged; here
-    /// that deadline is two minutes, and the client closes the connection while the call is still open, or after the
-    /// answer that it is still being worked on. The server then stays ten seconds more for it, and no longer.
+    /// A write that Outlook does not answer does not keep a server whose client has left. While the client is there, the server
+    /// waits for a write to its deadline whoever gives up, so that the draft it makes is registered and logged. Here that
+    /// deadline is two minutes, and the client closes the connection while the call is still open, or after the answer that it
+    /// is still being worked on. The server then stays ten seconds more for it, and no longer.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -398,39 +346,17 @@ public sealed class ComHostSupervisionCiTests
     }
 
     /// <summary>
-    /// The other end of the kill path: when the server shuts down NORMALLY, the COM host is
-    /// asked to leave rather than terminated.
+    /// A server that shuts down asks its COM host to leave and waits for it. The host holds everything this server has of
+    /// Outlook (the Application, the NameSpace, the hidden Explorer, the event connection) and releases it as it exits. Ended
+    /// by force it releases nothing.
     /// <para>
-    /// THE DEFECT THIS PINS. The child holds every Outlook reference this product takes out -
-    /// Application, NameSpace, the pin Explorer, an advise registration Outlook itself holds
-    /// a pointer for - and releases them in exactly one place: the <c>using ComGateway</c> in
-    /// its own <c>Main</c>. That runs when the child exits, and not when it is terminated.
-    /// <c>ComHostSupervisor</c> gained a grace window for this on 2026-08-19 and it had no
-    /// production caller: the only teardown that meets a live session is
-    /// <c>ComHostSupervisor.Dispose</c>, reached only from <c>RemoteComGateway.Dispose</c>,
-    /// and nothing in the shipped server disposed the gateway - a static <c>Lazy</c>, not a
-    /// DI singleton, so no container disposed it either. Every exit was the terminate path
-    /// while the code read as though one of them was not.
+    /// A host without Outlook exits at once, and then nobody could see whether it was waited for. So
+    /// <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c> gives its exit a cost of 1,200 ms. That lies between the 250 ms the server gives
+    /// a host that it replaces and the 2,000 ms it gives one at its own shutdown, so the test fails when the shutdown does not
+    /// dispose the host, does not wait for it, or waits only as long as for a replaced one.
     /// </para>
     /// <para>
-    /// HOW IT IS OBSERVED WITHOUT OUTLOOK. A child with no Outlook session exits instantly,
-    /// so a grace of 250 ms, 2000 ms or none at all all look identical from outside.
-    /// <c>OUTLOOKAI_COMHOST_EXIT_DELAY_MS</c> gives the child a measurable cost of exit,
-    /// standing in for the time a real <c>OutlookComSession.Dispose</c> spends unadvising its
-    /// sink and closing the pin Explorer. The server then either pays that cost - which is
-    /// only possible if it asked the child to leave AND waited - or it does not.
-    /// </para>
-    /// <para>
-    /// 1200 ms sits between the two graces on purpose: above
-    /// <c>CleanExitGraceMilliseconds</c> (250) and below
-    /// <c>ShutdownExitGraceMilliseconds</c> (2000). So one assertion fails three ways -
-    /// removing the shutdown hook, disposing without waiting, and reverting the shutdown
-    /// grace to the replacement grace.
-    /// </para>
-    /// <para>
-    /// WHAT IT DOES NOT PROVE. That the child releases anything. It never connects to Outlook
-    /// here and there is none to connect to. This pins that the release path is REACHED; what
-    /// it does to a real Outlook belongs to the live tier.
+    /// That the host releases anything of a real Outlook is not shown here. The live tests are for that.
     /// </para>
     /// </summary>
     [Fact]
@@ -443,11 +369,8 @@ public sealed class ComHostSupervisionCiTests
             Fault($"{ComHostFaultInjection.SessionThrowKind}:folder:*", ChildExitCostMilliseconds),
             McpStdioClient.OutlookReachingToolsAllowed);
 
-        // Force a COM host child into existence, and prove it really served: the fault is
-        // applied BEHIND the routing proxy, so answering at all means the child started,
-        // connected, reported ready and dispatched - having never touched Outlook. Without
-        // this the shutdown below would be measuring a server with no child, which is the
-        // one state in which the assertion would pass for the wrong reason.
+        // There has to be a COM host, or the shutdown below proves nothing. This fault answers from behind the routing proxy,
+        // so an answer means that the host started, connected and served.
         JsonElement served = await CallRawAsync(client, "list_accounts", new { });
         Assert.True(served.GetProperty("isError").GetBoolean());
         Assert.Equal(
@@ -465,9 +388,8 @@ public sealed class ComHostSupervisionCiTests
             "the server exited without giving its COM host a chance to release Outlook; shutdown took "
             + $"{shutdown.Elapsed.TotalMilliseconds:F0} ms and the child needed {ChildExitCostMilliseconds} ms");
 
-        // And the grace is a bound, not a wait: a child that never manages to leave must not
-        // be able to hold the server open. Five times the shutdown grace, so only a genuine
-        // regression in the bound can reach it.
+        // The wait has an end: a host that never leaves must not keep the server. Five times the 2 s, so that a busy machine
+        // does not reach it.
         Assert.True(
             shutdown.Elapsed < TimeSpan.FromSeconds(10),
             $"shutdown must stay bounded; took {shutdown.Elapsed.TotalSeconds:F1}s");

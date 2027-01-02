@@ -1,47 +1,42 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
-// RISKY CALLS ONLY INSIDE VETTED WRAPPERS, CHECKED ON EVERY BUILD (Q173 (b), decided by the
-// maintainer 2026-11-18, when OutlookAI moved to its FSL-based licence and CodeQL, whose licence
-// covers only open-source code, left the release checks).
+// Risky calls happen only inside vetted wrappers; anywhere else the build fails. Every build checks it.
 //
 // A risky call is one of three kinds:
 //   file     - a file or folder written, created, copied, moved or deleted, or its attributes or
 //              times changed;
 //   search   - a Windows Search query: OLE DB command text, or an ADODB object to run one through;
 //   program  - a program started.
-// Each may happen only inside a class Tools/Build/RiskyCalls.targets lists for that kind, with the
-// reason what it is given is safe. Anywhere else the build fails, naming the call and where it is.
+// Each may happen only inside a class that Tools/Build/RiskyCalls.targets lists for its kind, with the
+// reason why what that class is given is safe. The error names the call and where it is.
 //
-// HOW IT SEES THEM. Tools/Build/RiskyCalls.targets runs CheckRiskyCalls after the compiler, on the
-// assembly it has just written, so the check reads what the code DOES, not what the source calls
-// it: an alias, a `using static`, a method group handed on as a delegate, a lambda, a local
-// function and an async method all compile to the same call. A call inside a type nested in a
-// listed class - a lambda's closure, an async method's state machine - is inside that class.
-// What it reads:
-//   * every call, constructor and delegate creation (call, callvirt, newobj, ldftn, ldvirtftn)
-//     that names a member of RiskyCallList.Members below;
-//   * every call to a P/Invoke declaration whose entry point RiskyCallList names (CreateFile,
-//     DeleteFile, CreateProcess and the rest);
-//   * a late-bound COM call - C#'s `dynamic`, or Type.InvokeMember - to a member RiskyCallList
-//     names (SaveAsFile, SaveAs), read from the member's name in the method that makes it;
-//   * a COM class created from a ProgID RiskyCallList names (ADODB.*, WScript.Shell), read the
-//     same way in the method that asks Type.GetTypeFromProgID for it.
-// What it does not count: a file opened only to read - a FileStream, File.Open or FileInfo.Open
-// whose mode and access are the constants FileMode.Open and FileAccess.Read, or a CreateFile whose
-// constant access holds no right to change anything and whose disposition is OPEN_EXISTING - and a
-// COM class created from any other ProgID, Outlook.Application included, although creating that one
-// starts Outlook when it is not running: that is what the COM host is for.
-// What it cannot see: a call made through reflection (MethodInfo.Invoke), a function pointer
-// from GetProcAddress, a member name built at run time, and anything inside another assembly -
-// a NuGet package's own file writes are that package's. Those stay a reviewer's to catch.
+// How it sees them: RiskyCalls.targets runs CheckRiskyCalls on the assembly that the compiler has just
+// written. So it reads what the code does and not how the source writes it: an alias, a `using static`,
+// a method handed on as a delegate, a lambda, a local function and an async method all compile to the
+// same call. A call in a type nested in a listed class, as the compiler makes for a lambda or an async
+// method, is inside that class.
+// It counts:
+//   * every call, constructor and delegate (call, callvirt, newobj, ldftn, ldvirtftn) that names a
+//     member of RiskyCallList;
+//   * every call of a P/Invoke declaration whose entry point RiskyCallList names (CreateFile, DeleteFile,
+//     CreateProcess and the rest);
+//   * a late-bound COM call, by C#'s `dynamic` or Type.InvokeMember, of a member RiskyCallList names
+//     (SaveAsFile, SaveAs), by that name in the method that makes the call;
+//   * a COM class made from a ProgID RiskyCallList names (ADODB.*, WScript.Shell), by that name in the
+//     method that calls Type.GetTypeFromProgID.
+// It does not count a file opened only to read: a FileStream, File.Open or FileInfo.Open whose mode and
+// access are the constants FileMode.Open and FileAccess.Read, or a CreateFile whose constant access
+// changes nothing and whose disposition is OPEN_EXISTING. Nor a COM class of any other ProgID, although
+// Outlook.Application starts Outlook when it is closed: that is what the COM host is for.
+// It cannot see a call through reflection (MethodInfo.Invoke), a function pointer from GetProcAddress,
+// a name put together while the program runs, or what another assembly does, such as a NuGet package
+// that writes a file. Only a reviewer finds those.
 //
-// THIS ONE FILE IS TWO THINGS. MSBuild compiles it into the CheckRiskyCalls task
-// (RoslynCodeTaskFactory, against the System.Reflection.Metadata that ships with MSBuild itself:
-// no package). And the test project compiles it with OUTLOOKAI_RISKY_CALLS_TESTS defined, which
-// leaves the MSBuild task out: T1/RiskyCallScannerTests proves on controls that the scanner sees
-// every shape of call above, and T1/IlReader walks method bodies with the same IlWalk. So it is
-// written for both compilers: .NET Standard 2.0's API, and nothing newer than C# 8's syntax that
-// needs a runtime type.
+// This file is compiled twice. MSBuild compiles it into the task CheckRiskyCalls (RoslynCodeTaskFactory,
+// with the System.Reflection.Metadata that comes with MSBuild). The test project compiles it with
+// OUTLOOKAI_RISKY_CALLS_TESTS, without the task: T1/RiskyCallScannerTests proves that the scanner sees
+// every shape of call above, and Support/IlReader reads method bodies with the same IlWalk. So it uses
+// only the API of .NET Standard 2.0, and no C# after version 8 that needs a type of a newer runtime.
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -73,7 +68,7 @@ namespace OutlookAI.Build
     /// <summary>The names the list and the messages give each <see cref="RiskyKind"/>.</summary>
     public static class RiskyKinds
     {
-        /// <summary>The kind's name in Tools/Build/RiskyCalls.targets: file, search or program.</summary>
+        /// <summary>The kind's name in RiskyCalls.targets: file, search or program.</summary>
         public static string Name(RiskyKind kind)
         {
             switch (kind)
@@ -113,17 +108,14 @@ namespace OutlookAI.Build
     }
 
     /// <summary>
-    /// What is risky. Members are named by their declaring type, as the compiled code names them -
-    /// a call to <c>fileInfo.Delete()</c> names <c>FileSystemInfo.Delete</c>, where the method was
-    /// first declared - and an overload is not told apart from another except where a trailing
-    /// mark says so:
+    /// What is risky. A member is named by the type that declares it, as in the compiled code: <c>fileInfo.Delete()</c> is a call
+    /// of <c>FileSystemInfo.Delete</c>. All its overloads count, unless a mark at its end says otherwise:
     /// <list type="bullet">
-    /// <item><c>*</c>: only the overloads whose first parameter is a string count, the ones that
-    /// take a path or a command text rather than a stream.</item>
-    /// <item><c>~</c>: it opens a file in the mode and with the access its arguments give, and a
-    /// call whose arguments are the constants <c>FileMode.Open</c> and <c>FileAccess.Read</c> only
-    /// reads, so it does not count. Any other mode or access, or one the compiled code does not
-    /// push as a constant, does.</item>
+    /// <item><c>*</c>: only the overloads whose first parameter is a string, so a path or a command text and not a
+    /// stream.</item>
+    /// <item><c>~</c>: it opens a file by a mode and an access. With the constants <c>FileMode.Open</c> and
+    /// <c>FileAccess.Read</c> it only reads and does not count. With any other, or with one that is not a constant in the
+    /// compiled code, it does.</item>
     /// </list>
     /// </summary>
     public static class RiskyCallList
@@ -167,7 +159,7 @@ namespace OutlookAI.Build
             "Microsoft.VisualBasic.Interaction: Shell",
         };
 
-        /// <summary>P/Invoke entry points, without the W or A that a CharSet adds.</summary>
+        /// <summary>P/Invoke entry points, without the W or A at their end.</summary>
         private static readonly string[] FileEntryPoints =
         {
             "CopyFile", "CopyFile2", "CopyFileEx", "CreateDirectory", "CreateDirectoryEx", "CreateFile", "CreateFile2",
@@ -183,9 +175,9 @@ namespace OutlookAI.Build
         };
 
         /// <summary>
-        /// COM members that save a file - Outlook's Attachment.SaveAsFile and MailItem.SaveAs, and
-        /// Word's SaveAs, SaveAs2 and ExportAsFixedFormat - or start a program - Shell.Application's
-        /// ShellExecute. Called late-bound, or early-bound on an Office interop type.
+        /// COM members that save a file (Outlook's Attachment.SaveAsFile and MailItem.SaveAs, Word's SaveAs, SaveAs2 and
+        /// ExportAsFixedFormat) or start a program (Shell.Application's ShellExecute), called late-bound or on an Office interop
+        /// type.
         /// </summary>
         private static readonly Dictionary<string, RiskyKind> ComMembers = new Dictionary<string, RiskyKind>(StringComparer.Ordinal)
         {
@@ -196,15 +188,15 @@ namespace OutlookAI.Build
             { "ShellExecute", RiskyKind.Program },
         };
 
-        /// <summary>The namespace of the Office interop types an add-in calls early-bound.</summary>
+        /// <summary>The namespace of the Office interop types, on which an add-in calls early-bound.</summary>
         private const string OfficeInterop = "Microsoft.Office.Interop.";
 
         private static readonly Dictionary<string, List<RiskyMember>> ByTypeAndName = Build();
 
-        /// <summary>Every member the list names, for the tests and the summary.</summary>
+        /// <summary>Every member the list names, for the tests.</summary>
         public static IEnumerable<RiskyMember> Members => ByTypeAndName.Values.SelectMany(each => each);
 
-        /// <summary>The risky member a call to <paramref name="type"/>.<paramref name="member"/> may be.</summary>
+        /// <summary>The risky members that a call of <paramref name="type"/>.<paramref name="member"/> may be.</summary>
         public static IReadOnlyList<RiskyMember> Lookup(string type, string member)
         {
             List<RiskyMember>? found;
@@ -240,10 +232,9 @@ namespace OutlookAI.Build
         }
 
         /// <summary>
-        /// Whether <paramref name="entryPoint"/> is CreateFile, with or without its W or A, which opens a file
-        /// or a folder with the access and disposition its arguments give: a call that provably only reads
-        /// or asks questions is not risky (RiskyCallScanner.OnlyQueries). CreateFile2 takes its flags in a
-        /// structure no instruction pushes, and always counts.
+        /// Whether it is CreateFile, whose arguments say whether the call only reads or asks Windows something
+        /// (RiskyCallScanner.OnlyQueries). CreateFile2 takes its flags in a structure, which the scanner cannot read, so that one
+        /// always counts.
         /// </summary>
         public static bool OpensByAccess(string entryPoint)
         {
@@ -264,8 +255,8 @@ namespace OutlookAI.Build
         }
 
         /// <summary>
-        /// The kind of a COM class created from <paramref name="progId"/>, or null - and null for a
-        /// string with white space in it, which is a message about a ProgID and not one.
+        /// The kind of a COM class made from <paramref name="progId"/>, or null. A text with white space in it is a message about a
+        /// ProgID and not one.
         /// </summary>
         public static RiskyKind? ProgId(string progId)
         {
@@ -324,7 +315,6 @@ namespace OutlookAI.Build
     /// <summary>One member <see cref="RiskyCallList"/> names.</summary>
     public sealed class RiskyMember
     {
-        /// <summary>Creates the entry.</summary>
         public RiskyMember(RiskyKind kind, string type, string member, bool stringFirstOnly, bool opensByMode)
         {
             Kind = kind;
@@ -343,17 +333,16 @@ namespace OutlookAI.Build
         /// <summary>The member's name in metadata: <c>.ctor</c> for a constructor, <c>set_X</c> for a setter.</summary>
         public string Member { get; }
 
-        /// <summary>Only the overloads whose first parameter is a string - a path, or a command text - are risky.</summary>
+        /// <summary>Only the overloads whose first parameter is a string, a path or a command text, are risky.</summary>
         public bool StringFirstOnly { get; }
 
-        /// <summary>It opens a file by a FileMode and a FileAccess, and is a read, not risky, when they are the constants Open and Read.</summary>
+        /// <summary>It opens a file by a FileMode and a FileAccess; with the constants Open and Read it only reads.</summary>
         public bool OpensByMode { get; }
     }
 
     /// <summary>One risky call the compiled code makes.</summary>
     public sealed class RiskyCallSite
     {
-        /// <summary>Creates the record.</summary>
         public RiskyCallSite(RiskyKind kind, string call, string method, IReadOnlyList<string> types, string? document, int line)
         {
             Kind = kind;
@@ -367,16 +356,16 @@ namespace OutlookAI.Build
         /// <summary>What the call does.</summary>
         public RiskyKind Kind { get; }
 
-        /// <summary>The call, as a message names it: <c>System.IO.File.WriteAllText</c>.</summary>
+        /// <summary>The call as a message names it: <c>System.IO.File.WriteAllText</c>.</summary>
         public string Call { get; }
 
         /// <summary>The method that makes it, as its source names it: <c>OutlookAI.Core.Audit.AuditLog.Append</c>.</summary>
         public string Method { get; }
 
-        /// <summary>The full name of the type the call is compiled into, then of every type around it.</summary>
+        /// <summary>The full name of the type it is compiled into, then of every type around that one.</summary>
         public IReadOnlyList<string> Types { get; }
 
-        /// <summary>The source file, when the assembly's portable PDB says; null otherwise.</summary>
+        /// <summary>The source file, or null when the assembly has no portable PDB.</summary>
         public string? Document { get; }
 
         /// <summary>The source line, or 0.</summary>
@@ -386,7 +375,6 @@ namespace OutlookAI.Build
     /// <summary>What one assembly's scan found.</summary>
     public sealed class RiskyCallScan
     {
-        /// <summary>Creates the result.</summary>
         public RiskyCallScan(string assemblyName, IReadOnlyList<RiskyCallSite> sites, ICollection<string> types, int methods)
         {
             AssemblyName = assemblyName;
@@ -411,7 +399,7 @@ namespace OutlookAI.Build
     /// <summary>Reads an assembly's method bodies for the calls <see cref="RiskyCallList"/> names.</summary>
     public static class RiskyCallScanner
     {
-        /// <summary>Scans the assembly at <paramref name="assemblyPath"/>. Nothing is loaded, and the file is not held open.</summary>
+        /// <summary>Scans an assembly. Nothing of it is loaded, and the file is not kept open.</summary>
         public static RiskyCallScan Scan(string assemblyPath)
         {
             using (PEReader pe = new PEReader(new MemoryStream(System.IO.File.ReadAllBytes(assemblyPath), false)))
@@ -456,7 +444,7 @@ namespace OutlookAI.Build
             }
         }
 
-        /// <summary>Every risky call one method body makes.</summary>
+        /// <summary>Every risky call in one method body.</summary>
         private static List<Found> Read(MetadataReader reader, byte[] il)
         {
             List<Found> found = new List<Found>();
@@ -509,12 +497,11 @@ namespace OutlookAI.Build
         }
 
         /// <summary>
-        /// Whether the call at <paramref name="at"/> - to a member that opens a file by a FileMode
-        /// and a FileAccess - provably only reads: its mode argument is the constant FileMode.Open
-        /// and its access argument the constant FileAccess.Read. Proved only where every argument
-        /// from the mode on is pushed by one instruction that takes nothing off the stack, so that
-        /// the instructions just before the call ARE those arguments, in order; anything else - a
-        /// computed argument, a branch, an options object - is not proved, and the call counts.
+        /// Whether the call at <paramref name="at"/>, of a member that opens a file by a FileMode and a FileAccess, is sure to
+        /// only read: its mode is the constant FileMode.Open and its access the constant FileAccess.Read. That is sure only where
+        /// one instruction that takes nothing off the stack pushes each argument from the mode on, because then the instructions
+        /// just before the call are those arguments in their order. Anything else counts: a computed argument, a branch, an
+        /// options object.
         /// </summary>
         private static bool OnlyReads(byte[] il, List<IlStep> steps, int at, ImmutableArray<string> parameters)
         {
@@ -544,13 +531,10 @@ namespace OutlookAI.Build
         }
 
         /// <summary>
-        /// Whether the call at <paramref name="at"/> - to CreateFile, which opens a file or a folder with
-        /// the access and the disposition its arguments give - provably only reads or asks questions: its
-        /// desired access holds no right to write, append, delete or change, its disposition is
-        /// OPEN_EXISTING, so nothing is created or truncated, and its flags hold no
-        /// FILE_FLAG_DELETE_ON_CLOSE. As with <see cref="OnlyReads"/>, every argument after the path must be
-        /// pushed by one instruction that takes nothing off the stack, and the three that decide must be
-        /// constants; anything else is not proved, and the call counts.
+        /// Whether the call of CreateFile at <paramref name="at"/> is sure to only read or ask Windows something: its access holds
+        /// no right to change anything, its disposition is OPEN_EXISTING, so nothing is made or emptied, and its flags have no
+        /// FILE_FLAG_DELETE_ON_CLOSE. As in <see cref="OnlyReads"/>, one instruction that takes nothing off the stack has to push
+        /// each argument after the path, and these three have to be constants.
         /// </summary>
         private static bool OnlyQueries(byte[] il, List<IlStep> steps, int at, ImmutableArray<string> parameters)
         {
@@ -577,14 +561,14 @@ namespace OutlookAI.Build
             }
 
             // GENERIC_READ, GENERIC_EXECUTE, SYNCHRONIZE, READ_CONTROL, FILE_READ_ATTRIBUTES, FILE_EXECUTE,
-            // FILE_READ_EA and FILE_READ_DATA - and nothing else, so no write, append, delete or change.
+            // FILE_READ_EA and FILE_READ_DATA. None of them writes, appends, deletes or changes anything.
             const uint ReadOnly = 0x80000000 | 0x20000000 | 0x00100000 | 0x00020000 | 0x80 | 0x20 | 0x08 | 0x01;
             const int OpenExisting = 3;
             const int DeleteOnClose = 0x04000000;
             return (unchecked((uint)access.Value) & ~ReadOnly) == 0 && disposition.Value == OpenExisting && (flags.Value & DeleteOnClose) == 0;
         }
 
-        /// <summary>An instruction that takes nothing off the stack, pushes one value, and falls through.</summary>
+        /// <summary>Whether it takes nothing off the stack, pushes one value and goes on to the next instruction.</summary>
         private static bool PushesOneValue(OpCode op)
         {
             if (op.StackBehaviourPop != StackBehaviour.Pop0 || op.FlowControl != FlowControl.Next)
@@ -606,7 +590,7 @@ namespace OutlookAI.Build
             }
         }
 
-        /// <summary>The int32 constant an ldc.i4 instruction pushes; null for any other instruction.</summary>
+        /// <summary>The int32 that an ldc.i4 instruction pushes, or null for any other instruction.</summary>
         private static int? Constant(byte[] il, IlStep step)
         {
             short value = step.Op.Value;
@@ -628,7 +612,7 @@ namespace OutlookAI.Build
             return null;
         }
 
-        /// <summary>The type's full name, then the full name of every type it is nested in, outwards.</summary>
+        /// <summary>The type's full name, then that of every type around it, from the inside out.</summary>
         private static List<string> Around(MetadataReader reader, TypeDefinitionHandle type)
         {
             List<string> names = new List<string>();
@@ -641,9 +625,8 @@ namespace OutlookAI.Build
         }
 
         /// <summary>
-        /// The method as its source names it. A lambda, a local function or an async method's state
-        /// machine is compiled into a method or type named &lt;Source&gt;..., inside the class the source
-        /// wrote it in; this gives that class and that method.
+        /// The method as its source names it. The compiler puts a lambda, a local function and an async method into a method or a
+        /// type named &lt;Source&gt;... inside the class where the source has it; this gives that class and that method.
         /// </summary>
         private static string Shown(MetadataReader reader, MethodDefinitionHandle methodHandle, List<string> around)
         {
@@ -688,7 +671,7 @@ namespace OutlookAI.Build
             internal int Offset { get; }
         }
 
-        /// <summary>What a call, constructor or delegate creation names.</summary>
+        /// <summary>What a call, a constructor or a delegate names.</summary>
         private sealed class Callee
         {
             private readonly EntityHandle _signatureOwner;
@@ -705,19 +688,19 @@ namespace OutlookAI.Build
 
             internal string Member { get; }
 
-            /// <summary>The P/Invoke entry point, when the callee is a P/Invoke declaration.</summary>
+            /// <summary>The entry point, when it is a P/Invoke declaration.</summary>
             internal string? EntryPoint { get; }
 
             internal string Shown => EntryPoint != null
                 ? "the Windows function " + EntryPoint + ", through " + Type.Replace('+', '.') + "." + Member
                 : Type.Replace('+', '.') + (Member == ".ctor" ? "'s constructor" : "." + Member);
 
-            /// <summary>A late-bound call, whose member is named by a string: C#'s dynamic, or Type.InvokeMember.</summary>
+            /// <summary>Whether it is a late-bound call, whose member a string names: C#'s dynamic, or Type.InvokeMember.</summary>
             internal bool IsLateBinding =>
                 (Type == "Microsoft.CSharp.RuntimeBinder.Binder" && (Member == "InvokeMember" || Member == "GetMember" || Member == "SetMember"))
                 || (Type == "System.Type" && Member == "InvokeMember");
 
-            /// <summary>Type.GetTypeFromProgID, which finds the COM class a string names.</summary>
+            /// <summary>Whether it is Type.GetTypeFromProgID, which finds the COM class that a string names.</summary>
             internal bool IsProgIdLookup => Type == "System.Type" && Member == "GetTypeFromProgID";
 
             internal static Callee? Of(MetadataReader reader, EntityHandle handle)
@@ -796,7 +779,7 @@ namespace OutlookAI.Build
         }
     }
 
-    /// <summary>Type names as reflection writes them: Namespace.Outer+Nested, a generic type with its arity.</summary>
+    /// <summary>The names of types as reflection writes them: Namespace.Outer+Nested, a generic type with its arity.</summary>
     internal static class Names
     {
         internal static readonly TypeNameProvider Provider = new TypeNameProvider();
@@ -828,7 +811,7 @@ namespace OutlookAI.Build
             return space.Length == 0 ? name : space + "." + name;
         }
 
-        /// <summary>The type a member reference belongs to; null for a module-level function.</summary>
+        /// <summary>The type that a member belongs to, or null for a function outside every type.</summary>
         internal static string? OfParent(MetadataReader reader, EntityHandle parent)
         {
             switch (parent.Kind)
@@ -846,7 +829,7 @@ namespace OutlookAI.Build
             }
         }
 
-        /// <summary>Decodes a signature into type names; a generic instance reads as its generic type.</summary>
+        /// <summary>Reads a signature as names of types; a generic type is named without its arguments.</summary>
         internal sealed class TypeNameProvider : ISignatureTypeProvider<string, object?>
         {
             public string GetPrimitiveType(PrimitiveTypeCode typeCode) => "System." + typeCode;
@@ -880,7 +863,7 @@ namespace OutlookAI.Build
         }
     }
 
-    /// <summary>Source lines from an assembly's portable PDB, embedded or beside it. A Windows PDB gives none.</summary>
+    /// <summary>Source lines from an assembly's portable PDB, in it or beside it. An older Windows PDB gives none.</summary>
     internal sealed class DebugLines : IDisposable
     {
         private readonly MetadataReaderProvider _provider;
@@ -913,7 +896,7 @@ namespace OutlookAI.Build
             return portable ? new DebugLines(MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(image, false))) : null;
         }
 
-        /// <summary>The source line of the instruction at <paramref name="offset"/>: the last visible sequence point at or before it.</summary>
+        /// <summary>The source line of an instruction: the last sequence point at or before it that is not hidden.</summary>
         internal bool TryFind(MethodDefinitionHandle method, int offset, out string? document, out int line)
         {
             document = null;
@@ -941,7 +924,6 @@ namespace OutlookAI.Build
     /// <summary>One instruction of a method body: its opcode, where it starts, and where its operand starts.</summary>
     public readonly struct IlStep
     {
-        /// <summary>Creates the step.</summary>
         public IlStep(OpCode op, int offset, int operand)
         {
             Op = op;
@@ -960,10 +942,9 @@ namespace OutlookAI.Build
     }
 
     /// <summary>
-    /// A real opcode walk over a method body's bytes: every instruction, its operand stepped over
-    /// by its size, so an operand's bytes are never read as opcodes - a byte search would, and a
-    /// check built on one can be green by accident. The build's check and the T1 tests' IlReader
-    /// both walk with it.
+    /// Goes through the bytes of a method body from instruction to instruction. Bytes of an operand are never read as an
+    /// instruction, which a plain search for bytes does: a check built on one can be green by accident. The build's check and the
+    /// T1 tests' IlReader both use it.
     /// </summary>
     public static class IlWalk
     {
@@ -993,7 +974,7 @@ namespace OutlookAI.Build
             }
         }
 
-        /// <summary>The metadata token a step with a four-byte token operand carries.</summary>
+        /// <summary>The metadata token of an instruction whose operand is one.</summary>
         public static int Token(byte[] il, IlStep step) => BitConverter.ToInt32(il, step.Operand);
 
         private static int OperandSize(OperandType type, byte[] il, int operand)
@@ -1019,10 +1000,9 @@ namespace OutlookAI.Build
         }
     }
 
-    /// <summary>A class Tools/Build/RiskyCalls.targets vets for some kinds of risky call, and why.</summary>
+    /// <summary>A class that RiskyCalls.targets lists for some kinds of risky call, and why.</summary>
     public sealed class VettedWrapper
     {
-        /// <summary>Creates the entry.</summary>
         public VettedWrapper(string assembly, string type, IReadOnlyCollection<RiskyKind> kinds, string reason)
         {
             Assembly = assembly;
@@ -1031,26 +1011,25 @@ namespace OutlookAI.Build
             Reason = reason;
         }
 
-        /// <summary>The simple name of the assembly the class is in.</summary>
+        /// <summary>The simple name of its assembly.</summary>
         public string Assembly { get; }
 
-        /// <summary>The class's full name, a nested one as Outer+Nested.</summary>
+        /// <summary>Its full name, a nested class as Outer+Nested.</summary>
         public string Type { get; }
 
-        /// <summary>The kinds of risky call it may make.</summary>
+        /// <summary>The kinds of risky call that it may make.</summary>
         public IReadOnlyCollection<RiskyKind> Kinds { get; }
 
         /// <summary>Why what it is given is safe.</summary>
         public string Reason { get; }
 
-        /// <summary>Whether <paramref name="site"/> is a call this entry vets: of a kind it lists, inside its class.</summary>
+        /// <summary>Whether the call is of a kind that this entry lists, and inside its class.</summary>
         public bool Covers(RiskyCallSite site) => Kinds.Contains(site.Kind) && site.Types.Contains(Type, StringComparer.Ordinal);
     }
 
     /// <summary>One thing the build fails on.</summary>
     public sealed class RiskyCallProblem
     {
-        /// <summary>Creates the record.</summary>
         public RiskyCallProblem(string code, string message, string? document, int line)
         {
             Code = code;
@@ -1059,7 +1038,7 @@ namespace OutlookAI.Build
             Line = line;
         }
 
-        /// <summary>The error code: OAIRISK001 a call outside every wrapper, OAIRISK002 an entry of the list that no longer holds.</summary>
+        /// <summary>OAIRISK001 for a call outside every wrapper, OAIRISK002 for an entry of the list that does not hold.</summary>
         public string Code { get; }
 
         /// <summary>What is wrong and what to do about it.</summary>
@@ -1072,17 +1051,15 @@ namespace OutlookAI.Build
         public int Line { get; }
     }
 
-    /// <summary>Holds a scan to the list of vetted wrappers.</summary>
+    /// <summary>Compares a scan with the list of vetted wrappers.</summary>
     public static class RiskyCallCheck
     {
-        /// <summary>The file that holds the list, as the messages name it.</summary>
+        /// <summary>The file with the list, as the messages name it.</summary>
         public const string ListName = "Tools/Build/RiskyCalls.targets";
 
         /// <summary>
-        /// Every risky call in <paramref name="scan"/> that no wrapper of its assembly vets, and every
-        /// entry for its assembly that no longer holds: a class the assembly does not define, or one
-        /// that makes no call of a kind it is listed for - an entry left behind would vet whatever
-        /// is written there next.
+        /// Every risky call of the assembly outside its wrappers, and every entry for this assembly that does not hold: its class is
+        /// not there, or makes no call of a kind it is listed for. Such an entry would allow whatever is written there next.
         /// </summary>
         public static List<RiskyCallProblem> Problems(RiskyCallScan scan, IEnumerable<VettedWrapper> wrappers)
         {
@@ -1133,10 +1110,7 @@ namespace OutlookAI.Build
             return problems;
         }
 
-        /// <summary>
-        /// Reads one entry of the list: the class, the assembly, the kinds and the reason. Null, with
-        /// the problem, when it is not a whole entry.
-        /// </summary>
+        /// <summary>Reads one entry of the list. Null, with the problem, when it is not a whole entry.</summary>
         public static VettedWrapper? Parse(string type, string assembly, string calls, string reason, out string? problem)
         {
             problem = null;
@@ -1172,19 +1146,19 @@ namespace OutlookAI.Build
 
 #if !OUTLOOKAI_RISKY_CALLS_TESTS
     /// <summary>
-    /// The MSBuild task Tools/Build/RiskyCalls.targets runs after the compiler: scans the assembly
-    /// and logs an error for every problem <see cref="RiskyCallCheck"/> finds.
+    /// The MSBuild task that RiskyCalls.targets runs after the compiler. It logs an error for every problem that
+    /// <see cref="RiskyCallCheck"/> finds.
     /// </summary>
     public sealed class CheckRiskyCalls : Microsoft.Build.Utilities.Task
     {
-        /// <summary>The assembly the compiler has just written.</summary>
+        /// <summary>The assembly that the compiler has just written.</summary>
         [Microsoft.Build.Framework.Required]
         public string AssemblyPath { get; set; } = string.Empty;
 
-        /// <summary>The list: one item per vetted class, with Assembly, Calls and Reason.</summary>
+        /// <summary>The list: an item for each class, with its Assembly, Calls and Reason.</summary>
         public Microsoft.Build.Framework.ITaskItem[] Wrappers { get; set; } = new Microsoft.Build.Framework.ITaskItem[0];
 
-        /// <summary>The full path of the file that holds the list, where an error about the list points.</summary>
+        /// <summary>The full path of the file with the list, which an error about the list points to.</summary>
         [Microsoft.Build.Framework.Required]
         public string ListFile { get; set; } = string.Empty;
 

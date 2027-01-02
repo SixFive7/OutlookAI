@@ -6,7 +6,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests;
 
-/// <summary><c>fix_search</c> as an agent calls it (question 260): held back once, and then the same call again.</summary>
+/// <summary><c>fix_search</c> as an AI calls it: held back once, and then the same call again.</summary>
 internal static class RepairAsks
 {
     private const string Opening =

@@ -7,24 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Everything the tool-shape tier asserts by CALLING <c>outlook_health</c>, gathered in one
-/// place because they share one property: they reach the machine's own Outlook.
-/// <para>
-/// <b>What is being corrected.</b> These tests were spread across
-/// <c>Phase2CiToolShapeTests</c>, <c>Phase7CiToolShapeTests</c> and
-/// <c>McpStdioConformanceTests</c>, all of which advertised themselves as CI-safe. They are
-/// not: <c>outlook_health</c> attaches to a running Outlook to enumerate its stores, enriches
-/// the store catalogue over COM, and queries the Windows Search index globally and once per
-/// store. On a CI runner that all degrades to "not running / unavailable" and the tests still
-/// pass - which is precisely what hid the problem, because on the maintainer's machine the
-/// same code read a production mailbox on every verification run.
-/// </para>
-/// <para>
-/// The tests themselves are unchanged, and deliberately so: what was wrong was the label,
-/// not the assertions. They remain written as invariants that hold whatever the machine's
-/// state, so they stay honest on the dedicated test VM, on a developer box and on a runner
-/// with no Outlook at all.
-/// </para>
+/// The report of <c>outlook_health</c> over the wire. It asks the machine's own Outlook for the mailboxes and the Windows Search
+/// index for the newest mail of each, so these tests are live. They hold in any state of the machine.
 /// </summary>
 [Collection(LiveCollections.McpToolShape)]
 [Trait("Category", "Live")]
@@ -36,9 +20,7 @@ public sealed class OutlookHealthLiveToolShapeTests
             timeout: null, environment: null, McpStdioClient.OutlookReachingToolsAllowed);
     }
 
-    /// <summary>
-    /// The merged index_status content (D37), formerly Phase2CiToolShapeTests.
-    /// </summary>
+    /// <summary>What it says of the index, with one that holds mail, one that holds none, and none that answers.</summary>
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     [Trait("Writes", "Nothing")]
@@ -48,15 +30,8 @@ public sealed class OutlookHealthLiveToolShapeTests
 
         JsonElement result = await client.CallToolAsync("outlook_health", new { });
 
-        // Environment-tolerant: where the SystemIndex is unreachable the provider reports
-        // 'unavailable: ...' and advice is then optional; on a machine whose index holds mail it
-        // reports OleDb/AdodbCom plus advice.
-        //
-        // A REACHABLE index holding NO mail is the third state, and it is a PROBLEM, not advice
-        // (MailService.Health, IndexCurrency.NoMailAtAll: it used to say "Index is current" over an
-        // empty index). This test required advice there too and failed on the first guest it ran
-        // on (2026-10-03, the unindexed guest, whose index excludes Outlook by design) - so that
-        // state is now held to what the tool actually promises: the "holds NO mail" problem line.
+        // An index that cannot be reached is named in provider, and then there may be no advice. One that answers and holds no
+        // mail is a problem, and has to be said as one: an unindexed test machine has such an index.
         JsonElement index = result.GetProperty("index");
         string provider = index.GetProperty("provider").GetString()!;
         Assert.False(string.IsNullOrWhiteSpace(provider));
@@ -82,9 +57,8 @@ public sealed class OutlookHealthLiveToolShapeTests
     }
 
     /// <summary>
-    /// The whole report shape, formerly Phase7CiToolShapeTests. outlook_health never starts
-    /// Outlook and degrades (status=degraded + problems) instead of throwing, so the report
-    /// is well formed on any machine - that part of the old claim was always true.
+    /// The whole report. outlook_health never starts Outlook, and where something does not work it says so instead of failing, so
+    /// the report is complete on any machine.
     /// </summary>
     [Fact]
     [Trait("Requires", "OutlookInstance")]
@@ -102,9 +76,8 @@ public sealed class OutlookHealthLiveToolShapeTests
         bool running = outlook.GetProperty("running").GetBoolean();
         Assert.True(outlook.GetProperty("installerMutexHeld").ValueKind is JsonValueKind.True or JsonValueKind.False);
 
-        // SF-1/SF-3 invariants (soak fix 2026-07-23): comConnected is PROBED liveness -
-        // it can never be true while Outlook is not running; headless is only reported
-        // for a running Outlook (nulls are omitted from payloads).
+        // comConnected is asked at that moment, so it is never true of an Outlook that does not run. Whether Outlook shows a
+        // window is only said of one that runs.
         bool comConnected = outlook.GetProperty("comConnected").GetBoolean();
         bool hasHeadless = outlook.TryGetProperty("headless", out JsonElement headless);
         if (!running)
@@ -129,18 +102,16 @@ public sealed class OutlookHealthLiveToolShapeTests
         JsonElement tuning = report.GetProperty("tuning");
         Assert.True(tuning.GetProperty("managed").ValueKind is JsonValueKind.True or JsonValueKind.False);
 
-        // D35: the tuning block always carries the EFFECTIVE UI search backend (live
-        // registry read, policy hive authoritative) - even on machines where the add-in
-        // never ran (a bare runner reports the Outlook default, server-assisted).
+        // Which search Outlook's own window uses, as it is in force. It is there on a PC where the add-in never ran too.
         string? uiSearchBackend = tuning.GetProperty("uiSearchBackend").GetString();
         Assert.True(uiSearchBackend is "local" or "server-assisted",
             $"unexpected tuning.uiSearchBackend '{uiSearchBackend}'");
 
-        // Always present, on a machine without RegisterAI too.
+        // Always there, also on a machine without RegisterAI.
         JsonElement registration = report.GetProperty("registration");
         Assert.False(string.IsNullOrWhiteSpace(registration.GetProperty("runningFrom").GetString()));
 
-        // Degraded reports must SAY why (compact problem lines).
+        // It has to say what is wrong.
         if (status == "degraded")
         {
             Assert.True(report.GetProperty("problems").GetArrayLength() > 0);
@@ -148,17 +119,8 @@ public sealed class OutlookHealthLiveToolShapeTests
     }
 
     /// <summary>
-    /// The smoke call that used to close <see cref="McpStdioConformanceTests"/>: a real
-    /// <c>tools/call</c> for the one tool whose report is assembled in OutlookAI.Core, so the
-    /// server-to-Core chain is proven over the wire rather than in process.
-    /// <para>
-    /// It moved here because it is the only step of that conformance run that touched a
-    /// mailbox. The conformance test kept its handshake, its instructions pin, its tool
-    /// roster, its stdin-close proof and a <c>tools/call</c> - it now uses
-    /// <c>list_signatures</c>, which is also built in Core and reads only the signature
-    /// directory. So CI still proves all four verbs end to end, and nothing proves them
-    /// against a real mailbox unless someone asks for a live run.
-    /// </para>
+    /// <c>outlook_health</c> as a plain <c>tools/call</c>, and not marked as an error. What
+    /// <see cref="McpStdioConformanceTests"/> calls never reaches Outlook.
     /// </summary>
     [Fact]
     [Trait("Requires", "OutlookInstance")]

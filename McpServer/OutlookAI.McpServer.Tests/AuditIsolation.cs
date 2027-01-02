@@ -9,37 +9,21 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Sends every audit line this test process writes to a throwaway directory of its own, before
-/// any test runs (Q86, decided 2026-10-03).
+/// Sends every audit line of this test process to a throwaway directory of its own, before any test runs. The tests without
+/// Outlook run the product's real write paths, and each of those ends in <see cref="AuditLog.Append"/>, so without this the
+/// real log of whoever runs the tests (<c>%LOCALAPPDATA%\OutlookAI\audit.log</c>) fills with mails that never existed.
 /// <para>
-/// <b>Why it exists.</b> The non-live suite drives the product's real write paths through fakes
-/// - <c>T1/AtomicityClaimsTests</c>, <c>T1/DraftUpdateReentrancyTests</c> and others - and every one
-/// of them ends in <see cref="AuditLog.Append"/>, which wrote to the maintainer's REAL
-/// <c>%LOCALAPPDATA%\OutlookAI\audit.log</c>. Re-counted 2026-09-28: at least 15,739 of its 24,413
-/// lines carried fake EntryIDs. Every agent runs this suite on that workstation, and his own
-/// OutlookAI server appends to the same file at any moment, including during a run.
+/// A module initializer is the one hook that runs before any code of this assembly, data sources and the collection orderer
+/// included; xunit 2 has no assembly fixture. The directory is under <c>%TEMP%</c>, belongs to this process alone and goes
+/// when the process exits. A process that is killed leaves a few kilobytes there.
 /// </para>
 /// <para>
-/// <b>How.</b> A module initializer, because it is the one hook the runtime guarantees to run
-/// before ANY code in this assembly - every test class, fixture, data source and the collection
-/// orderer included - and xunit 2 has no assembly fixture. It calls
-/// <see cref="AuditLog.RedirectThisProcess"/>, reached through <c>InternalsVisibleTo</c>; nothing
-/// outside a test assembly can, so this is not a product setting and the product's default path
-/// is unchanged. The directory is under <c>%TEMP%</c>, unique to this process (its id plus a GUID,
-/// so two worktrees testing at once never share one), and deleted when the process exits. A
-/// process killed before that leaves a few kilobytes in <c>%TEMP%\OutlookAI-TestAudit</c>, which
-/// nothing reads.
+/// It does not reach a process that a test starts. The T3 tests run the real server, and nothing may redirect the log of a
+/// shipped program, so <c>McpStdioClient</c> refuses every call that would write a line.
 /// </para>
 /// <para>
-/// <b>What it cannot reach</b>, and does not pretend to: a process this one STARTS. The T3 tier
-/// runs the real server executable, which appends to the real log because nothing may redirect a
-/// shipped process (no setting, no environment variable). That tier stays off the log by never
-/// making the server write one - see <c>McpStdioClient</c>'s audit-log refusal.
-/// </para>
-/// <para>
-/// Proven by <c>T1/AuditLogIsolationTests</c>, which never opens the real file: it checks the
-/// effective directory, appends a sentinel and finds it here, and reads the compiled IL of every
-/// test for anything that names the real log.
+/// <c>T1/AuditLogIsolationTests</c> checks it without opening the real file, and reads the compiled code of every test for
+/// one that names the real log.
 /// </para>
 /// </summary>
 internal static class AuditIsolation
@@ -49,15 +33,15 @@ internal static class AuditIsolation
 
     private static string? _throwawayDirectory;
 
-    /// <summary>The throwaway directory THIS test process's audit lines go to.</summary>
+    /// <summary>The throwaway directory of this process.</summary>
     internal static string ThrowawayDirectory => _throwawayDirectory
         ?? throw new InvalidOperationException(
             "The test assembly's module initializer never redirected the audit log, so audit lines from this run "
             + "would reach the real log. Nothing in this assembly may run before it - find out what did.");
 
     /// <summary>
-    /// Holds the throwaway log open with no sharing at all, so nothing can read it or write to it. On code that does
-    /// not isolate, the log is the real one, so it checks that first.
+    /// Holds the throwaway log open with no sharing at all, so that nothing can read it or write to it. Where the log was not
+    /// redirected it would be the real one, so that is checked first.
     /// </summary>
     internal static FileStream HoldTheLog()
     {
@@ -78,9 +62,8 @@ internal static class AuditIsolation
             ParentFolderName,
             Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N"));
 
-        // Throws, and so fails the assembly load and with it every test, if the directory were
-        // ever the real one or not throwaway. That is the intended failure mode: a run that
-        // cannot be isolated must not run at all.
+        // Throws for the real directory and for one that is not throwaway. The assembly then does not load and no test runs,
+        // which is right: a run that cannot be kept apart must not start.
         AuditLog.RedirectThisProcess(directory);
         _throwawayDirectory = directory;
 
@@ -98,8 +81,7 @@ internal static class AuditIsolation
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
-            // Best effort at exit: a leftover directory in %TEMP% costs a few kilobytes and is
-            // read by nothing, which is not worth failing a finished run over.
+            // What stays is a few kilobytes that nothing reads, no reason to fail a finished run.
         }
     }
 }

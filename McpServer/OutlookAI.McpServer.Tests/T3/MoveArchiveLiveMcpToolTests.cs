@@ -10,12 +10,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// D39 T3 live acceptance: move_mail and archive_mail over REAL stdio MCP against the
-/// built server exe with golden-shape asserts - a seed is found via the wire search
-/// (hit-id flow; by its EntryID where the index does not hold the hub), moved into the tagged test folder (create_folder path), then
-/// archived via its newEntryId; camelCase result fields, advice, and archiveFolders
-/// are pinned on the wire. HUB ONLY (S2); everything is deleted via the allowlist
-/// helpers with zero-remaining asserts (items and the test folder).
+/// create_folder, move_mail and archive_mail over the wire, on a real mail: it is found by a search, or by its EntryID where the
+/// index does not hold the hub, moved into a test folder and archived from there. Everything stays in the hub, and the mail and
+/// the folder are gone afterwards.
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
 [Trait("Category", "Live")]
@@ -38,7 +35,7 @@ public sealed class MoveArchiveLiveMcpToolTests
     [Trait("Requires", "Transport")]
     public async Task MoveAndArchive_GoldenShapes_OverRealStdio()
     {
-        // Pre-clean: the createdFolders assert needs a clean slate (allowlist helper).
+        // A test folder of an earlier run would spoil what is asserted about the one that is made here.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
 
         string seedSubject = _fixture.TaggedSubject("t3 move seed");
@@ -51,7 +48,7 @@ public sealed class MoveArchiveLiveMcpToolTests
 
             string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
 
-            // --- create_folder golden shape (Q134 (i)), then move_mail into it by its ID.
+            // --- create_folder, then move_mail into it by its ID.
             LiveStoreWriteGuard.Writable(Hub, StoreWriteKind.Folder, "create_folder");
             JsonElement madeFolder = await client.CallToolAsync("create_folder", new
             {
@@ -82,7 +79,7 @@ public sealed class MoveArchiveLiveMcpToolTests
             Assert.True(movedItem.GetProperty("ok").GetBoolean());
             Assert.Equal(Hub, movedItem.GetProperty("store").GetString(), ignoreCase: true);
 
-            // What the wire shape guarantees is a non-empty undo address; undoing itself is pinned in the T2 chain.
+            // There has to be a folder to put it back into. That putting it back works is held by T2/LiveMoveArchiveTests.
             string fromFolder = movedItem.GetProperty("fromFolder").GetString()!;
             Assert.False(string.IsNullOrEmpty(fromFolder));
             Assert.False(string.IsNullOrEmpty(movedItem.GetProperty("fromFolderId").GetString()));
@@ -94,18 +91,17 @@ public sealed class MoveArchiveLiveMcpToolTests
             Assert.NotEqual(oldEntryId, newEntryId);
             _output.WriteLine("wire create_folder + move_mail ok: hit id flow, folder made by create_folder, moved by its ID, EntryID changed");
 
-            // The HIT ID keeps working after the move (refreshed to the new EntryID): read through it and confirm the
-            // item is intact. Without an index there was no hit, and the old EntryID names nothing any more.
+            // The hit id still works after the move, because the server keeps the new EntryID with it. Without an index there
+            // is no hit, and the old EntryID names nothing any more.
             bool byHit = LiveSearches.IndexHoldsTheHub(_fixture.Settings);
             JsonElement read = await client.CallToolAsync("read", new { id = byHit ? hitId : newEntryId, max_body_chars = 200 });
             Assert.Equal(seedSubject, read.GetProperty("subject").GetString());
             Assert.Equal(newEntryId, read.GetProperty("entryId").GetString(), ignoreCase: true);
             _output.WriteLine(byHit ? "hit id survived the move (cache refreshed to newEntryId)" : "no index here: the moved mail was read by its new EntryID");
 
-            // --- archive_mail golden shape (EntryID flow). Whether the hub HAS an Archive folder
-            // yet decides the createdFolders half of the shape (Q84): a PST hub - the test guests -
-            // has none until archive_mail makes one, and then the wire must say so; otherwise the
-            // field is absent. Asked read-only first, which no longer creates the folder.
+            // --- archive_mail, by EntryID. A hub in a data file, as on the test guests, has no Archive folder until
+            // archive_mail makes one, and then the answer has to say so. So whether there is one is asked first, without
+            // making it.
             ComArchiveFolderInfo? archiveBefore = _fixture.VerifySession.TryResolveArchiveFolder(Hub, out string? beforeError);
             Assert.True(
                 archiveBefore != null || beforeError == ArchiveFolderResolution.NoDesignatedArchiveFolder,
@@ -145,21 +141,18 @@ public sealed class MoveArchiveLiveMcpToolTests
         }
         finally
         {
-            // Folders first (contents purged into Deleted Items), then the stable-zero
-            // item sweep with hub-archive coverage - same order as the T2 chain.
+            // Folders first: what is in them goes to Deleted Items, and the removal of the items covers that.
             LiveOutlookTestMailer.DeleteTestFolders(Hub);
             LiveOutlookTestMailer.DeleteTaggedArtifactsUntilStableZero(
                 Hub, Marker, folderIds: LiveOutlookTestMailer.HubSweepFolderIdsWithArchive);
         }
 
-        // The STRICT count cannot tolerate the documented materialization lag: an item
-        // can surface after the stable-zero sweep returned, which failed this test in an
-        // otherwise green run. Purge once more (S3-legal: tag AND this run's marker) and
-        // assert only what SURVIVES - the same correction batch A made for the T2 suites.
+        // Outlook can show an item only after the removal above ended. So it is removed once more, by tag and this run's marker,
+        // and what is still there then is the failure.
         _fixture.AssertNoTaggedArtifactOrLiveTestFolder(_output.WriteLine);
         _output.WriteLine("t3 move/archive: 0 marker artifacts, 0 test folders remain in hub");
 
-        // Belt-and-braces (D39): whole-store snapshot reconciliation after the wire run.
+        // And the whole mailbox against the count from before.
         _output.WriteLine(_fixture.VerifyHubReconciled());
     }
 }

@@ -8,9 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// A slow call over the wire (questions 265 and 269): it answers still_running in time, and wait_for_result gives
-/// what it came to. The clock is set to 3 s here, and the work is a stand-in for Outlook that takes as long as
-/// the test says (<c>ComHostFaultInjection</c>), so no Outlook is involved. T1 <c>RunningCallsTests</c> has the rules one by one.
+/// A slow call over the wire: it answers still_running in time, and wait_for_result gives what it came to. The limit is 3 s here,
+/// and a stand-in for Outlook takes as long as the test says (<c>ComHostFaultInjection</c>), so no Outlook is needed.
+/// <c>T1/RunningCallsTests</c> has the rules one by one.
 /// </summary>
 public sealed class SlowCallCiTests
 {
@@ -43,7 +43,7 @@ public sealed class SlowCallCiTests
         Assert.Equal("list_accounts", answer.GetProperty("tool").GetString());
         string value = answer.GetProperty("call").GetString()!;
 
-        // The same call joins the one at work, under a value of its own, and a call that needs no Outlook is answered beside it.
+        // The same call again joins the one at work, with a value of its own. A call that needs no Outlook is answered meanwhile.
         (answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
         Assert.InRange(answer.GetProperty("runningSeconds").GetInt32(), 5, 7);
         string second = answer.GetProperty("call").GetString()!;
@@ -51,7 +51,7 @@ public sealed class SlowCallCiTests
         (answer, _) = await client.CallToolWithIsErrorAsync("list_signatures", new { });
         Assert.True(answer.TryGetProperty("signatures", out _));
 
-        // Each caller fetches the result, the second one after the first already has it.
+        // Each caller gets the result, also the second, after the first has it.
         foreach (string asked in new[] { value, second })
         {
             do
@@ -104,7 +104,7 @@ public sealed class SlowCallCiTests
         Assert.Equal("InvalidArgument", answer.GetProperty("error").GetProperty("type").GetString());
         Assert.DoesNotContain(value, answer.GetRawText(), StringComparison.Ordinal);
 
-        // Nor does the server's own log, which is its standard error.
+        // Nor does the server's log, which is its stderr.
         Assert.DoesNotContain(value, await client.DrainStderrAsync(), StringComparison.Ordinal);
     }
 

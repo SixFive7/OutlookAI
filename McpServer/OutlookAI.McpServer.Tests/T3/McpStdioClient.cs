@@ -9,51 +9,30 @@ using OutlookAI.McpServer.Tests.T2;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Hand-rolled stdio MCP client for the T3 tier: spawns the built
-/// server exe and speaks raw newline-delimited JSON-RPC - initialize,
-/// notifications/initialized, tools/list, tools/call - proving the wire protocol
-/// independent of the ModelContextProtocol package. Also the documented fallback
-/// skeleton should the SDK ever be replaced (D31).
+/// An MCP client for the tests over the wire: it starts the built server and speaks JSON-RPC over its stdio, one message a line,
+/// without the SDK, so that the protocol itself is proven. In front of the wire it refuses what a test may not send.
 /// </summary>
 public sealed class McpStdioClient : IAsyncDisposable
 {
     /// <summary>
-    /// The token a test passes to <see cref="StartAndInitializeAsync"/> before this client
-    /// will send a <c>tools/call</c> for a tool that reaches the machine's own Outlook.
+    /// What a test passes to <see cref="StartAndInitializeAsync"/> to say that it means to reach the machine's own Outlook.
+    /// Without it this client refuses the tools that do, because a test that did so by accident would read, on a PC with a real
+    /// mailbox, that mailbox.
     /// <para>
-    /// It exists because "CI-safe" was a claim in a class name rather than a fact: sixteen
-    /// T3 files ran under <c>Category!=Live</c> and eleven of their tests attached to
-    /// whatever Outlook was on the machine, which on the maintainer's box is a production
-    /// mailbox. A comment cannot stop the twelfth from being written; a refusal can.
-    /// </para>
-    /// <para>
-    /// A deliberate literal rather than a bool because it has to be VISIBLE to the pin that
-    /// enforces the classification: <c>T1.LiveTierInventoryTests</c> reads the IL of every
-    /// T3 class looking for exactly this string, and a unique string cannot be confused with
-    /// a tool name that some other test merely asserts the schema of. A bool argument
-    /// compiles to <c>ldc.i4.1</c>, which is indistinguishable from every other true.
+    /// A text and not a bool, so that <c>T1/LiveTierInventoryTests</c> finds it in a test's compiled code: a true there looks
+    /// like every other.
     /// </para>
     /// </summary>
     public const string OutlookReachingToolsAllowed = "outlook-reaching-tools-allowed";
 
     /// <summary>
-    /// The tools that reach Outlook - and the Windows Search index - for EVERY argument
-    /// shape, so no test can call one and stay off the mailbox by validating badly.
-    /// <para>
-    /// The rest of the surface is judged by its arguments instead, and is therefore NOT
-    /// listed here: <c>search</c>, <c>read</c>, <c>thread</c>, the draft tools,
-    /// <c>move_mail</c> and the show-me tools all have a refusal that fires before any COM
-    /// work, which is what the CI-safe half of this tier is built on. This guard reads the
-    /// tool NAME only; it cannot tell a <c>search</c> that reaches
-    /// Outlook from one that is refused, so that judgement stays with the
-    /// class-level classification and with review.
-    /// </para>
+    /// The tools that reach Outlook and the Windows Search index with any arguments. The others have arguments that are refused
+    /// before Outlook is asked, and the tests without Outlook are built on those refusals. This list goes by the tool's name
+    /// alone, so whether the arguments of a <c>search</c> are refused is for whoever writes the test to see.
     /// </summary>
     /// <remarks>
-    /// <c>internal</c> so <c>T1.LiveTierInventoryTests</c> can read the same roster this guard
-    /// enforces at run time, and check the compiled IL of every live T3 class for a class that
-    /// names one of these without handing this client the token - which throws on the first
-    /// <c>tools/call</c>, in a tier no CI run ever executes.
+    /// <c>T1/LiveTierInventoryTests</c> reads it too: a live test that names one of these and does not declare it would only fail
+    /// on a test machine.
     /// </remarks>
     internal static readonly string[] ToolsThatAlwaysReachOutlook =
     {
@@ -69,18 +48,16 @@ public sealed class McpStdioClient : IAsyncDisposable
     private readonly bool _outlookReachingToolsAllowed;
 
     /// <summary>
-    /// What this client may send (Q74 layer 3), decided once per process by
-    /// <see cref="LiveWriteAccess.CurrentStdioPosture"/> - never by the test that started it. On
-    /// the read-only machine every <c>tools/call</c> for a tool not classified read-only in
-    /// <see cref="McpToolWriteClassification"/> is refused before a byte reaches the server: the
-    /// server process writes through its OWN Outlook session, where the in-process
-    /// <see cref="StoreWriteAllowlist"/> cannot see it.
+    /// What this client may send, by the machine's profile and never by the test (<see cref="LiveWriteAccess.CurrentStdioPosture"/>).
+    /// On a read-only machine it refuses every tool that <see cref="McpToolWriteClassification"/> does not call read-only. The
+    /// server writes through an Outlook session of its own, which <see cref="StoreWriteAllowlist"/> in the test's process does
+    /// not see.
     /// </summary>
     private readonly StdioWritePosture _writePosture;
 
     /// <summary>
-    /// The Exchange VM's test-account gate (<see cref="StdioWritePosture.WritableHubOnly"/>): who a write may
-    /// address and which items it may touch. Null under every other posture.
+    /// On the Exchange VM's test account (<see cref="StdioWritePosture.WritableHubOnly"/>): to whom a write may go and which
+    /// items it may touch. Null everywhere else.
     /// </summary>
     private readonly StdioHubOnlyGate? _hubGate;
     private int _nextId;
@@ -103,9 +80,8 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// A client whose server was never started, for T1 to drive the two gates in front of the
-    /// wire under a posture of its choosing. It cannot reach anything: a call that passes both
-    /// gates fails at the transport, because there is no process behind it.
+    /// A client without a server, for T1 to try what it refuses under each posture. What it does not refuse fails, because there
+    /// is nothing to send it to.
     /// </summary>
     internal static McpStdioClient Unstarted(StdioWritePosture writePosture, bool outlookReachingToolsAllowed, StdioHubOnlyGate? hubGate = null)
     {
@@ -118,41 +94,40 @@ public sealed class McpStdioClient : IAsyncDisposable
             hubGate);
     }
 
-    /// <summary>The posture this client was started under. For T1 and for a run's own output.</summary>
+    /// <summary>What this client may send, for T1 and for a run's output.</summary>
     internal StdioWritePosture WritePosture => _writePosture;
 
-    /// <summary>Path of the built server exe (baked into the test assembly at build time).</summary>
+    /// <summary>The built server; the build writes its path into the test assembly.</summary>
     public static string ServerExePath =>
         typeof(McpStdioClient).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == "McpServerExePath")?.Value
         ?? throw new InvalidOperationException("AssemblyMetadata 'McpServerExePath' is missing.");
 
-    /// <summary>Spawns the server and completes the initialize handshake.</summary>
-    /// <param name="timeout">Overall client timeout.</param>
-    /// <param name="environment">
-    /// Extra environment variables for the server process. Used by the supervision tests
-    /// to inject a COM-host fault and shorten the deadline: the timeout/kill/respawn path
-    /// is only observable by actually exceeding a budget, and waiting out the real
-    /// two-minute one in every such test would make the suite unusable.
-    /// </param>
-    /// <param name="outlookReachingTools">
-    /// Pass <see cref="OutlookReachingToolsAllowed"/> to permit the tools listed in
-    /// <c>ToolsThatAlwaysReachOutlook</c>. Anything else - null included - makes this client
-    /// refuse them, so a test that has not thought about mailbox contact cannot make it by
-    /// accident.
-    /// </param>
-    /// <param name="workingDirectory">
-    /// The server's working directory: the exe's own folder unless a test says otherwise. Claude
-    /// Code starts the server in the session's project folder, which is what
-    /// <c>ServerWorkingDirectoryCiTests</c> does.
-    /// </param>
     /// <summary>
-    /// The MCP revision this client speaks, and the one every T3 assertion is written
-    /// against. Sent in <c>initialize</c> and compared against what the server answers.
+    /// The MCP version this client speaks and every T3 test is written against. It is sent in <c>initialize</c> and compared with
+    /// what the server answers.
     /// </summary>
     public const string ProtocolVersion = "2025-06-18";
 
+    /// <summary>Starts the server and does the initialize handshake.</summary>
+    /// <param name="timeout">How long this client lives.</param>
+    /// <param name="environment">
+    /// More environment variables for the server. With them a test makes the COM host fail and shortens its deadline, which is
+    /// two minutes otherwise.
+    /// </param>
+    /// <param name="outlookReachingTools">
+    /// <see cref="OutlookReachingToolsAllowed"/>, to allow the tools in <c>ToolsThatAlwaysReachOutlook</c>. With anything else
+    /// this client refuses them.
+    /// </param>
+    /// <param name="workingDirectory">
+    /// The server's working directory, its own folder when not given. Claude Code starts it in the chat's project folder, which
+    /// <c>ServerWorkingDirectoryCiTests</c> does too.
+    /// </param>
+    /// <param name="exePath">
+    /// Another server than the one built with these tests: a released one the live runner staged, which
+    /// <c>LiveWindowPlaceMeasurementTests</c> compares this commit's with.
+    /// </param>
     public static async Task<McpStdioClient> StartAndInitializeAsync(
         TimeSpan? timeout = null,
         IReadOnlyDictionary<string, string>? environment = null,
@@ -164,8 +139,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             throw new InvalidOperationException($"Server exe not found at '{ServerExePath}' - build OutlookAI.McpServer first.");
         }
 
-        // Before the process exists, so a posture that cannot be decided never leaves a server
-        // running behind it. Never throws: undecidable is ReadOnly (LiveWriteAccess.StdioPostureFor).
+        // Before the server starts, so that a failure here leaves none running. What cannot be decided is read-only.
         StdioWritePosture writePosture = LiveWriteAccess.CurrentStdioPosture;
 
         var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(180));
@@ -194,8 +168,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         Process server = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start the server process.");
         Task<string> stderrTask = server.StandardError.ReadToEndAsync(cts.Token);
-        // The hub-only posture is only ever decided where the item check is armed; if it somehow is not,
-        // the client has no gate and refuses every write (RefuseBeforeSending).
+        // That posture comes with this check. Should it be missing, the client has no gate and refuses every write.
         StdioHubOnlyGate? hubGate = writePosture == StdioWritePosture.WritableHubOnly && LiveRunItemCheck.Current is { } check
             ? new StdioHubOnlyGate(check)
             : null;
@@ -214,11 +187,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             clientInfo = new { name = "OutlookAI.T3Client", version = "0.0.2" },
         });
 
-        // COMPARED, not merely fetched. This used to be `_ = init...GetProperty(...)`, which
-        // asserted the field EXISTS and nothing more: a server that negotiated a different
-        // protocol version passed every T3 test silently, while a real client would have
-        // disconnected. The whole T3 tier is a conformance suite, so the one field that says
-        // which conformance is being claimed has to be checked.
+        // Compared, because a real client would leave a server of another version, while every test here would pass.
         string negotiated = init.GetProperty("result").GetProperty("protocolVersion").GetString()
             ?? throw new InvalidOperationException("The server's initialize result carried no protocolVersion string.");
         if (!string.Equals(negotiated, ProtocolVersion, StringComparison.Ordinal))
@@ -235,32 +204,28 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// The <c>result</c> object of the initialize handshake, kept because the handshake
-    /// happens once and cannot be replayed on a live session - <c>instructions</c> and the
-    /// advertised capabilities are only ever on the wire here.
+    /// The <c>result</c> of the initialize handshake, the one place on the wire for the instructions and the capabilities.
     /// </summary>
     public JsonElement InitializeResult => _initializeResult;
 
     /// <summary>
-    /// Whether a call that answers still_running is waited for with wait_for_result, as the answer tells an
-    /// agent to (<c>RunningCalls</c>), so that every test gets the tool's own result however long it takes. Off
-    /// for the tests that are about that answer.
+    /// Whether a call that answers still_running is waited for with wait_for_result, as the answer tells an AI to, so that a test
+    /// gets the tool's own result however long it takes. Off for the tests about that answer.
     /// </summary>
     public bool WaitsForSlowCalls { get; set; } = true;
 
-    /// <summary>The raw initialize result is re-fetchable via tools/list etc.; expose the process for asserts.</summary>
+    /// <summary>The server's process.</summary>
     public Process ServerProcess => _server;
 
-    /// <summary>Sends a JSON-RPC notification (no response expected).</summary>
+    /// <summary>Sends a notification, which gets no answer.</summary>
     public async Task NotifyAsync(string method)
     {
-        // Through the same gates as a request: a "notification" named tools/call carries no tool
-        // name, which the read-only posture refuses as unclassified rather than letting through.
+        // Refused like a request: a "notification" named tools/call names no tool, and a read-only machine refuses that.
         RefuseBeforeSending(method, null);
         await SendAsync(new { jsonrpc = "2.0", method });
     }
 
-    /// <summary>Sends a JSON-RPC notification that carries parameters - <c>notifications/cancelled</c>, say.</summary>
+    /// <summary>Sends a notification with parameters, such as <c>notifications/cancelled</c>.</summary>
     public async Task NotifyAsync(string method, object parameters)
     {
         RefuseBeforeSending(method, parameters);
@@ -268,9 +233,8 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Sends a request WITHOUT waiting for its answer, through the same gates as <see cref="RoundTripAsync"/>,
-    /// and returns its id - for a test that cancels a request in flight. A later round trip skips whatever
-    /// answer this one gets.
+    /// Sends a request and gives its id without waiting for the answer, for a test that cancels it. A later
+    /// <see cref="RoundTripAsync"/> reads past that answer.
     /// </summary>
     public async Task<int> SendRequestAsync(string method, object parameters)
     {
@@ -280,13 +244,10 @@ public sealed class McpStdioClient : IAsyncDisposable
         return id;
     }
 
-    /// <summary>Sends a request and returns the matching response envelope (throws on JSON-RPC error).</summary>
+    /// <summary>Sends a request and gives its response. Throws on a JSON-RPC error.</summary>
     public async Task<JsonElement> RoundTripAsync(string method, object parameters)
     {
-        // Guarded HERE rather than in CallToolAsync because this is the only choke point:
-        // the supervision and availability tests build their own tools/call envelopes and
-        // send them straight through, so a check on the convenience helpers would leave the
-        // two files that reach Outlook hardest unguarded.
+        // Here and not in CallToolAsync, because some tests make their own tools/call and send it through this method.
         RefuseBeforeSending(method, parameters);
 
         int id = Interlocked.Increment(ref _nextId);
@@ -297,7 +258,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             return await RoundTripAsync(method, new { name = "wait_for_result", arguments = new { call = slow } });
         }
 
-        // What a result named, for the hub-only gate to judge a later write by.
+        // The gate judges a later write by what an answer named.
         if (_hubGate != null && string.Equals(method, "tools/call", StringComparison.Ordinal))
         {
             ObserveForHubGate(root);
@@ -306,7 +267,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         return root;
     }
 
-    /// <summary>The value in a still_running answer, or null for any other.</summary>
+    /// <summary>The value to wait with in a still_running answer, or null for any other.</summary>
     internal static string? StillRunningCall(JsonElement response)
     {
         const string status = "{\"status\":\"still_running\"";
@@ -324,7 +285,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         return answer.RootElement.GetProperty("call").GetString();
     }
 
-    /// <summary>Lists tool names via tools/list.</summary>
+    /// <summary>The names of the tools.</summary>
     public async Task<IReadOnlyList<string>> ListToolNamesAsync()
     {
         JsonElement list = await RoundTripAsync("tools/list", new { });
@@ -334,23 +295,16 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Calls a tool and returns the first text content parsed as JSON (all OutlookAI
-    /// tools return a single JSON text block). Asserts isError is not set.
+    /// Calls a tool and gives its answer, which is one block of JSON. An error of the tool is an answer too and is not thrown:
+    /// most tests here are about those. <see cref="CallToolWithIsErrorAsync"/> gives the flag with it.
     /// </summary>
-    /// <remarks>
-    /// A tool error is NOT a transport failure and is not thrown here. Domain failures now
-    /// set MCP <c>isError</c> - they used to be protocol-level successes whose text merely
-    /// contained an error object - and the error payload is precisely what most of these
-    /// tests assert on. Use <see cref="CallToolWithIsErrorAsync"/> when the flag itself
-    /// matters; a genuine protocol fault still throws from <see cref="RoundTripAsync"/>.
-    /// </remarks>
     public async Task<JsonElement> CallToolAsync(string name, object arguments)
     {
         (JsonElement payload, _) = await CallToolWithIsErrorAsync(name, arguments);
         return payload;
     }
 
-    /// <summary>Calls a tool and returns both its payload and whether MCP flagged it as an error.</summary>
+    /// <summary>Calls a tool and gives its answer and whether MCP marks it as an error.</summary>
     public async Task<(JsonElement Payload, bool IsError)> CallToolWithIsErrorAsync(string name, object arguments)
     {
         JsonElement call = await RoundTripAsync("tools/call", new { name, arguments });
@@ -370,26 +324,17 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Spends this server process's one writing-rules rejection, so a test whose subject is
-    /// something else can assert on its own subject.
+    /// Takes the one refusal that hands over the user's writing rules (<c>WritingRulesGate</c>), which the first drafting call of
+    /// every server gets, so that the next call of the test meets what the test is about.
     /// <para>
-    /// The server refuses the FIRST drafting call of every process on purpose and answers with
-    /// the user's writing rules attached (<c>WritingRulesGate</c>); the retry is what gets
-    /// through. Each of these tests spawns a fresh server, so each would otherwise meet that
-    /// rejection instead of the validation error, refusal or draft it came to check.
-    /// </para>
-    /// <para>
-    /// The priming call supplies BOTH body and body_html, which the tool layer rejects as
-    /// mutually exclusive before any COM work. So it costs one round trip and can never reach
-    /// Outlook - not even if the gate does not fire, which is a legitimate state (a user who
-    /// cleared their rules has none to deliver). Nothing is asserted here for that reason.
+    /// This call gives both body and body_html, which is refused before Outlook is asked. So it never makes a draft, also where
+    /// the user has no writing rules and nothing is handed over. That is why nothing is asserted here.
     /// </para>
     /// </summary>
     public async Task PrimeWritingRulesGateAsync()
     {
-        // On the Exchange VM's test account the hub-only gate judges even this call, which the server
-        // rejects before any Outlook work: there it names the hub and carries the tag and the run's marker
-        // (2026-10-08), so the gate lets it through to be rejected.
+        // On the Exchange VM's test account the gate judges this call too, so there it goes to the hub and has the tag and the
+        // run's marker in its subject.
         string address = _hubGate?.Hub ?? "nobody@example.invalid";
         string subject = _hubGate == null
             ? "writing-rules gate priming"
@@ -405,7 +350,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         });
     }
 
-    /// <summary>Calls a tool whose result is plain text (echo), returning the raw text.</summary>
+    /// <summary>Calls a tool and gives its answer as text.</summary>
     public async Task<string> CallToolRawTextAsync(string name, object arguments)
     {
         JsonElement call = await RoundTripAsync("tools/call", new { name, arguments });
@@ -414,7 +359,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             .GetProperty("text").GetString()!;
     }
 
-    /// <summary>Closes stdin and waits for the server to exit (leak guard, Phase-0 fact).</summary>
+    /// <summary>Closes stdin and waits for the server to exit, as it has to when a chat ends.</summary>
     public async Task<bool> CloseAndAwaitExitAsync(TimeSpan timeout)
     {
         _server.StandardInput.Close();
@@ -431,13 +376,11 @@ public sealed class McpStdioClient : IAsyncDisposable
         }
     }
 
-    /// <summary>Kills the server (if still alive) and returns captured stderr.</summary>
+    /// <summary>Ends the server when it still runs, and gives what it wrote to stderr.</summary>
     public Task<string> DrainStderrAsync() => McpWire.DrainStderrAsync(_server, _stderrTask);
 
     /// <summary>
-    /// Both gates in front of the wire, in order, for one outgoing message. Only a
-    /// <c>tools/call</c> is judged; everything else - initialize, tools/list, notifications -
-    /// reaches no tool.
+    /// Throws for a message this test may not send. Only a <c>tools/call</c> is judged: nothing else reaches a tool.
     /// </summary>
     private void RefuseBeforeSending(string method, object? parameters)
     {
@@ -448,15 +391,14 @@ public sealed class McpStdioClient : IAsyncDisposable
 
         string? tool = ToolNameOf(parameters);
 
-        // First the machine's write posture (Q74 layer 3): on the read-only machine nothing that
-        // is not classified read-only leaves this process, whatever the test declared.
+        // First the machine: on a read-only one only a tool that reads leaves this process, whatever the test declared.
         string? writeRefusal = McpToolWriteClassification.RefusalFor(_writePosture, tool);
         if (writeRefusal != null)
         {
             throw new InvalidOperationException(writeRefusal);
         }
 
-        // On the Exchange VM's test account: whom the write addresses and which items it touches.
+        // On the Exchange VM's test account: to whom the write goes and which items it touches.
         if (_writePosture == StdioWritePosture.WritableHubOnly)
         {
             string? hubRefusal = _hubGate == null
@@ -468,11 +410,10 @@ public sealed class McpStdioClient : IAsyncDisposable
             }
         }
 
-        // Then the test's own declaration of mailbox contact.
+        // Then whether the test declared that it reaches Outlook.
         RefuseUndeclaredOutlookContact(tool);
 
-        // And Q93's: audit_log reads the server machine's real audit log, so a client that has
-        // not declared contact with the machine's data may not call it (Q86/Q93).
+        // And the real audit log, which audit_log reads.
         if (parameters is not null)
         {
             RefuseUndeclaredAuditLogContact(parameters);
@@ -493,7 +434,7 @@ public sealed class McpStdioClient : IAsyncDisposable
             : default;
     }
 
-    /// <summary>Hands the JSON text of a tool result to the hub-only gate. Never throws.</summary>
+    /// <summary>Gives a tool's answer to the gate of the test account. Never throws.</summary>
     private void ObserveForHubGate(JsonElement response)
     {
         try
@@ -522,14 +463,9 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// The tool a <c>tools/call</c>'s parameters name, or null.
+    /// The tool that the parameters of a <c>tools/call</c> name, or null. Read from the JSON, because that is what the server
+    /// gets; the callers pass anonymous types.
     /// </summary>
-    /// <remarks>
-    /// The parameters are serialised to read the tool name because the callers pass
-    /// anonymous types, and reflecting over those would break the moment one of them named
-    /// the property differently. Serialising is what goes on the wire anyway, so this reads
-    /// exactly what the server would have been asked for.
-    /// </remarks>
     private static string? ToolNameOf(object? parameters)
     {
         if (parameters == null)
@@ -545,10 +481,7 @@ public sealed class McpStdioClient : IAsyncDisposable
                 : null;
     }
 
-    /// <summary>
-    /// Fails the test rather than the mailbox: a <c>tools/call</c> naming a tool that always
-    /// reaches Outlook is refused unless the test declared it.
-    /// </summary>
+    /// <summary>Refuses a tool that always reaches Outlook, unless the test declared it.</summary>
     private void RefuseUndeclaredOutlookContact(string? tool)
     {
         if (_outlookReachingToolsAllowed)
@@ -571,23 +504,16 @@ public sealed class McpStdioClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Fails the test rather than the machine's audit log: a <c>tools/call</c> the server would
-    /// answer by WRITING its audit log, without Outlook being involved at all - or by READING it,
-    /// which is all <c>audit_log</c> does (Q93) - is refused unless the test declared contact with
-    /// the machine's own data (Q86).
+    /// Refuses a call for which the server would write or read its audit log, unless the test declared that it reaches the
+    /// machine's own data.
     /// <para>
-    /// The server this client starts is the shipped executable, and nothing may redirect a
-    /// shipped process's audit log - no setting, no environment variable - so whatever it audits
-    /// lands in the real <c>%LOCALAPPDATA%\OutlookAI\audit.log</c>, the maintainer's own, which
-    /// his OutlookAI is appending to at the same time. The test process's own redirect
-    /// (<c>AuditIsolation</c>) cannot reach it. Almost every audited path needs Outlook first and a
-    /// real item, which this tier never has. One does not: <c>discard_draft</c> refuses an EntryID
-    /// the server did not create BEFORE any COM work, and audits the refusal. That pin moved to
-    /// <c>T1/DraftValidationTests</c>, in-process, where the redirect applies.
+    /// The server here is the shipped program, and nothing redirects the log of that one, so its lines are in the real
+    /// <c>%LOCALAPPDATA%\OutlookAI\audit.log</c>. Nearly every audited step needs Outlook and a real item first. One does not:
+    /// <c>discard_draft</c> refuses an EntryID that the server did not make before Outlook is asked, and writes a line about it.
+    /// <c>T1/DraftValidationTests</c> holds that refusal, over a log of its own.
     /// </para>
     /// <para>
-    /// Narrow on purpose, like the Outlook guard: a hit id is still sent, because in a fresh server
-    /// it fails id resolution before the registry check and writes nothing.
+    /// A hit id goes through: a new server knows none, so the call ends before that line.
     /// </para>
     /// </summary>
     private void RefuseUndeclaredAuditLogContact(object parameters)
@@ -619,18 +545,12 @@ public sealed class McpStdioClient : IAsyncDisposable
             + $"{nameof(McpStdioClient)}.{nameof(OutlookReachingToolsAllowed)}.");
     }
 
-    /// <summary>
-    /// Why this call would make the server touch its audit log, or null when it would not. Pure, and
-    /// internal, so the predicate is pinned on its own as well as through a refused call.
-    /// </summary>
+    /// <summary>Why this call would make the server write or read its audit log, or null when it would not.</summary>
     internal static string? DescribeAuditLogContact(string? tool, JsonElement arguments)
     {
         if (string.Equals(tool, "audit_log", StringComparison.Ordinal))
         {
-            // Q93. The server reads the log its own process appends to, which for this tier is the
-            // machine's REAL one, for every argument shape that passes validation - and a failing
-            // assertion would print what it read. Its validation and its reading are pinned in T1,
-            // in-process, where the log is the test run's throwaway one.
+            // It reads the real log, and a failed assertion would print what it read. T1 holds the tool, over a log of its own.
             return "'audit_log' READS the server's audit log - on this machine the maintainer's real one - for every "
                 + "argument shape that passes validation.";
         }
@@ -671,7 +591,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         }
         catch (Exception)
         {
-            // Teardown must not mask test failures.
+            // A failure here must not hide that of the test.
         }
         finally
         {

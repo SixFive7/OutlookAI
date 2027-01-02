@@ -7,10 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Starts <c>OutlookAI.AuditLogStress</c>, the program this suite runs what it checks in when the test
-/// host itself will not do: many processes at once, or a process nothing has run in yet. The test
-/// project does not reference its assembly; where its two builds are is baked in at build time
-/// (<c>AssemblyMetadata("AuditLogStressBinDir")</c> in the csproj).
+/// Starts <c>OutlookAI.AuditLogStress</c>, for what a test cannot do in its own process: many processes at once, .NET
+/// Framework, or a process in which nothing has run yet. The test project does not reference its assembly; the build writes
+/// where its two builds are into this one (<c>AssemblyMetadata("AuditLogStressBinDir")</c> in the csproj).
 /// </summary>
 internal static class StressProgram
 {
@@ -37,7 +36,10 @@ internal static class StressProgram
         return Process.Start(info) ?? throw new InvalidOperationException("could not start " + exe);
     }
 
-    /// <summary>Runs one build to its end and gives all it said. One that does not end in time is ended, and fails.</summary>
+    /// <summary>
+    /// Runs one build to its end and gives its exit code and all it said. One that does not end in time is ended, and the test
+    /// fails.
+    /// </summary>
     public static async Task<(int ExitCode, string Said)> Run(string runtime, TimeSpan atMost, params string[] arguments)
     {
         using Process program = Start(runtime, arguments);

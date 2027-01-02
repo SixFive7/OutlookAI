@@ -6,10 +6,8 @@ using System.Text.Json;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The raw MCP JSON-RPC wire over a server's stdio, hand-rolled rather than the SDK's so that what the stdio tests prove
-/// is the protocol itself: one message a line, and a response found by its id among the notifications a server may send
-/// before it. <c>T3/McpStdioClient</c> and <c>T3/McpStdioConformanceTests</c> each wrote it out (the code-sharing
-/// refactor's S5b, the survey's T13).
+/// MCP's JSON-RPC over a server's stdio, written here and not taken from the SDK, so that the stdio tests prove the protocol
+/// itself: one message a line, and a response found by its id among the notifications a server may send before it.
 /// </summary>
 internal static class McpWire
 {
@@ -22,10 +20,10 @@ internal static class McpWire
     }
 
     /// <summary>
-    /// The response to request <paramref name="id"/>, read a line at a time from <paramref name="stdout"/>: blank lines,
-    /// notifications and messages with another id are skipped, as MCP allows. <paramref name="checkEnvelope"/>, when
-    /// given, sees the response before its error is judged. Throws when stdout closes first - with what
-    /// <paramref name="whenClosed"/> returns appended as the server's stderr, when given - and on a JSON-RPC error.
+    /// The response to request <paramref name="id"/>, read a line at a time from <paramref name="stdout"/>. Blank lines,
+    /// notifications and messages with another id are skipped, as MCP allows. <paramref name="checkEnvelope"/> sees the
+    /// response before its error is judged. Throws on a JSON-RPC error, and when stdout closes first, then with what
+    /// <paramref name="whenClosed"/> returns as the server's stderr.
     /// </summary>
     internal static async Task<JsonElement> ReadResponseAsync(
         StreamReader stdout,
@@ -73,8 +71,8 @@ internal static class McpWire
     }
 
     /// <summary>
-    /// What the server wrote to stderr: the process tree is ended first when it still runs, and the read is waited for
-    /// up to ten seconds. A drain that fails says so instead of throwing over a diagnostic.
+    /// What the server wrote to stderr. The process tree is ended first when it still runs, and the read gets up to ten
+    /// seconds. When that fails the answer says so, so that the failure it was read for is the one that is shown.
     /// </summary>
     internal static async Task<string> DrainStderrAsync(Process server, Task<string> stderrTask)
     {

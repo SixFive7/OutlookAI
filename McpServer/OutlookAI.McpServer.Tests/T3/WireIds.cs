@@ -6,14 +6,13 @@ using OutlookAI.McpServer.Tests.T2;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The store and folder IDs a wire test passes (Q131-Q136), computed the way the product computes them
-/// (<see cref="OutlookIds"/>) from what Outlook reports through the test's own read-only COM helper - so a
-/// test that may not call list_accounts over the wire can still address a store by ID, and every ID the
-/// wire then answers is checked against one computed independently of the server.
+/// The IDs of a mailbox and of its root folder, made as the product makes them (<see cref="OutlookIds"/>) from what Outlook tells
+/// the test's own session. So a test that may not call list_accounts can name a mailbox, and an ID that the server gives is
+/// compared with one that did not come from the server.
 /// </summary>
 internal static class WireIds
 {
-    /// <summary>The store's ID: <c>S</c> and the provider UID its root folder's id carries.</summary>
+    /// <summary>The ID of a mailbox: <c>S</c> and the provider's UID from its root folder's EntryID.</summary>
     internal static string StoreId(string storeDisplayName)
     {
         StoreIdentity store = LiveOutlookTestMailer.ReadStoreIdentity(storeDisplayName);
@@ -21,7 +20,7 @@ internal static class WireIds
             ?? throw new InvalidOperationException("Outlook reports no usable ids for '" + storeDisplayName + "'.");
     }
 
-    /// <summary>The ID of the store's root folder - parent_id for a top-level create_folder.</summary>
+    /// <summary>The ID of its root folder, which is the parent_id for a folder at the top.</summary>
     internal static string RootFolderId(string storeDisplayName)
     {
         return OutlookIds.FolderIdFromEntryId(LiveOutlookTestMailer.ReadStoreIdentity(storeDisplayName).RootFolderEntryId)

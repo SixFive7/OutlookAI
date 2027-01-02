@@ -7,11 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The shipped server, started as setup starts it once after an install or an update: it ends by itself although its input
-/// stays open, as a server whose files are loaded and that waits for nobody, and it says nothing.
-/// <para>
-/// CI-safe: nothing goes over the wire, so nothing here reaches Outlook.
-/// </para>
+/// The server as setup starts it once after an install or an update, so that its files are loaded before the first chat needs
+/// them: it ends by itself, although its input stays open, and it says nothing. Nothing is asked of it, so it never reaches
+/// Outlook.
 /// </summary>
 public sealed class ServerWarmUpCiTests
 {

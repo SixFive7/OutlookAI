@@ -6,12 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the Phase-2 tool surface: every call here is refused by argument
-/// validation BEFORE any COM work, so CI exercises real tools/call round-trips without
-/// Outlook and without index content. The outlook_health shape moved to
-/// <see cref="OutlookHealthLiveToolShapeTests"/> when it turned out that "environment
-/// tolerant" and "touches no mailbox" are different claims. The full golden-shape pass
-/// over live data is in <see cref="LiveMcpToolShapeTests"/> (Category=Live).
+/// The refusals of read, save_attachment, search and thread for bad arguments, as an AI app gets them. Each comes before Outlook
+/// is asked, so these tests need none. What the tools answer on real data is in <see cref="LiveMcpToolShapeTests"/>.
 /// </summary>
 public sealed class Phase2CiToolShapeTests
 {
@@ -42,8 +38,8 @@ public sealed class Phase2CiToolShapeTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
-        // The SDK drops an argument no tool has without a word, so the refusal is the server's own filter
-        // (RetiredArguments), before any COM or index access.
+        // The MCP package drops an argument that a tool does not have without a word, so this refusal is the server's own
+        // (RetiredArguments). An AI that asked for a scan of every folder must not take an ordinary search for one.
         JsonElement result = await client.CallToolAsync("search", new { query = "anything", exhaustive = true });
 
         JsonElement error = result.GetProperty("error");

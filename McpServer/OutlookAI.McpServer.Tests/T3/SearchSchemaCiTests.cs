@@ -9,10 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// D34 wire-schema pin (user decision 2026-07-24: "drop the fast mode. Keep everything
-/// inside of 1 tool."): the search tool advertises NO mode enum - new mail is always
-/// read from Outlook - and, since question 260, no full scan either.
-/// CI-safe: tools/list needs no Outlook and no index.
+/// What an AI app gets to read of the search tool: its arguments, and every rule of a search that an AI has to know before it
+/// calls. Only the list of tools is read, so no Outlook and no index are needed.
 /// </summary>
 public sealed class SearchSchemaCiTests
 {
@@ -44,7 +42,7 @@ public sealed class SearchSchemaCiTests
 
         Assert.DoesNotContain("exhaustive", searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
-        // New mail is looked for in every search, so there is nothing to choose.
+        // Every search looks for new mail, so there is nothing to choose.
         string description = searchTool.Value.GetProperty("description").GetString()!;
         Assert.Contains("Mail that came in just now is read from Outlook", description, StringComparison.Ordinal);
         Assert.Contains("advice", description, StringComparison.OrdinalIgnoreCase);
@@ -52,10 +50,8 @@ public sealed class SearchSchemaCiTests
     }
 
     /// <summary>
-    /// D40 wire pin (user order 2026-07-26, SF-6 fix): the search_in argument exists,
-    /// is a string, and the tool description states plainly what 'query' matches by
-    /// default - subject AND body - instead of the old "search all ... mail" overpromise
-    /// that hid a body-content-only predicate.
+    /// The description says where query looks when nothing is chosen, and search_in, which may be left out, chooses something
+    /// else.
     /// </summary>
     [Fact]
     public async Task SearchSchema_ExposesSearchIn_AndDescribesWhatQueryMatches()
@@ -80,11 +76,10 @@ public sealed class SearchSchemaCiTests
             "the search schema must expose the 'search_in' parameter (D40, renamed 2026-07-26)");
         Assert.Contains("string", DescribeJsonType(searchIn.GetProperty("type")), StringComparison.Ordinal);
 
-        // The pre-rename name must be gone from the wire entirely.
         Assert.False(properties.TryGetProperty("term_scope", out _),
             "the search schema must not expose the old 'term_scope' name (renamed to 'search_in')");
 
-        // The parameter description must name all three values and explain the default.
+        // Its description names the three values and which one is the default.
         string paramDescription = searchIn.GetProperty("description").GetString()!;
         foreach (string wireName in new[] { "everywhere", "subject", "body" })
         {
@@ -93,7 +88,7 @@ public sealed class SearchSchemaCiTests
 
         Assert.Contains("default", paramDescription, StringComparison.OrdinalIgnoreCase);
 
-        // search_in must be optional - omitting it looks everywhere, as Outlook's own search box does.
+        // It may be left out, and then a search looks everywhere, as Outlook's own search box does.
         if (searchTool.Value.GetProperty("inputSchema").TryGetProperty("required", out JsonElement required))
         {
             foreach (JsonElement name in required.EnumerateArray())
@@ -102,8 +97,7 @@ public sealed class SearchSchemaCiTests
             }
         }
 
-        // The tool description must say what 'query' matches, and must not repeat the
-        // pre-D40 overpromise ("Search all locally indexed Outlook mail ...").
+        // Where query looks, and not "all mail": a search looks in certain parts of a mail.
         string description = searchTool.Value.GetProperty("description").GetString()!;
         Assert.Contains("subject", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("body", description, StringComparison.OrdinalIgnoreCase);
@@ -113,28 +107,9 @@ public sealed class SearchSchemaCiTests
     }
 
     /// <summary>
-    /// Description-rewrite pin (user order 2026-07-26): the description is a USAGE
-    /// contract - every nuance that changes behavior must be stated. Each assertion
-    /// below is a claim verified against the shipped code; changing the behavior
-    /// without changing the sentence (or vice versa) must fail here.
-    /// <para>
-    /// Re-homed 2026-08-17 (client-truncation fix, see DescriptionBudgetCiTests): the tool
-    /// description had grown to 3912 characters, and Claude Code cuts a tool description at
-    /// 2048 UTF-16 code units - positionally and silently - so from "only mail f|rom roughly
-    /// the last few minutes" onward NOTHING below reached the model. Every claim pinned here
-    /// still has to be on the wire; several are now pinned on the ARGUMENT that owns them
-    /// (the schema's own, separately budgeted surface) instead of on the tool description,
-    /// and the ones that only describe the ANSWER are pinned against the runtime payload that
-    /// already reports them.
-    /// </para>
-    /// <para>
-    /// The re-homing was VALID, and that is now measured rather than hoped. 2026-08-18,
-    /// client 2.1.234, read off the client's own outbound request: the cut is PER STRING and
-    /// there is no per-tool bucket at all - a 17,411-byte serialized entry arrived intact -
-    /// so moving detail from the description onto the arguments moved it out of a capped
-    /// string into an uncapped one, rather than from one capped bucket into the same bucket.
-    /// The opposite reading, which would have made this trim a no-op, is disproved.
-    /// </para>
+    /// The description says what a search really does: whoever changes the one has to change the other. What belongs to one
+    /// argument is at that argument, because Claude Code cuts the description of a tool at 2048 UTF-16 code units, without a word,
+    /// and cuts no description of an argument (read from what Claude Code 2.1.234 sends).
     /// </summary>
     [Fact]
     public async Task SearchDescription_StatesEveryBehaviorChangingNuance()
@@ -156,9 +131,8 @@ public sealed class SearchSchemaCiTests
         string description = searchTool!.Value.GetProperty("description").GetString()!;
         JsonElement parameters = searchTool.Value.GetProperty("inputSchema").GetProperty("properties");
 
-        // Matching contract (question 260): the words of Outlook's own search box - every word required, each
-        // the beginning of one, in any part of the mail, cut at its marks; quotes for whole words; no
-        // operators. This is what a caller needs BEFORE the call, so it stays on the tool description.
+        // How words match, as in Outlook's own search box. An AI needs it before the call, so it is in the tool's own
+        // description.
         Assert.Contains("Outlook's own search box", description, StringComparison.Ordinal);
         Assert.Contains("any of its parts", description, StringComparison.Ordinal);
         Assert.Contains("beginning of a word", description, StringComparison.Ordinal);
@@ -177,16 +151,15 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("a domain", parameters.GetProperty("to").GetProperty("description").GetString()!, StringComparison.Ordinal);
         Assert.Contains("two places of top", parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!, StringComparison.Ordinal);
 
-        // The retired claims must not come back: words no longer have to share one part, sender and recipients
-        // are searched, a star says nothing any more, and no character is refused.
+        // What a search does not do, so that no text says it does: the words need not be in one part of a mail, sender and
+        // recipients are searched too, and no character is refused.
         Assert.DoesNotContain("same part", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("NOT matched by query", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Allowed characters", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kind=document", description, StringComparison.OrdinalIgnoreCase);
 
-        // Answer or refusal (question 260): what an answer rests on, that a call can take minutes because it waits by
-        // itself, that a refusal is relayed with its reason, that one held back once is called again, that a repair needs the user's yes, and what
-        // is left out or not on this PC and has to be said (275, 284).
+        // What an answer rests on, why a call can take minutes, what to do with a refusal, and what the user has to hear:
+        // that something is not on this PC or was left out.
         string[] rules =
         {
             "answers only when Windows Search holds every mail of the folders searched",
@@ -203,7 +176,7 @@ public sealed class SearchSchemaCiTests
         };
         foreach (string rule in rules)
         {
-            // Each has to survive the client's cut and not merely exist: IndexOf and the budget both count UTF-16 units.
+            // Inside what the client keeps. IndexOf and the limit both count UTF-16 code units.
             int at = description.IndexOf(rule, StringComparison.Ordinal);
             Assert.True(at >= 0, "the description no longer says: " + rule);
             Assert.True(
@@ -212,29 +185,25 @@ public sealed class SearchSchemaCiTests
                 + " drops this rule, which ends at " + (at + rule.Length).ToString(CultureInfo.InvariantCulture) + ": " + rule);
         }
 
-        // No answer calls itself incomplete any more, so nothing may tell an agent to look whether it does.
+        // No answer calls itself incomplete, so nothing may tell an AI to look whether it does.
         foreach (string old in new[] { "degraded", "freshness", "index-only", "coverageGaps", "Inbox or Sent Items" })
         {
             Assert.DoesNotContain(old, searchTool.Value.GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
 
-        // The text inside an attachment is the index's alone, so for new mail it is not searched yet: said where the
-        // argument is chosen.
+        // The text inside an attachment is only in the index, so that of new mail cannot be searched yet. It is said at the
+        // argument that chooses it.
         string attachmentFlagDescription =
             parameters.GetProperty("include_attachment_hits").GetProperty("description").GetString()!;
         Assert.Contains("came in just now is not searched yet", attachmentFlagDescription, StringComparison.Ordinal);
 
-        // Soak fix 16: attachment matching covers EVERY attachment type. The old wording
-        // implied documents only, which is exactly what the Kind='document' filter did -
-        // 22.6% of attachment rows were unmatchable. Attachment hits are separate rows
-        // flagged with isAttachmentHit=true.
+        // Attachments of every kind, and each hit in one is a row of its own.
         Assert.Contains("EVERY attachment type", attachmentFlagDescription, StringComparison.Ordinal);
         Assert.Contains("images, embedded messages, calendar invites", attachmentFlagDescription, StringComparison.Ordinal);
         Assert.Contains("isAttachmentHit=true", attachmentFlagDescription, StringComparison.Ordinal);
         Assert.Contains("drops only those hits", attachmentFlagDescription, StringComparison.Ordinal);
 
-        // Results contract: the id is the currency of every follow-up tool (D39 added
-        // move_mail/archive_mail), and advice is for relaying.
+        // The id of a hit is what the other tools take, and advice is there to be passed on.
         foreach (string followUpTool in new[] { "read", "thread", "save_attachment", "open_in_outlook", "move_mail", "archive_mail" })
         {
             Assert.Contains(followUpTool, description, StringComparison.Ordinal);
@@ -242,16 +211,14 @@ public sealed class SearchSchemaCiTests
 
         Assert.Contains("advice", description, StringComparison.OrdinalIgnoreCase);
 
-        // Truncation is DEFINITE (over-fetch by one) and belongs to the argument that
-        // causes it; the runtime advice repeats it whenever it actually happens
-        // ("Result list capped at N (top); more matches exist ...").
+        // truncated is exact, because the search looks for one hit more than it was asked for. It is said at the argument that
+        // cuts the list.
         string topDescription = parameters.GetProperty("top").GetProperty("description").GetString()!;
         Assert.Contains("truncated=true", topDescription, StringComparison.Ordinal);
         Assert.Contains("1-100", topDescription, StringComparison.Ordinal);
 
-        // Folder scope (soak fix 15): a folder includes its subfolders unless include_subfolders=false. The way folders of a
-        // shared mailbox are found is no longer the caller's concern: a search that cannot tell them apart is refused. What
-        // is: only the folders searched have to be in the index, and one mailbox that cannot be searched refuses all.
+        // A folder brings its subfolders unless the caller says otherwise. Only the folders searched have to be in the index,
+        // and one mailbox that cannot be searched refuses a search over all of them.
         string folderDescription = parameters.GetProperty("folder_id").GetProperty("description").GetString()!;
         Assert.Contains("include_subfolders=false", folderDescription, StringComparison.Ordinal);
         Assert.Contains("Only the folders searched have to be complete in the index", folderDescription, StringComparison.Ordinal);
@@ -262,9 +229,7 @@ public sealed class SearchSchemaCiTests
     }
 
     /// <summary>
-    /// Soak-fix-15 pin: the folder ARGUMENT states one recursion rule (subfolders included
-    /// unless include_subfolders=false), and the flag itself is on the wire as an optional
-    /// boolean defaulting to true.
+    /// A folder brings its subfolders, unless include_subfolders is false, and that argument may be left out.
     /// </summary>
     [Fact]
     public async Task SearchFolderParameter_StatesOneSubfolderRule()
@@ -300,7 +265,6 @@ public sealed class SearchSchemaCiTests
         Assert.Contains("Default true", flagDescription, StringComparison.Ordinal);
         Assert.Contains("that one folder only", flagDescription, StringComparison.Ordinal);
 
-        // Optional argument: an existing caller that never passes it keeps working.
         if (schema.TryGetProperty("required", out JsonElement required))
         {
             foreach (JsonElement entry in required.EnumerateArray())
@@ -311,8 +275,8 @@ public sealed class SearchSchemaCiTests
     }
 
     /// <summary>
-    /// Question 260: an answer that calls itself complete has to say what it does not cover, before the call: words Windows
-    /// Search did not read, and Outlook's own logs. Inside what a client keeps of the description.
+    /// An answer counts as complete, so what it still does not cover is said before the call, inside what a client keeps of the
+    /// description: words that Windows Search did not read, and Outlook's own logs.
     /// </summary>
     [Fact]
     public async Task SearchDescription_SaysWhatACompleteAnswerDoesNotCover()

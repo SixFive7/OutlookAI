@@ -8,52 +8,39 @@ namespace OutlookAI.McpServer.Tests.T3;
 public enum McpToolEffect
 {
     /// <summary>
-    /// Not in <see cref="McpToolWriteClassification.Tools"/>. Deliberately the ZERO value: a tool
-    /// nobody classified is treated as one that writes, and refused under the read-only posture.
+    /// Not in <see cref="McpToolWriteClassification.Tools"/>. It is the value 0, so that a tool nobody classified is treated as
+    /// one that writes.
     /// </summary>
     Unclassified = 0,
 
     /// <summary>
-    /// Changes nothing outside the server process: no mail item or folder, no signature, no
-    /// registry value, no file, nothing on the user's screen. It may attach to Outlook, start it,
-    /// and query the Windows Search index - all reads.
+    /// Changes nothing outside the server's process: no mail, folder, signature, registry value or file, and nothing on the
+    /// user's screen. It may start Outlook and read from it and from the Windows Search index.
     /// </summary>
     ReadOnly = 1,
 
-    /// <summary>Can change something the server process does not own. See each entry's reason.</summary>
+    /// <summary>Can change something outside the server's process; each entry says what.</summary>
     Writes = 2,
 }
 
-/// <summary>One classified tool: what it can do, and the reason, said once.</summary>
+/// <summary>What one tool can do, and why it is classified so.</summary>
 /// <param name="Effect">Whether the tool is read-only.</param>
-/// <param name="Why">One sentence a reviewer can check against the tool's code.</param>
+/// <param name="Why">One sentence to check against the tool's code.</param>
 public sealed record McpToolClassification(McpToolEffect Effect, string Why);
 
 /// <summary>
-/// THE pinned classification of every tool the MCP server exposes, read-only or write-capable -
-/// the one source the test-side client's write gate (Q74 layer 3) consults.
+/// Every tool of the server, as one that only reads or one that can write. <see cref="McpStdioClient"/> goes by it on a read-only
+/// machine.
 /// <para>
-/// <b>Why a list and not the tools' own metadata.</b> The decision asked for the write-capable set
-/// to be derived from the tools' read-only hints if they carried any. Five do: <c>audit_log</c> (Q93),
-/// <c>find_folder</c> (Q136 (ii)), <c>wait_for_result</c>, <c>list_contacts</c> and <c>read_contacts</c>. The wire
-/// carries no <c>readOnlyHint</c> for the rest. Adding them is a change
-/// to what every MCP client of the product sees, which is not this change's to make (raised as a
-/// question in the Q74 report). So: one explicit list, here, and
-/// <c>T1.McpToolWriteClassificationTests</c> fails the build until it names EVERY tool the server
-/// assembly declares and nothing else.
+/// A list of its own, because only five tools have a read-only mark on the wire: <c>audit_log</c>, <c>find_folder</c>,
+/// <c>wait_for_result</c>, <c>list_contacts</c> and <c>read_contacts</c>. <c>T1/McpToolWriteClassificationTests</c> fails until it
+/// names every tool the server has and no other. Until then a new tool is <see cref="McpToolEffect.Unclassified"/>, and refused
+/// like one that writes.
 /// </para>
 /// <para>
-/// <b>A new tool is a deliberate classification, never a default.</b> Until somebody adds it here
-/// the T1 pin is red, and at run time it is <see cref="McpToolEffect.Unclassified"/>, which the
-/// read-only posture refuses exactly like a write. The audit-log reader added for Q93,
-/// <c>audit_log</c>, was the first case: it reads the server's own log and changes nothing, so it
-/// is classified <see cref="McpToolEffect.ReadOnly"/> below, by the edit that landed it with Q74.
-/// </para>
-/// <para>
-/// <b>Read-only means the strict thing.</b> Not "writes no mail" but "changes nothing outside the
-/// server process": the maintainer's workstation is read-only for live tests ALWAYS, and a test that
-/// pops a window over his work or marks his mail read has changed his machine. Hence the three
-/// navigation tools are <see cref="McpToolEffect.Writes"/>.
+/// Read-only means that nothing outside the server changes, not only that no mail is written. A tool that puts a window over
+/// somebody's work, or marks a mail as read, changes their machine, so the three tools that show something in Outlook are
+/// <see cref="McpToolEffect.Writes"/>.
 /// </para>
 /// </summary>
 public static class McpToolWriteClassification
@@ -116,7 +103,7 @@ public static class McpToolWriteClassification
             ["undo_contact_changes"] = new(McpToolEffect.Writes, "puts back what a run of change_contacts did"),
         };
 
-    /// <summary>The phrase every refusal carries, so a run log and the T1 pins can find it.</summary>
+    /// <summary>The words every refusal starts with, for the T1 tests and for somebody who searches a run's log.</summary>
     public const string Refused = "WRITE-CAPABLE MCP TOOL REFUSED";
 
     /// <summary>What <paramref name="tool"/> can do, or <see cref="McpToolEffect.Unclassified"/>.</summary>
@@ -128,16 +115,9 @@ public static class McpToolWriteClassification
     }
 
     /// <summary>
-    /// The refusal for one <c>tools/call</c> under <paramref name="posture"/>, or null to send it.
-    /// Pure, so T1 drives every combination.
-    /// <list type="bullet">
-    /// <item><see cref="StdioWritePosture.ReadOnly"/>: only a <see cref="McpToolEffect.ReadOnly"/>
-    /// tool goes out. A write-capable tool is refused, and so is an unclassified one - a name not in
-    /// the list, a misspelling, a tool added after this list was last read - because nobody has
-    /// shown it changes nothing.</item>
-    /// <item>Any other posture: nothing is refused here. A test guest may write, and a run that did
-    /// not opt in is the CI tier, whose own guards apply.</item>
-    /// </list>
+    /// The refusal of a <c>tools/call</c> under <paramref name="posture"/>, or null to send it. On a read-only machine only a tool
+    /// that is classified as reading goes out; one that is in no list, or misspelled, does not. Under any other posture nothing
+    /// is refused here: a test machine may be written to, and a run without Outlook has its own refusals.
     /// </summary>
     public static string? RefusalFor(StdioWritePosture posture, string? tool)
     {

@@ -16,14 +16,13 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// <summary>
 /// The COM host serves one request at a time, and the others wait for their turn in the server.
 /// <para>
-/// THE DEFECT THIS PINS. Requests used to be sent at once and wait in the pipe with their deadlines
-/// running. A short one, sent behind a long one, came to its deadline while the long one was still being
-/// served, and at a deadline the host is ended: outlook_health's 5 s probe could end a move or a draft in
-/// the middle.
+/// The wait is in the server and not in the pipe, because a request that waits there has its deadline running, and at a deadline
+/// the host is ended. A short request behind a long one, such as the 5 s of outlook_health behind a move, would then end the
+/// host in the middle of that move.
 /// </para>
 /// <para>
-/// No Outlook is involved. The real host process is started, and an injected stand-in answers in the
-/// session's place (<see cref="ComHostFaultInjection"/>), for every operation these tests send.
+/// No Outlook is involved. The real host process is started, and an injected stand-in answers in the session's place
+/// (<see cref="ComHostFaultInjection"/>), for every operation these tests send.
 /// </para>
 /// </summary>
 public sealed class ComHostTurnTests
@@ -66,13 +65,13 @@ public sealed class ComHostTurnTests
         Assert.Equal(0, supervisor.ConsecutiveTimeouts);
     }
 
-    /// <summary>An Outlook that is on its way out has no window any more either, and counts as starting.</summary>
+    /// <summary>"Starting" is also what an Outlook on its way out looks like: it has no window any more.</summary>
     [Theory]
     [InlineData(OutlookLivenessState.NotRunning)]
     [InlineData(OutlookLivenessState.Starting)]
     public async Task AStepOfALookAtAFolder_WithNoOutlookToAsk_StartsNone(OutlookLivenessState outlook)
     {
-        // It goes on beside the tools for a minute or more, and the user can close Outlook in that time.
+        // The look at a folder goes on beside the tools for a minute or more, and the user can close Outlook in that time.
         using ComHostSupervisor supervisor = new(
             allowStartingOutlook: true,
             new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
@@ -113,7 +112,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task WhileAnEarlierRequestHasOutlook_TheLivenessProbeSaysNeitherYesNorNo()
     {
-        // "Not connected" was the answer here, over an Outlook that was at work for this very server.
+        // "No" would say that Outlook is not connected, while it is at work for this very server.
         ComHostSupervisor supervisor = Supervisor(
             ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
         using RemoteComGateway gateway = new(supervisor);
@@ -129,8 +128,8 @@ public sealed class ComHostTurnTests
     }
 
     /// <summary>
-    /// The same Outlook, whose windows answer and whose mailboxes do not come. A tool that waited for them held the lock on
-    /// the list of mailboxes, which outlook_health needs too, so health stood behind it for minutes.
+    /// Outlook's windows answer and the list of its mailboxes does not come. outlook_health needs that list too, and must not
+    /// wait for minutes behind the tool that asked first.
     /// </summary>
     [Fact]
     [Trait("TimeZone", "Machine")]
@@ -178,7 +177,7 @@ public sealed class ComHostTurnTests
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         int? host = supervisor.ChildProcessId;
 
-        // Its turn comes after 3 s of its 5, and it needs 3 more: it leaves at 5, and what it asked ends by itself.
+        // Its turn comes after 3 s of its 5, and it needs 3 more: it gives up at 5, and what it asked ends by itself.
         Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
         Stopwatch waited = Stopwatch.StartNew();
         _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
@@ -193,8 +192,9 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task AChangeThatWaitedLongForItsTurn_IsNotEndedOnWhatIsLeftOfItsTime()
     {
-        // update_draft with a new subject: a read and then the change, on one budget. The read's turn comes after 3 s
-        // of its 5, and the change takes 4: it was ended after 2, in the middle, over an Outlook with nothing wrong.
+        // update_draft with a new subject: a read and then the change, on one budget. The read's turn comes after 3 s of its 5,
+        // and the change takes 4. Held to the 2 s that are left, it would be ended in the middle, over an Outlook with nothing
+        // wrong.
         ComHostSupervisor supervisor = Supervisor(
             ComHostFaultInjection.SessionAnswerKind + ":3000:" + nameof(IOutlookSession.GetAccounts) + ";"
             + ComHostFaultInjection.SessionAnswerKind + ":4000:" + nameof(IOutlookSession.TryDiscardDraft) + AnswersTheRest);
@@ -255,7 +255,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task ARequestCancelledWhileTheHostStarts_IsNeverSent_AndTheNextOneFindsTheHostReady()
     {
-        // Until 2026-12-28 this was a start that had failed, and the repeat of the call was told so.
+        // A start that somebody gave up on has not failed, so the repeat of the call must not be told that it has.
         using ComHostSupervisor supervisor = Supervisor("crash:" + nameof(IOutlookSession.TryCreateNewDraft) + AnswersTheRest);
         using CancellationTokenSource gaveUp = new();
         Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.TryCreateNewDraft), Ample, gaveUp.Token);
@@ -272,9 +272,8 @@ public sealed class ComHostTurnTests
     }
 
     /// <summary>
-    /// A draft whose app gave up while Outlook was making it is still this server's: registered, so
-    /// discard_draft can reach it, and in the audit log. Until 2026-12-28 the cancel ended the service's own
-    /// wait, and the draft stood in Drafts with nobody knowing it.
+    /// A draft whose app gave up while Outlook was making it is still this server's: registered, so that discard_draft can
+    /// reach it, and in the audit log. Otherwise it would stand in Drafts with nobody knowing of it.
     /// </summary>
     [Theory]
     [InlineData("new_draft", nameof(IOutlookSession.TryCreateNewDraft))]
@@ -301,13 +300,13 @@ public sealed class ComHostTurnTests
 
         Assert.Equal(before + 1, DraftLines(tool));
 
-        // Not this server's draft would be refused by name; this one is asked of the stand-in, which has none.
+        // A draft of another server would be refused for that reason. This one is asked of the stand-in, which has none.
         DraftRefusedException refusal = Assert.Throws<DraftRefusedException>(
             () => service.DiscardDraft(ComHostFaultInjection.AnsweredDraftEntryId));
         Assert.NotEqual("not_created_by_this_server", refusal.Reason);
     }
 
-    /// <summary>And the same call again gets that draft, instead of making a second one (question 265).</summary>
+    /// <summary>And the same call again gets that draft, instead of making a second one.</summary>
     [Fact]
     public async Task TheSameCallAfterTheAppGaveUp_GetsTheDraftThatWasMade()
     {
@@ -365,12 +364,9 @@ public sealed class ComHostTurnTests
         Assert.Equal(before + 1, DraftLines("new_draft"));
     }
 
-    // ------------------------------------------------------------------ what comes by itself is waited for (question 267)
+    // ------------------------------------------------------------------ what comes by itself is waited for
 
-    /// <summary>
-    /// Until 2026-12-28 a tool answered "Outlook is starting up, retry in about 25 seconds", also of an Outlook that was
-    /// up a moment later, and the agent had to make the call again.
-    /// </summary>
+    /// <summary>A call waits for an Outlook that is starting, so that the AI does not have to make it again.</summary>
     [Theory]
     [InlineData(OutlookLivenessState.NotRunning)]
     [InlineData(OutlookLivenessState.Starting)]
@@ -390,7 +386,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public void ACallThatHasToAnswerWithinItsLimit_IsToldThatOutlookStarts()
     {
-        // outlook_health, which says so in its report.
+        // As outlook_health, which has 5 s and says in its report that Outlook starts.
         ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*", OutlookLivenessState.Starting);
         using RemoteComGateway gateway = new(supervisor);
         Stopwatch waited = Stopwatch.StartNew();
@@ -401,7 +397,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task AnOutlookThatDoesNotStart_IsSaid_WithTheReason()
     {
-        // "Is being started" was the answer for as long as anybody asked.
+        // "Is being started" would be said for as long as anybody asks.
         ComHostSupervisor supervisor = Supervisor(
             "throw:" + nameof(IOutlookSession.GetProfileName) + AnswersTheRest, OutlookLivenessState.NotRunning);
         using RemoteComGateway gateway = new(supervisor);
@@ -428,7 +424,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task ACall_WaitsForItsTurn_LongerThanItMayTakeItself()
     {
-        // The one in front takes 8 s, and this one may take 5 once it is asked. It was told to come back later.
+        // The one in front takes 8 s, and this one may take 5 once it is asked. The time it waits for its turn does not count.
         ComHostSupervisor supervisor = Supervisor(
             ComHostFaultInjection.SessionAnswerKind + ":8000:" + nameof(IOutlookSession.GetAccounts) + AnswersTheRest);
         using RemoteComGateway gateway = new(supervisor);

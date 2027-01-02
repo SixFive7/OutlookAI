@@ -62,8 +62,8 @@ public sealed class ComHostEndTests
     }
 
     /// <summary>
-    /// An Outlook that another program told to quit does not end before the last one that uses it has let go. The helper did
-    /// not, and every call waited for that Outlook as if it only took a moment.
+    /// An Outlook that was told to quit does not end before the last program that uses it has let go. So the helper lets go:
+    /// otherwise it keeps that Outlook there, and every call waits for an end that never comes.
     /// </summary>
     [Fact]
     public async Task AnOutlookThatCloses_IsLetGoOf_AndTheNextCallFindsAnotherHelper()
@@ -143,8 +143,8 @@ public sealed class ComHostEndTests
     }
 
     /// <summary>
-    /// A crash left nothing in outlook_health and nothing in the start log, and the request it broke off was told the failure
-    /// before it, however long ago that was.
+    /// A crash has to show in outlook_health and in the start log, and the request it broke off is told of that crash, not of
+    /// an earlier failure.
     /// </summary>
     [Fact]
     public async Task AHelperThatCrashes_IsCountedAndLogged_AndItsRequestIsToldThat()

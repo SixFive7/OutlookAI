@@ -6,11 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The lines of an audit log a live test reads to see that an operation was audited (Q154): how many
-/// there were before it, and those added since. The caller names the log - this process's own,
-/// <c>AuditLog.EffectiveLogPath</c>, where the service runs in-process, and the real one only where the
-/// server CHILD wrote the lines - so a class that reads the real log goes on naming it itself, as
-/// <c>T1/AuditLogIsolationTests</c>' list of the classes allowed to requires.
+/// The lines of an audit log that a test reads to see that an operation was audited: how many there were before it, and those
+/// added since. The caller names the log: this process's own (<c>AuditLog.EffectiveLogPath</c>) where the service runs in the
+/// test, and the real one only where the server's own process wrote the lines. So a class that reads the real log names it
+/// itself, and <c>T1/AuditLogIsolationTests</c> can hold the list of the classes that may.
 /// </summary>
 internal static class AuditLines
 {

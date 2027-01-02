@@ -8,10 +8,8 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance: the search and read tools called over REAL
-/// stdio MCP against the built server exe with golden-shape asserts on live data. One
-/// spawned server per test so hit ids stay within their own session cache. May start
-/// Outlook (S7/D17). Output stays content-free for business stores (S4).
+/// The answers of the tools that read, over the wire on real data. Each test has a server of its own, because hit ids hold in
+/// the session that gave them. It may start Outlook. What it prints is counts and times, never anything of a mail.
 /// </summary>
 [Trait("Category", "Live")]
 [Collection(LiveCollections.McpToolShape)]
@@ -34,8 +32,7 @@ public sealed class LiveMcpToolShapeTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-        // --- search: hits with ids, sweep diagnostics (D34: always
-        // fresh - no mode field on the wire in either direction).
+        // --- search: hits with ids, and what the check of new mail did.
         JsonElement search = await client.CallWhenReadyAsync("search", new
         {
             query = _settings.ProbeTerm,
@@ -56,7 +53,7 @@ public sealed class LiveMcpToolShapeTests
         _output.WriteLine($"search: hits={hits.GetArrayLength()} indexMs={search.GetProperty("indexElapsedMs").GetInt64()} "
             + $"sweepMs={sweep.GetProperty("elapsedMs").GetInt64()} folders={sweep.GetProperty("foldersSwept").GetInt32()}");
 
-        // --- read: full golden shape on the first fast hit.
+        // --- read, on the first hit from the index.
         JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 1500 });
         Assert.True(read.GetProperty("entryId").GetString()!.Length >= 48);
         Assert.True(read.TryGetProperty("body", out _));
@@ -68,7 +65,7 @@ public sealed class LiveMcpToolShapeTests
         Assert.Equal(JsonValueKind.Array, attachments.ValueKind);
         _output.WriteLine($"read: locatedVia={read.GetProperty("locatedVia").GetString()} bodyChars={read.GetProperty("bodyTotalChars").GetInt64()}");
 
-        // --- thread: via the hit's conversation id (or the COM fallback via id).
+        // --- thread, by the hit's conversation id, or by the mail where it has none.
         object threadArgs = firstIndexHit.TryGetProperty("conversationId", out JsonElement conv)
             ? new { conversation_id = conv.GetString(), id = hitId, store_id = firstIndexHit.GetProperty("storeId").GetString() }
             : new { id = hitId };
@@ -78,7 +75,7 @@ public sealed class LiveMcpToolShapeTests
         Assert.True(threadSource is "index" or "com");
         _output.WriteLine($"thread: source={threadSource} members={thread.GetProperty("hits").GetArrayLength()} ms={thread.GetProperty("elapsedMs").GetInt64()}");
 
-        // --- save_attachment: find a mail with attachments, save the first one.
+        // --- save_attachment, of the first mail that has one.
         JsonElement withAttachments = await client.CallWhenReadyAsync("search", new
         {
             has_attachments = true,
@@ -123,7 +120,7 @@ public sealed class LiveMcpToolShapeTests
         _output.WriteLine("save_attachment: file exists=true");
         File.Delete(savedPath!);
 
-        // --- clean shutdown (no leaked processes per agent session).
+        // --- The server ends with its client, so that no chat leaves one behind.
         Assert.True(await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(30)), "server must exit on stdin close");
     }
 
@@ -137,8 +134,7 @@ public sealed class LiveMcpToolShapeTests
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromMinutes(6), environment: null, McpStdioClient.OutlookReachingToolsAllowed);
 
-        // --- outlook_health (the merged diagnostics tool, D37): index freshness block
-        // with the per-store frontier rows and advice the old index_status carried.
+        // --- outlook_health: what the index holds, per mailbox.
         JsonElement status = await client.CallToolAsync("outlook_health", new { });
         JsonElement index = status.GetProperty("index");
         Assert.True(index.GetProperty("provider").GetString() is "OleDb" or "AdodbCom");
@@ -147,7 +143,7 @@ public sealed class LiveMcpToolShapeTests
         Assert.True(status.GetProperty("advice").GetArrayLength() >= 1);
         _output.WriteLine($"outlook_health: perStore={index.GetProperty("perStore").GetArrayLength()}");
 
-        // --- list_accounts: the profile's accounts, delegates distinct, flags present.
+        // --- list_accounts: every account, and the shared mailboxes marked as such.
         JsonElement accounts = await client.CallToolAsync("list_accounts", new { });
         Assert.Equal(_settings.ExpectedStoreDisplayNames.Count, accounts.GetProperty("accounts").GetArrayLength());
         JsonElement stores = accounts.GetProperty("stores");
@@ -167,7 +163,7 @@ public sealed class LiveMcpToolShapeTests
         _output.WriteLine($"list_accounts: stores={stores.GetArrayLength()} delegates={delegates}");
         Assert.Equal(_settings.ExpectedDelegateStoreDisplayNames.Count, delegates);
 
-        // --- list_folders scoped to the test hub (full tree, one page).
+        // --- list_folders of the hub.
         JsonElement folders = await client.CallToolAsync("list_folders", new
         {
             store_id = WireIds.StoreId(_settings.TestHubStoreDisplayName),
@@ -179,7 +175,7 @@ public sealed class LiveMcpToolShapeTests
         Assert.True(folders.GetProperty("folderTotal").GetInt32() >= storeFolders.GetArrayLength());
         _output.WriteLine($"list_folders: folders={storeFolders.GetArrayLength()} total={folders.GetProperty("folderTotal").GetInt32()}");
 
-        // Offset paging over the wire: offset=1 = the same stable order minus the first folder.
+        // offset=1 gives the same list without its first folder.
         JsonElement page1 = await client.CallToolAsync("list_folders", new
         {
             store_id = WireIds.StoreId(_settings.TestHubStoreDisplayName),

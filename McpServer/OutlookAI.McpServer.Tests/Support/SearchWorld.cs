@@ -14,9 +14,9 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// A made-up profile for a search from end to end (question 260). What Outlook holds and what the Windows index holds are two
-/// lists per folder, which a test fills and changes apart from each other, also between two steps of one search
-/// (<see cref="Before"/>). The service under it is the product's own.
+/// A made-up profile for a search from end to end. What Outlook holds and what the Windows index holds are two lists per
+/// folder, which a test fills and changes apart from each other, also between two steps of one search (<see cref="Before"/>).
+/// The service under it is the product's own.
 /// <para>
 /// The index answers the statements the product writes: the store list, the count per folder, one folder's rows, the newest mail
 /// and the search. A mail is a match when its subject or its whole text holds <see cref="Word"/>, or when the search asks for
@@ -223,10 +223,10 @@ internal sealed class SearchWorld
     /// <summary>
     /// Called before every step with its name and how often it was taken: <c>sweep</c> (new mail read from Outlook),
     /// <c>folders</c> (a mailbox's folders counted in Outlook), <c>places</c> (the index's list of the mailboxes it holds),
-    /// <c>count</c> (the index counted per folder), <c>search</c>,
-    /// <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index), <c>open</c> (some drafts
-    /// opened), <c>conversation</c> (a mail's conversation read by Outlook), <c>find</c> (the mail of a hit looked for),
-    /// <c>make</c> (a folder made) and <c>move</c> (one mail moved).
+    /// <c>count</c> (the index counted per folder), <c>older</c> (the same, of the mail before or after a moment),
+    /// <c>search</c>, <c>mails</c> and <c>entries</c> (one folder read mail by mail, from Outlook and from the index),
+    /// <c>open</c> (some drafts opened), <c>conversation</c> (a mail's conversation read by Outlook), <c>find</c> (the mail of
+    /// a hit looked for), <c>make</c> (a folder made) and <c>move</c> (one mail moved).
     /// </summary>
     internal Action<string, int>? Before { get; set; }
 

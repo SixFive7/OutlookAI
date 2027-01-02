@@ -5,13 +5,11 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Runs operations straight against a stand-in session - no COM host, no pipe, no budget layer -
-/// where the product has <c>ComGateway</c>. The one copy for every suite that drives the product
-/// over a fabricated <see cref="IOutlookSession"/> (Q154).
+/// Runs operations straight on a stand-in <see cref="IOutlookSession"/>, where the product has <c>ComGateway</c>: no COM host,
+/// no pipe and no time limits.
 /// <para>
-/// Two positions besides "connected": <c>connected: false</c> reports Outlook as not connected
-/// while it still runs what it is given, for a path that must decide without asking Outlook; and
-/// <see cref="Down"/> refuses every operation the way an Outlook that does not answer is refused.
+/// With <c>connected: false</c> Outlook reads as not connected and still runs what it is given, for code that has to decide
+/// without asking Outlook. With <see cref="Down"/> every operation is refused, as by an Outlook that does not answer.
 /// </para>
 /// </summary>
 internal sealed class DirectGateway : IComGateway

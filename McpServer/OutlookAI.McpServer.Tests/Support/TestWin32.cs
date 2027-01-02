@@ -7,18 +7,15 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The Win32 calls the live tests make that the product does not, declared once: the screen capture's and
-/// the visible-window census's, and those the pane tests, the compose probe and the restart helper each
-/// declared for themselves (the code-sharing refactor's S5a, the survey's A09). The window calls the product
-/// makes too are Core's <see cref="NativeWindows"/>, which the tests call; a call one test file alone makes
-/// stays in that file.
+/// The Win32 calls of the tests that the product does not make. The product's own are in <see cref="NativeWindows"/>, which the
+/// tests use too, and a call that one test file alone makes is in that file.
 /// </summary>
 internal static class TestWin32
 {
     /// <summary>DwmGetWindowAttribute's window frame as drawn, a <see cref="NativeWindows.RECT"/>.</summary>
     internal const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 
-    /// <summary>Non-zero when DWM cloaks the window: drawn nowhere, though IsWindowVisible says TRUE.</summary>
+    /// <summary>Non-zero when DWM cloaks the window: drawn nowhere, though IsWindowVisible says it is visible.</summary>
     internal const int DWMWA_CLOAKED = 14;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -37,15 +34,15 @@ internal static class TestWin32
 
     /// <summary>
     /// The count by which Windows keeps the time of the last key or click. <c>Environment.TickCount</c> is another one: up to
-    /// 16 ms ahead of it (.NET 11.0.1, 2026-12-30), and without the time the machine slept.
+    /// 16 ms ahead of it (seen with .NET 11.0.1), and without the time the machine slept.
     /// </summary>
     [DllImport("kernel32.dll")]
     internal static extern int GetTickCount();
 
     /// <summary>
-    /// Asks for the foreground for a window the way a program a person clicked would have it: attached to the input of
-    /// whatever has it now, so Windows' foreground lock lets the window have it. Whether it got it is
-    /// <see cref="GetForegroundWindow"/>'s to say.
+    /// Asks for the foreground for a window the way a program a person clicked would have it: attached to the input of whatever
+    /// has it now, because Windows' foreground lock refuses it otherwise. <see cref="GetForegroundWindow"/> says whether the
+    /// window got it.
     /// </summary>
     internal static void TakeForeground(IntPtr window)
     {

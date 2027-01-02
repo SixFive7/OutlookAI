@@ -6,16 +6,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The stdio tier's audit-log guard, tested rather than trusted (Q86, Q93): <see cref="McpStdioClient"/>
-/// refuses to send a <c>tools/call</c> the server would answer by writing the machine's REAL audit
-/// log - or by reading it, which is what <c>audit_log</c> does - unless the test declared contact
-/// with the machine's own data.
+/// <see cref="McpStdioClient"/> refuses a call for which the server would write or read the machine's real audit log, unless the
+/// test declared that it reaches the machine's own data.
 /// <para>
-/// Built so that a BROKEN guard still cannot leak a line. The end-to-end refusal uses an id that
-/// the guard refuses (it is not a hit id) but the server would reject at id resolution if it ever
-/// received it - so the failure mode of a regression is a red test, not a line in the real log.
-/// The case the guard exists for, a well-formed raw EntryID, is pinned through the pure predicate
-/// without starting a server at all.
+/// A test here that fails leaves nothing in that log: the ids it sends are refused by the server too, before it writes or reads
+/// anything. The id of a real mail, which the server would write down, is only given to the check itself, without a server.
 /// </para>
 /// </summary>
 public sealed class StdioClientAuditLogGuardTests
@@ -28,8 +23,7 @@ public sealed class StdioClientAuditLogGuardTests
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
             () => client.CallToolAsync("discard_draft", new { id = "not-a-hit-id" }));
 
-        // The message has to name the tool, the resource and the way out, or the next person to
-        // meet it deletes the guard instead of moving the test.
+        // The refusal names the tool, the log and the way out, so that whoever meets it moves the test and keeps the check.
         Assert.Contains("discard_draft", refused.Message, StringComparison.Ordinal);
         Assert.Contains("audit log", refused.Message, StringComparison.Ordinal);
         Assert.Contains("T1", refused.Message, StringComparison.Ordinal);
@@ -39,9 +33,7 @@ public sealed class StdioClientAuditLogGuardTests
     [Fact]
     public async Task AnUndeclaredClient_RefusesAuditLog_BeforeSendingIt()
     {
-        // audit_log READS the log, which for a server this tier starts is the machine's real one.
-        // The arguments are ones the server would itself refuse at validation (a hit id), so even
-        // a broken guard could not make this test read the real log.
+        // The server itself refuses a hit id here, so the real log is not read even if this client sent the call.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -55,8 +47,7 @@ public sealed class StdioClientAuditLogGuardTests
     [Fact]
     public async Task AnUndeclaredClient_StillSendsADiscardOfAHitId()
     {
-        // Narrow, like the mailbox guard: a hit id fails id resolution in a fresh server, before
-        // the registry check and before anything is audited, and the CI-safe pins rely on it.
+        // A new server knows no hit, so this call ends before anything is written. Tests without Outlook are built on that.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
         JsonElement result = await client.CallToolAsync("discard_draft", new { id = "h424242" });
@@ -89,8 +80,7 @@ public sealed class StdioClientAuditLogGuardTests
     [Fact]
     public void ThePredicate_RefusesAuditLog_WhateverItsArguments()
     {
-        // By name: every audit_log call that passes validation reads the real log, and which ones
-        // pass is the server's judgement, not this client's.
+        // By its name alone: which arguments the server accepts is not for this client to judge.
         Assert.NotNull(McpStdioClient.DescribeAuditLogContact("audit_log", default));
         Assert.NotNull(McpStdioClient.DescribeAuditLogContact("audit_log", JsonSerializer.SerializeToElement(new { top = 1 })));
         Assert.NotNull(McpStdioClient.DescribeAuditLogContact("audit_log", JsonSerializer.SerializeToElement(new { entry_id = "h12" })));

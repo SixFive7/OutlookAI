@@ -7,11 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Phase-7 live wire proof over real stdio MCP: the search has-more contract
-/// (truncated=true is DEFINITE - over-fetch-by-one) demonstrated on the real index
-/// against the tiny test-hub store, both directions (D34: searches are always fresh;
-/// the idle hub yields no sweep additions, so the truncation math is index-driven.
-/// S4: only counts/flags asserted).
+/// Two things over the wire on a real machine: truncated says exactly whether there are more hits than were asked for, on the hub,
+/// which holds fewer than a hundred mails; and outlook_health reports the version of Outlook and its settings.
 /// </summary>
 [Trait("Category", "Live")]
 [Collection(LiveCollections.McpToolShape)]
@@ -27,8 +24,7 @@ public sealed class Phase7LiveMcpToolShapeTests
         LiveTestSettings settings = LiveTestSettings.Load();
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-        // The hub store holds a small double-digit mail corpus:
-        // top=1 must cut the list and say so.
+        // The hub has more than one mail, so one hit is not all.
         JsonElement capped = await client.CallWhenReadyAsync("search", new
         {
             store_id = WireIds.StoreId(settings.TestHubStoreDisplayName),
@@ -38,21 +34,19 @@ public sealed class Phase7LiveMcpToolShapeTests
         Assert.Equal(1, capped.GetProperty("hits").GetArrayLength());
         Assert.True(capped.GetProperty("truncated").GetBoolean(),
             "top=1 on the multi-item hub store must report truncated=true");
-        // The has-more advice must accompany the flag (agent-facing next step).
+        // The advice says what to do about it.
         bool adviceMentionsTop = capped.GetProperty("advice").EnumerateArray()
             .Any(a => a.GetString()!.Contains("top", StringComparison.OrdinalIgnoreCase));
         Assert.True(adviceMentionsTop, "truncated results must carry raise-top/narrow advice");
 
-        // top=100 fits the whole hub corpus: no truncation.
+        // A hundred is more than the hub holds.
         JsonElement uncapped = await client.CallWhenReadyAsync("search", new
         {
             store_id = WireIds.StoreId(settings.TestHubStoreDisplayName),
             top = 100,
         });
 
-        // Out of range, the failure says where the hits came from - counted by store, tier and
-        // folder, never a subject. On OutlookAI-Indexed (2026-10-03) this returned 100 for a hub of
-        // 68 (56 dated and 12 contacts) and said nothing else.
+        // With another number the failure says where the hits came from, in counts, never with a subject.
         JsonElement hits = uncapped.GetProperty("hits");
         int hubCount = hits.GetArrayLength();
         Assert.True(hubCount >= 2 && hubCount <= 99,
@@ -61,7 +55,7 @@ public sealed class Phase7LiveMcpToolShapeTests
             "the whole hub corpus fits in top=100 - truncated must be false");
     }
 
-    /// <summary>The hits counted by store, tier, folder and item class - never a subject.</summary>
+    /// <summary>The hits counted by mailbox, source, folder and kind of item, without a subject.</summary>
     private static string DescribeHitShape(JsonElement hits) =>
         string.Join(", ", hits.EnumerateArray()
             .GroupBy(h => $"{Field(h, "store")}|{Field(h, "source")}|{Field(h, "folder")}|{Field(h, "itemClass")}", StringComparer.Ordinal)
@@ -83,9 +77,7 @@ public sealed class Phase7LiveMcpToolShapeTests
 
         JsonElement report = await client.CallToolAsync("outlook_health", new { });
 
-        // Machine facts that hold regardless of Outlook's running state at this point
-        // in the suite: classic Outlook installed (16.x), WSearch automatic, audit
-        // writable, tuning managed (Phase-6 add-in state).
+        // What holds on this machine whether Outlook runs or not. tuning.managed is true where the add-in has run.
         Assert.StartsWith("16.", report.GetProperty("outlook").GetProperty("version").GetString(), StringComparison.Ordinal);
         Assert.Equal("automatic", report.GetProperty("index").GetProperty("wSearchStartMode").GetString());
         Assert.True(report.GetProperty("audit").GetProperty("writable").GetBoolean());

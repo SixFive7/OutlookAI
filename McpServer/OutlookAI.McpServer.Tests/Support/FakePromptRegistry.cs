@@ -5,9 +5,8 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// In-memory <see cref="IPromptRegistry"/>. Case-insensitive on both key and value names,
-/// like the registry, and able to fail on demand so the store's failure paths are reachable.
-/// The one copy (Q154).
+/// An <see cref="IPromptRegistry"/> in memory. Names of keys and values are case-insensitive, as in the registry, and a read
+/// or a write can be made to fail, to reach what the store does then.
 /// </summary>
 internal sealed class FakePromptRegistry : IPromptRegistry
 {

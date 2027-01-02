@@ -4,10 +4,7 @@ using System.Reflection;
 
 namespace OutlookAI.McpServer.Tests;
 
-/// <summary>
-/// The arguments a <see cref="DispatchProxy"/> stand-in receives, as the stand-ins for
-/// <c>IOutlookSession</c> fill them in. The one copy (Q154).
-/// </summary>
+/// <summary>The arguments a <see cref="DispatchProxy"/> stand-in for <c>IOutlookSession</c> receives.</summary>
 internal static class ProxyArgs
 {
     /// <summary>Sets the out parameter named <paramref name="name"/>, where <paramref name="method"/> has one.</summary>

@@ -6,10 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// xunit traits and attribute arguments read from metadata, for the checks that inventory the
-/// suite's own tests. Read through <see cref="CustomAttributeData"/> because xunit's
-/// <see cref="TraitAttribute"/> exposes no Name or Value: its constructor arguments are the only
-/// place the pair exists. The one copy (Q154).
+/// xunit's traits and attribute arguments, for the tests that make a list of the other tests. Read as
+/// <see cref="CustomAttributeData"/>, because <see cref="TraitAttribute"/> has no property for its name or its value.
 /// </summary>
 internal static class Traits
 {
@@ -35,9 +33,8 @@ internal static class Traits
     }
 
     /// <summary>
-    /// The string argument of the first attribute named <paramref name="attributeName"/> (a type
-    /// name, such as <c>CollectionAttribute</c>) on <paramref name="type"/> that takes exactly one; null
-    /// when there is none.
+    /// The string argument of the first attribute with this type name (such as <c>CollectionAttribute</c>) on
+    /// <paramref name="type"/> that takes exactly one; null when there is none.
     /// </summary>
     public static string? SingleAttributeArgument(Type type, string attributeName)
     {

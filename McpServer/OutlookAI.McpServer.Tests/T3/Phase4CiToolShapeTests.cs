@@ -6,11 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the Phase-4 draft tools: the four tools are advertised over real
-/// stdio MCP and argument validation reaches the caller as structured error JSON
-/// without Outlook or an index. The full write-path pass over live data (draft in
-/// Drafts, signature, threading, audit lines) is in
-/// <see cref="Phase4LiveMcpToolShapeTests"/> (Category=Live).
+/// The tools that make a draft as an AI app gets them: that they are there, and their refusals for bad arguments, which come
+/// before Outlook is asked. The drafts they make are in <see cref="Phase4LiveMcpToolShapeTests"/>.
 /// </summary>
 public sealed class Phase4CiToolShapeTests
 {
@@ -31,9 +28,8 @@ public sealed class Phase4CiToolShapeTests
     public async Task NewDraft_BlankAccount_ReturnsStructuredErrorJson()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        // The first drafting call of a server process is answered with the user's writing
-        // rules instead of the work (WritingRulesGate). Spend it here; the subject of this
-        // test is the argument validation behind it.
+        // The first drafting call of every server is refused with the user's writing rules. This takes that one, so that the
+        // next meets the check of its arguments.
         await client.PrimeWritingRulesGateAsync();
 
         JsonElement result = await client.CallToolAsync("new_draft", new

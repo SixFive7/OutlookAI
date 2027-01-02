@@ -9,12 +9,8 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the Phase-3 tools: open_in_outlook,
-/// goto_folder and show_search_results called over REAL stdio
-/// MCP against the built server exe with golden-shape asserts. All UI targets the
-/// test-hub store (S2/S5). The test uses its own COM session to verify/close windows
-/// the server opened on its behalf (closing test-caused windows is allowed, S7) and to
-/// clear the search UI afterwards. Output stays content-free for business stores (S4).
+/// goto_folder, open_in_outlook and show_search_results over the wire, on the hub in a real Outlook. The test looks through an
+/// Outlook session of its own whether the window is there, and closes only what the server opened for it.
 /// </summary>
 [Trait("Category", "Live")]
 [Collection(LiveCollections.McpToolShape)]
@@ -36,14 +32,13 @@ public sealed class Phase3LiveMcpToolShapeTests
     {
         string hub = _settings.TestHubStoreDisplayName;
 
-        // The session budget bounds EVERY read and write for this client's whole lifetime.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromMinutes(6),
             environment: null,
             McpStdioClient.OutlookReachingToolsAllowed);
         using OutlookComSession session = OutlookComSession.Connect(allowStartingOutlook: true);
 
-        // --- goto_folder: golden shape + explorer folder path.
+        // --- goto_folder: the folder that Outlook shows is in the hub.
         JsonElement gone = await client.CallToolAsync("goto_folder", new { store_id = WireIds.StoreId(hub) });
         Assert.True(gone.GetProperty("displayed").GetBoolean());
         string? explorerPath = gone.GetProperty("explorerFolderPath").GetString();
@@ -51,12 +46,12 @@ public sealed class Phase3LiveMcpToolShapeTests
         Assert.StartsWith("\\\\" + hub, explorerPath!, StringComparison.OrdinalIgnoreCase);
         _output.WriteLine($"goto_folder: displayed=true pathInHub=true");
 
-        // --- open_in_outlook: a hub mail, display it, verify + close the Inspector. Taken from a search; where the
-        // index does not hold the hub, which refuses that search, by the EntryID Outlook gives.
+        // --- open_in_outlook: a mail of the hub gets a window, which is closed again. The mail comes from a search, or from
+        // Outlook where the index does not hold the hub, because there the search is refused.
         string? mailId;
         if (LiveSearches.IndexHoldsTheHub(_settings))
         {
-            // Skip test artifacts: an earlier test's deleted item can still have its index row.
+            // Not a test's own mail: one that was deleted can still be in the index.
             JsonElement search = await client.CallWhenReadyAsync("search", new { store_id = WireIds.StoreId(hub), include_attachment_hits = false, top = 10 });
             mailId = search.GetProperty("hits").EnumerateArray()
                 .Where(hit => !LiveOutlookTestMailer.MentionsSubjectTag(hit.TryGetProperty("subject", out JsonElement subject) ? subject.GetString() : null))
@@ -96,7 +91,7 @@ public sealed class Phase3LiveMcpToolShapeTests
             session.TryCloseInspectorByEntryId(entryId, out _);
         }
 
-        // --- show_search_results: drive the search UI (nonsense query - nothing shown).
+        // --- show_search_results, with a word that no mail has.
         JsonElement shown = await client.CallToolAsync("show_search_results", new
         {
             query = "OutlookAiMcpNoSuchTerm7391",
@@ -109,10 +104,8 @@ public sealed class Phase3LiveMcpToolShapeTests
         await Task.Delay(500);
         session.TryClearSearch(out _);
 
-        // --- D35 cross-assert over the SAME wire: the show_search_results advice must
-        // exactly track health's effective tuning.uiSearchBackend (machine-agnostic:
-        // whichever state the machine is in, advice presence has to match it; the
-        // both-states flip proof is T2 LiveUiSearchBackendTests).
+        // The note about other results has to be there exactly when outlook_health says that Outlook's own search asks the
+        // mail server, whichever it is on this machine. T2/LiveUiSearchBackendTests tries both.
         JsonElement health = await client.CallToolAsync("outlook_health", new { });
         string? backend = health.GetProperty("tuning").GetProperty("uiSearchBackend").GetString();
         bool hasAdvice = shown.TryGetProperty("advice", out JsonElement advice)

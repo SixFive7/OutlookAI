@@ -7,16 +7,10 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Wire pins for soak fix batch C: the two NEW tools - update_draft and
-/// discard_draft - plus the attachments parameter on all five draft tools. CI-safe:
-/// tools/list schema and description assertions, and structured-error calls whose
-/// arguments are rejected BEFORE any COM work (unknown hit id, bad paths, empty
-/// request), so nothing here needs Outlook.
+/// update_draft and discard_draft as an AI app gets them, and the attachments of every tool that makes or changes a draft: their
+/// arguments, what the descriptions have to say, and the refusals that come before Outlook is asked. No Outlook is needed.
 /// <para>
-/// The description pins are not decoration. discard_draft is the only mail-deleting
-/// tool in the product (S1 v3), so its advertised text must state both what it can
-/// reach and what it can never reach - an agent that reads "delete a draft" and nothing
-/// else would form the wrong model of the guardrail.
+/// discard_draft is the one tool that deletes a mail, so its description has to say what it can reach and what it never can.
 /// </para>
 /// </summary>
 public sealed class SoakBatchCCiToolShapeTests
@@ -28,7 +22,7 @@ public sealed class SoakBatchCCiToolShapeTests
 
     public static TheoryData<string> AllDraftToolNames => new(AllDraftTools);
 
-    // ------------------------------------------------------------------ C3: attachments
+    // ------------------------------------------------------------------ attachments
 
     [Theory]
     [MemberData(nameof(AllDraftToolNames))]
@@ -47,9 +41,9 @@ public sealed class SoakBatchCCiToolShapeTests
         string hint = attachments.GetProperty("description").GetString()!;
         Assert.Contains("ABSOLUTE", hint, StringComparison.Ordinal);
         Assert.Contains("no folder restriction", hint, StringComparison.Ordinal);
-        // Fail-closed whole-set semantics must be advertised, not discovered.
+        // One bad path and nothing is attached: an AI has to know that before it calls.
         Assert.Contains("NOTHING is attached", hint, StringComparison.Ordinal);
-        // So must the paths Outlook crashes on or will not attach (Q157 (a), measured 2026-11-18).
+        // The paths that crash Outlook or that it does not attach.
         Assert.Contains(@"a path starting with \\?\", hint, StringComparison.Ordinal);
         Assert.Contains("named after a Windows device (CON", hint, StringComparison.Ordinal);
         Assert.Contains("an alternate data stream", hint, StringComparison.Ordinal);
@@ -59,9 +53,8 @@ public sealed class SoakBatchCCiToolShapeTests
     [MemberData(nameof(AllDraftToolNames))]
     public async Task Attachments_QuestionMarkPath_IsRejectedBeforeAnyComWork_GivingTheOrdinaryPath(string toolName)
     {
-        // A \\?\ path crashed OUTLOOK.EXE inside Attachments.Add on the test guest, whatever the file was
-        // called (2026-11-18). The file here exists and is readable, which is exactly the path that used to
-        // pass every check and reach Outlook.
+        // Attachments.Add in Outlook crashes on a \\?\ path, whatever the file is called. The file is there and can be read, so
+        // only the check of its path can refuse it.
         string file = Path.Combine(Path.GetTempPath(), "outlookai-ci-question-mark-" + Guid.NewGuid().ToString("N") + ".txt");
         File.WriteAllText(file, "a file the draft tools must refuse to hand Outlook through \\\\?\\");
         try
@@ -89,9 +82,8 @@ public sealed class SoakBatchCCiToolShapeTests
     public async Task Attachments_RelativePath_IsRejectedBeforeAnyComWork_NamingThePath(string toolName)
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        // The first drafting call of a server process is answered with the user's writing
-        // rules instead of the work (WritingRulesGate). These arguments carry a body, so spend
-        // that rejection first; the subject here is the attachment path check behind it.
+        // The first drafting call of every server is refused with the user's writing rules. This takes that one, so that the
+        // next meets the check of its paths.
         await client.PrimeWritingRulesGateAsync();
 
         JsonElement result = await client.CallToolAsync(toolName, ArgumentsFor(toolName, new[] { "documents\\offer.pdf" }));
@@ -117,7 +109,7 @@ public sealed class SoakBatchCCiToolShapeTests
         JsonElement result = await client.CallToolAsync(toolName, ArgumentsFor(toolName, new[] { missingA, missingB }));
 
         string message = result.GetProperty("error").GetProperty("message").GetString()!;
-        // BOTH are named: one retry fixes everything, instead of a bad-path whack-a-mole.
+        // Both are named, so that one more call can put everything right.
         Assert.Contains(missingA, message, StringComparison.Ordinal);
         Assert.Contains(missingB, message, StringComparison.Ordinal);
         Assert.Contains("no such file", message, StringComparison.Ordinal);
@@ -137,7 +129,7 @@ public sealed class SoakBatchCCiToolShapeTests
         Assert.Contains("is a directory", message, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ C1: update_draft
+    // ------------------------------------------------------------------ update_draft
 
     [Fact]
     public async Task UpdateDraft_Schema_RequiresOnlyId_AndOffersTheRevisableParts()
@@ -171,32 +163,30 @@ public sealed class SoakBatchCCiToolShapeTests
 
         string description = (await GetToolAsync(client, "update_draft")).GetProperty("description").GetString()!;
 
-        // The body contract: replace the draft region, keep signature + quote.
+        // The body is replaced; the signature and the quoted mail stay.
         Assert.Contains("REPLACED, NOT APPENDED", description, StringComparison.Ordinal);
         Assert.Contains("signature", description, StringComparison.Ordinal);
         Assert.Contains("quoted original", description, StringComparison.Ordinal);
 
-        // The recipient contract - explicitly contrasted with the creators' append, since
-        // an agent carrying that habit over would silently drop recipients.
+        // Recipients are replaced too. The tools that make a draft add them, and an AI that expects the same here would drop
+        // recipients without knowing it.
         Assert.Contains("RECIPIENTS ARE REPLACED", description, StringComparison.Ordinal);
         Assert.Contains("pass the full new list", description, StringComparison.Ordinal);
 
-        // The attachment contract.
+        // Attachments are added.
         Assert.Contains("ATTACHMENTS ARE ADDED", description, StringComparison.Ordinal);
         Assert.Contains("remove_attachments", description, StringComparison.Ordinal);
 
-        // Preconditions + the token interlock.
+        // Only a draft can be changed, and a code to send it holds for the draft as it was.
         Assert.Contains("UNSENT", description, StringComparison.Ordinal);
         Assert.Contains("confirm_token", description, StringComparison.Ordinal);
         Assert.Contains("NOTHING IS SENT", description, StringComparison.Ordinal);
 
-        // D47: signature images survive, and the one case that cannot is named together
-        // with its remedy - a limitation an agent may not discover by accident.
+        // The pictures of a signature stay. Where they cannot, the text says when that is and how it shows.
         Assert.Contains("SIGNATURE IMAGES survive a revision", description, StringComparison.Ordinal);
         Assert.Contains("older version of this server", description, StringComparison.Ordinal);
         Assert.Contains("inlineImagesDropped reports it", description, StringComparison.Ordinal);
 
-        // The retired admission ("images may be lost", with no remedy) must not come back.
         Assert.DoesNotContain("images are not preserved", description, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -247,8 +237,7 @@ public sealed class SoakBatchCCiToolShapeTests
         JsonElement result = await client.CallToolAsync(
             "update_draft", new { id = "h424242", signature = "OutlookAI-NoSuchSignature-CI" });
 
-        // Q157 (a): the refusal update_draft shares with the draft creators - its own type, the
-        // machine-readable reason, the draft untouched - and it comes before the id is even resolved.
+        // The same refusal as of the tools that make a draft. It comes before the id is looked up.
         JsonElement error = result.GetProperty("error");
         Assert.Equal("SignatureRefused", error.GetProperty("type").GetString());
         Assert.Equal("signature_not_usable", error.GetProperty("reason").GetString());
@@ -268,7 +257,7 @@ public sealed class SoakBatchCCiToolShapeTests
         Assert.Contains("Unknown id", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------------ C2: discard_draft
+    // ------------------------------------------------------------------ discard_draft
 
     [Fact]
     public async Task DiscardDraft_Schema_TakesExactlyOneRequiredId()
@@ -290,25 +279,23 @@ public sealed class SoakBatchCCiToolShapeTests
 
         string description = (await GetToolAsync(client, "discard_draft")).GetProperty("description").GetString()!;
 
-        // The DESTRUCTIVE warning, like manage_signature's.
         Assert.Contains("DESTRUCTIVE", description, StringComparison.Ordinal);
 
-        // The three conditions of the S1 v3 guardrail.
+        // The three conditions for a draft that it deletes.
         Assert.Contains("THIS server session", description, StringComparison.Ordinal);
         Assert.Contains("UNSENT", description, StringComparison.Ordinal);
         Assert.Contains("Drafts folder", description, StringComparison.Ordinal);
 
-        // What it can NEVER reach - stated positively so the agent cannot mis-model it.
+        // What it never reaches.
         Assert.Contains("CAN NEVER TOUCH", description, StringComparison.Ordinal);
         Assert.Contains("already sent", description, StringComparison.Ordinal);
         Assert.Contains("Deleted Items", description, StringComparison.Ordinal);
         Assert.Contains("cannot delete permanently", description, StringComparison.Ordinal);
 
-        // Soft delete + reversibility, the D39 contract shape.
+        // It can be undone: the draft goes to Deleted Items, and move_mail brings it back.
         Assert.Contains("SOFT delete", description, StringComparison.Ordinal);
         Assert.Contains("move_mail", description, StringComparison.Ordinal);
 
-        // No silent no-op.
         Assert.Contains("never silently does nothing", description, StringComparison.Ordinal);
     }
 
@@ -324,20 +311,14 @@ public sealed class SoakBatchCCiToolShapeTests
         Assert.Contains("Unknown id", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
     }
 
-    // The registry refusal of a raw EntryID this server never created used to be pinned HERE,
-    // over stdio, and that pin wrote to the machine's real audit log on every run: the refusal is
-    // audited (every refusal is - "discard_draft_refused"), and the server child is a shipped
-    // process that nothing may redirect. Its 96 'A's were among the fake EntryIDs counted in the
-    // maintainer's log (Q86). It moved in-process, where the audit redirect applies:
-    // T1/DraftValidationTests pins the refusal at the service AND at the tool layer, through the
-    // same GuardAsync mapping the server runs. McpStdioClient now refuses to send such a call
-    // from this tier at all.
+    // The refusal for an EntryID that the server did not make is tested in the test's own process, by T1/DraftValidationTests:
+    // over the wire the server would write it into the machine's real audit log. McpStdioClient refuses to send such a call.
 
     // ------------------------------------------------------------------ helpers
 
     private static string TypeOf(JsonElement property)
     {
-        // The SDK emits either "type":"array" or a nullable union ["array","null"].
+        // The MCP package writes "array", or ["array","null"] for an argument that may be null.
         JsonElement type = property.GetProperty("type");
         return type.ValueKind == JsonValueKind.Array
             ? type.EnumerateArray().Select(t => t.GetString()!).First(t => t != "null")
@@ -375,7 +356,7 @@ public sealed class SoakBatchCCiToolShapeTests
 
 internal static class JsonElementDescriptionExtensions
 {
-    /// <summary>Reads a string property, failing loudly when it is absent.</summary>
+    /// <summary>A text property. Throws when it is null.</summary>
     internal static string GetString2(this JsonElement element, string propertyName)
     {
         return element.GetProperty(propertyName).GetString()

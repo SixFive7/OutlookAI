@@ -6,15 +6,13 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// What the stdio suites read off the real server's tool surface (Q154): one tool's advertised entry, that a
-/// parameter is optional, a tool call's raw result and the JSON payload inside it. The one copy of what the
-/// tool-shape and supervision suites each kept, imported through <c>using static</c>. Nothing here names a
-/// tool or declares mailbox contact: the tool names and the client's contact token stay in the calling
-/// classes, where <c>T1/LiveTierInventoryTests</c> reads them out of the compiled code.
+/// What the tests over the wire read of a tool: its entry in the list, that an argument may be left out, its answer as it came,
+/// and the JSON in that answer. They import it with <c>using static</c>. No tool is named here and nothing is declared to
+/// <see cref="McpStdioClient"/>: <c>T1/LiveTierInventoryTests</c> looks for both in the compiled code of the test classes.
 /// </summary>
 internal static class ToolShapes
 {
-    /// <summary>The <c>tools/list</c> entry of the tool named <paramref name="name"/>, independent of the response it came in.</summary>
+    /// <summary>The entry of a tool in <c>tools/list</c>, a copy that outlives the answer it came in.</summary>
     public static async Task<JsonElement> GetToolAsync(McpStdioClient client, string name)
     {
         JsonElement list = await client.RoundTripAsync("tools/list", new { });
@@ -29,7 +27,7 @@ internal static class ToolShapes
         throw new InvalidOperationException($"tool '{name}' is not advertised");
     }
 
-    /// <summary>That none of <paramref name="parameterNames"/> is in the schema's <c>required</c> list.</summary>
+    /// <summary>Holds that none of these arguments is required.</summary>
     public static void AssertOptional(JsonElement schema, string toolName, params string[] parameterNames)
     {
         if (!schema.TryGetProperty("required", out JsonElement required))
@@ -44,14 +42,14 @@ internal static class ToolShapes
         }
     }
 
-    /// <summary>A tool call's <c>result</c>, an error result included, as the server sent it.</summary>
+    /// <summary>The <c>result</c> of a tool call as the server sent it, an error too.</summary>
     public static async Task<JsonElement> CallRawAsync(McpStdioClient client, string tool, object arguments)
     {
         JsonElement envelope = await client.RoundTripAsync("tools/call", new { name = tool, arguments });
         return envelope.GetProperty("result");
     }
 
-    /// <summary>The JSON payload a tool result carries as its first text content.</summary>
+    /// <summary>The JSON in the answer of a tool.</summary>
     public static JsonElement PayloadOf(JsonElement result)
     {
         string text = result.GetProperty("content")[0].GetProperty("text").GetString()!;

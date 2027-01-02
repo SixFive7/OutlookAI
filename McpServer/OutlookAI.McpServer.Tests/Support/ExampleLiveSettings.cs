@@ -6,8 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// <c>Testbed/live-test-settings.example.json</c>, the committed shape of the gitignored live-test
-/// settings - the file a rebuilder copies. The one copy of where it is and how a test reads it (Q154).
+/// <c>Testbed/live-test-settings.example.json</c>: the example in the repository of the live tests' settings, which
+/// themselves stay out of it. It is the file that somebody who builds a test machine copies.
 /// </summary>
 internal static class ExampleLiveSettings
 {

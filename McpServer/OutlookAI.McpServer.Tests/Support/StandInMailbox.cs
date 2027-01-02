@@ -5,9 +5,9 @@ using System.Runtime.InteropServices;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// A mailbox in memory that answers what the live tests' helpers ask of Outlook late-bound: folders with subfolders,
-/// their tables, items that can be opened, moved and deleted. Its classes are public because the product's own
-/// late-bound calls reach into them too. It answers as an Exchange mailbox, whose default folders are asked for by number.
+/// A mailbox in memory that answers what the live tests' helpers ask of Outlook late-bound: folders with subfolders, their
+/// tables, and items that can be opened, moved and deleted. Its classes are public because the product's own late-bound calls
+/// reach into them too. Like an Exchange mailbox, it gives its default folders by number.
 /// </summary>
 public sealed class StandInStore
 {

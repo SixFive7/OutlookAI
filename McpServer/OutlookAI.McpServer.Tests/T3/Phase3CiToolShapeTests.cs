@@ -7,10 +7,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the Phase-3 tool surface (show-me): argument
-/// validation reaches the caller as structured error JSON over real stdio MCP, without
-/// Outlook or an index. The full golden-shape pass over live data is in
-/// <see cref="Phase3LiveMcpToolShapeTests"/> (Category=Live).
+/// open_in_outlook, goto_folder and show_search_results as an AI app gets them: the refusals for bad arguments, which come
+/// before Outlook is asked, and what show_search_results says about its scope and its advice. What they do in a real Outlook is
+/// in <see cref="Phase3LiveMcpToolShapeTests"/>.
 /// </summary>
 public sealed class Phase3CiToolShapeTests
 {
@@ -66,7 +65,7 @@ public sealed class Phase3CiToolShapeTests
     [Fact]
     public async Task ShowSearchResults_Description_AdvertisesTheServerAssistedAdvice()
     {
-        // D35: agents must know the tool can carry a divergence note so they relay it.
+        // Outlook's window can show other results than the search tool gave. An AI that knows this passes the note on.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
         JsonElement list = await client.RoundTripAsync("tools/list", new { });
@@ -87,10 +86,8 @@ public sealed class Phase3CiToolShapeTests
     }
 
     /// <summary>
-    /// Soak-fix-14 pin (user order 2026-07-27): the scope argument must state that the
-    /// default (olSearchScopeCurrentFolder) excludes subfolders while the search tool's
-    /// folder scope includes them - otherwise an agent showing what it found silently
-    /// displays a narrower list than its own search returned.
+    /// The default scope leaves subfolders out and a search in a folder does not. An AI that is not told so shows the user fewer
+    /// mails than it found.
     /// </summary>
     [Fact]
     public async Task ShowSearchResults_ScopeDescription_StatesTheSubfolderBehavior()
@@ -113,7 +110,6 @@ public sealed class Phase3CiToolShapeTests
         Assert.Contains("no subfolders", scopeDescription!, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("pass subfolders", scopeDescription!, StringComparison.OrdinalIgnoreCase);
 
-        // All four wire values stay advertised.
         foreach (string value in new[] { "current_folder", "subfolders", "all_folders", "all_outlook" })
         {
             Assert.Contains(value, scopeDescription!, StringComparison.Ordinal);

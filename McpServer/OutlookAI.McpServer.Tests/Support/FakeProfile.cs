@@ -36,7 +36,10 @@ internal sealed class FakeProfile : IProfileSectionRegistry
         return key;
     }
 
-    /// <summary>An Exchange account that keeps so much of its mail; the flags are the ones measured, Cached Exchange Mode and shared folders on.</summary>
+    /// <summary>
+    /// An Exchange account that keeps so much of its mail. The flags are those of an account with Cached Exchange Mode and its
+    /// shared folders on.
+    /// </summary>
     public string AddAccount(string address, int months, int days = 0, int flags = 0x984)
     {
         return Add("account of " + address, ("00036649", Long(months)), ("0003665a", Long(days)), ("00036601", Long(flags)), ("001f3001", Unicode(address)));

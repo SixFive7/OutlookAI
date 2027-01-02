@@ -8,13 +8,9 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// D39 CI wire pins for move_mail/archive_mail: schemas (ids array 1-50 and folder_id since
-/// Q131-Q136 - the retired folder, create_folder and store refused by name), the load-bearing
-/// description contracts (same-store restriction, undo via fromFolderId/newEntryId, EntryID-change
-/// semantics, Deleted Items refusal, designated-Archive semantics identical to Outlook's own
-/// Archive action), find_folder's read-only annotations, and the pre-COM validation / per-item
-/// error shapes - all callable on any machine (unknown hit ids fail in the hit cache before any
-/// COM work).
+/// move_mail, archive_mail and find_folder as an AI app gets them: their arguments, what their descriptions promise (moves stay
+/// in one mailbox and can be undone, a move changes an EntryID, nothing is deleted, the Archive folder is Outlook's own), the
+/// refusals, and the answer for an id that is not known. Needs no Outlook: each call fails before it gets there.
 /// </summary>
 public sealed class MoveArchiveCiToolShapeTests
 {
@@ -30,7 +26,7 @@ public sealed class MoveArchiveCiToolShapeTests
         Assert.Equal("array", properties.GetProperty("ids").GetProperty("type").GetString());
         Assert.True(properties.TryGetProperty("folder_id", out _));
 
-        // Q134 (i) / Q135 (i): move_mail creates no folder and names no store - its folder_id names both.
+        // It makes no folder and names no mailbox: a folder_id says both which folder and in which mailbox.
         Assert.False(properties.TryGetProperty("create_folder", out _));
         Assert.False(properties.TryGetProperty("store", out _));
         Assert.False(properties.TryGetProperty("folder", out _));
@@ -80,17 +76,14 @@ public sealed class MoveArchiveCiToolShapeTests
 
         string description = (await GetToolAsync(client, "archive_mail")).GetProperty("description").GetString()!;
 
-        // The user-ordered contract: designated-folder semantics, identical to
-        // Outlook's own Archive action, localization-proof, never silently created.
+        // The Archive folder is the one that Outlook's own Archive button uses, whatever its name in the user's language.
         Assert.Contains("DESIGNATED Archive folder", description, StringComparison.Ordinal);
         Assert.Contains("Archive button", description, StringComparison.Ordinal);
         Assert.Contains("Backspace", description, StringComparison.Ordinal);
         Assert.Contains("localization-proof", description, StringComparison.Ordinal);
         Assert.Contains("never guessed by name", description, StringComparison.Ordinal);
 
-        // Q84: on a POP/IMAP/data-file store the Archive folder IS created when mail is
-        // archived into it - that was always true and the old sentence denied it. The
-        // contract is now that the creation is REPORTED, and the denial must not come back.
+        // In a POP or IMAP mailbox or a data file, the first archiving makes that folder, and the answer has to say so.
         Assert.Contains("createdFolders", description, StringComparison.Ordinal);
         Assert.DoesNotContain("NOTHING is created", description, StringComparison.Ordinal);
         Assert.Contains("fromFolderId", description, StringComparison.Ordinal);
@@ -204,8 +197,7 @@ public sealed class MoveArchiveCiToolShapeTests
     [Fact]
     public async Task FindFolder_IsAnnotatedReadOnly_OnTheWire()
     {
-        // Q136 (ii): find_folder returns candidates and never acts, and a client that classifies tools by
-        // their metadata reads that here, the way it reads audit_log's.
+        // It gives candidates and never acts, and a client that goes by the tools' annotations reads that here.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
         JsonElement tool = await GetToolAsync(client, "find_folder");

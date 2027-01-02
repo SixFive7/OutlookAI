@@ -16,37 +16,15 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// End-to-end guarantees about what happens when Outlook is not simply available.
+/// What the server promises whatever state Outlook is in: healthy, hung, starting or closed. Each test holds on every machine, so
+/// that none goes red over a state that is no fault.
 /// <para>
-/// Written as invariants rather than as assertions about one machine state, on purpose.
-/// These hold on a machine with no Outlook at all, on a developer box (Outlook healthy),
-/// and were developed against a genuinely wedged Outlook. A test that only holds in one of
-/// those would be worse than no test: it would go red for reasons that are not defects,
-/// which is how a suite stops being believed.
+/// They are live, because <c>list_accounts</c>, <c>search</c> and <c>outlook_health</c> reach the machine's own Outlook with any
+/// arguments, and <c>list_accounts</c> starts one that is closed. Any Outlook profile does. They read no mail and write nothing.
 /// </para>
 /// <para>
-/// <b>Why this is Category=Live, despite the file having been called ...CiTests.</b> Every
-/// test here calls a tool that reaches Outlook for every argument shape - <c>list_accounts</c>,
-/// <c>search</c>, <c>outlook_health</c> - and there is no way to write the invariant without
-/// one. On a machine that HAS Outlook, that is an attach to a real profile: the store list is
-/// enumerated over COM, the freshness sweep walks folders, and health queries the Windows
-/// Search index per store. Worse, <c>list_accounts</c> has no liveness escape: a machine with
-/// Outlook installed but closed gets it STARTED, because the supervisor's verdict for
-/// NotRunning is MayStart. None of that was declared while the tier ran under
-/// <c>Category!=Live</c>.
-/// </para>
-/// <para>
-/// Any Outlook profile satisfies these, the dedicated test VM included. They read no mail and
-/// write nothing - what they need is an Outlook, which is what <c>Requires=OutlookInstance</c>
-/// says, and it is the whole of what they say.
-/// </para>
-/// <para>
-/// <b>Neither may pass having checked nothing (Q101, 2026-10-03).</b> Each used to return GREEN
-/// on the machine state it could not check - a healthy Outlook, with no line at all; and ANY
-/// error from <c>search</c>. The first goes through <see cref="LivePopulationCoverage"/>: a refusal
-/// on a Production profile, a <c>PROVED NOTHING:</c> line on a Portable one. The search test has
-/// something to check on every machine since question 260: an answer, or the refusal that says why
-/// there is none. Pinned by <c>T1/LiveEarlyReturnGuardTests</c>.
+/// No test may pass without having checked something. Where the machine has nothing to check, <see cref="LivePopulationCoverage"/>
+/// refuses or prints a <c>PROVED NOTHING:</c> line, by the machine's profile, and <c>T1/LiveEarlyReturnGuardTests</c> holds that.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.McpToolShape)]
@@ -54,19 +32,19 @@ namespace OutlookAI.McpServer.Tests.T3;
 public sealed class OutlookAvailabilityLiveTests
 {
     /// <summary>
-    /// What the retry-guidance check reads, named as the Production refusal wraps it. A healthy
-    /// Outlook answers <c>list_accounts</c> without an error, so there is no state to check.
+    /// What the check of the advice reads, as the refusal without it names it. A healthy Outlook answers <c>list_accounts</c>
+    /// without an error.
     /// </summary>
     internal const string TransientStatePopulation =
         "a transient Outlook state (starting, not responding or unavailable) for list_accounts to report";
 
-    /// <summary>What a reader of a PROVED NOTHING line about that check is to do about it.</summary>
+    /// <summary>What to do about it, for the line that says that the test proved nothing.</summary>
     internal const string TransientStateRemedy =
         "The check reads the error list_accounts returns while Outlook is hung or cannot be started, and a healthy or "
         + "a starting Outlook returns none - so it runs only on a machine whose Outlook is in that state when the test "
         + "calls: while it is not responding, or while setup keeps it closed.";
 
-    /// <summary>Error types that mean "not now, try again" rather than "this went wrong".</summary>
+    /// <summary>The errors that mean "not now".</summary>
     private static readonly string[] TransientTypes =
     {
         "OutlookStarting", "OutlookUnresponsive", "Timeout", "ComHostUnavailable", "OutlookUnavailable",
@@ -102,12 +80,10 @@ public sealed class OutlookAvailabilityLiveTests
 
         (JsonElement result, TimeSpan elapsed) = await CallAsync(client, "list_accounts", new { });
 
-        // Whatever the machine's state, a COM-needing tool must not sit on the caller.
+        // In any state, a tool that needs Outlook answers in time.
         Assert.True(elapsed < TimeSpan.FromSeconds(100), $"took {elapsed.TotalSeconds:F1}s");
 
-        // A healthy Outlook answers without an error, which leaves the retry-guidance check below
-        // nothing to read. That used to return GREEN with no line at all; it is the Q57 pattern now
-        // (Q101): a refusal on a Production profile, a PROVED NOTHING line on a Portable one.
+        // A healthy Outlook answers without an error, and then there is no advice to check.
         IReadOnlyList<JsonElement> transient = LivePopulationCoverage.Require(
             _fixture.Settings,
             IsError(result) ? new[] { result } : Array.Empty<JsonElement>(),
@@ -124,44 +100,23 @@ public sealed class OutlookAvailabilityLiveTests
         string type = error.GetProperty("type").GetString()!;
         Assert.Contains(type, TransientTypes);
 
-        // It says what has to change first, for the agent to act on.
+        // It says what has to change first, so that the AI can act on it.
         Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("advice").GetString()), error.GetRawText());
     }
 
     /// <summary>
-    /// What this test is FOR, and what it deliberately stopped asserting.
+    /// A search answers, or it is refused and says why, whatever state Outlook, Windows Search and the index are in. There is no
+    /// answer that calls itself incomplete.
     /// <para>
-    /// It is a correctness test about one contract (question 260): a <c>search</c> answers, or it is
-    /// refused and says why - whatever state Outlook, Windows Search and the index are in - and there
-    /// is nothing in between. No answer says of itself that it is incomplete any more.
-    /// </para>
-    /// <para>
-    /// It used to carry a wall-clock assertion as well - the search must return inside 100 s - and
-    /// that half was measuring the developer's Outlook rather than the product. It passed for months
-    /// and then failed 4 of 4 at 139 s against an Outlook that had been up for 40 hours, including
-    /// against a mutation of a constant the server process cannot even see. A test that goes red for
-    /// reasons that are not defects is how a suite stops being believed, which is the rule
-    /// this file's own header states.
-    /// </para>
-    /// <para>
-    /// The timing contract has a better home and already lives there:
-    /// <see cref="ATransientOutlookState_AnswersFastAndCarriesRetryGuidance"/> asserts that a
-    /// COM-needing tool does not sit on the caller, and the budget composition itself is
-    /// pinned arithmetically in T1 <c>BudgetCompositionTests</c> where no mailbox can move it.
-    /// </para>
-    /// <para>
-    /// The client budget is DERIVED rather than left at the old flat 180 s: that number was
-    /// below the budget a slow search is entitled to spend, so dropping the assertion without
-    /// raising it would have replaced a failed assertion with a cancelled round trip and
-    /// proved nothing at all.
+    /// How long it takes is not asserted, because that depends on the machine's Outlook; <c>T1/BudgetCompositionTests</c> holds
+    /// the limits. The client waits as long as a search may take, so that a slow one is not cut off here.
     /// </para>
     /// </summary>
     [Fact]
     [Trait("Requires", "OutlookInstance")]
     public async Task SearchAnswersOrIsRefused_AndNeverAnythingElse()
     {
-        // What a search may legitimately cost end to end: its own composed budget plus the
-        // handshake that precedes it on this client.
+        // The most a search may take, and the handshake before it.
         TimeSpan clientBudget = TimeSpan.FromMilliseconds(
             MailService.SearchBudgetMs + ComOperationBudgets.HandshakeBudgetMs);
 
@@ -200,10 +155,8 @@ public sealed class OutlookAvailabilityLiveTests
     [Trait("Requires", "OutlookInstance")]
     public async Task RepeatedCalls_NeverEachPayAFullBudget()
     {
-        // The regression this guards: before the liveness gate and the breaker, every
-        // request independently rediscovered an unavailable Outlook - measured at 120 s
-        // EACH against a wedged one. Whatever the machine state, the fifth call must not
-        // cost what the first did.
+        // Without a memory of what the first call found, every call would spend its whole limit on an Outlook that does not
+        // answer.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromSeconds(240), environment: null, McpStdioClient.OutlookReachingToolsAllowed);
 
@@ -226,8 +179,7 @@ public sealed class OutlookAvailabilityLiveTests
     [Trait("Requires", "OutlookInstance")]
     public async Task HealthAlwaysAnswersQuickly_AndStatesOutlooksCondition()
     {
-        // outlook_health is asked precisely when things are wrong, so it is the one tool
-        // that must never join the failure it is reporting on.
+        // It is asked just when something is wrong, so it may not fail with it.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromSeconds(180), environment: null, McpStdioClient.OutlookReachingToolsAllowed);
 
@@ -238,8 +190,7 @@ public sealed class OutlookAvailabilityLiveTests
 
         JsonElement outlook = PayloadOf(result).GetProperty("outlook");
 
-        // It must state Outlook's condition in words, from Windows' own view rather than
-        // inferred from our own failures.
+        // The state comes from Windows, not from what failed in this server.
         Assert.True(outlook.TryGetProperty("state", out JsonElement state), "health must report outlook.state");
         Assert.Contains(
             state.GetString(),

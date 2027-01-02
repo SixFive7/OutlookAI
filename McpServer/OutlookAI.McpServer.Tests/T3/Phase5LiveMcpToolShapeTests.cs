@@ -11,25 +11,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 live acceptance for the send tool over REAL stdio MCP against the built server exe, both
-/// ways of Q257 (decided by the maintainer 2026-12-21). The preview and the code: a tagged hub
-/// draft is created via the draft layer, the first send call sends nothing and shows the mail
-/// with a confirm code, a code that is not this draft's is refused, the code sends, and the same
-/// call repeated sends nothing. The user's words: one call with user_direction sends, and the
-/// same call repeated sends nothing. Arrival is verified on the INBOX side (Phase-2 fact: the
-/// Sent copy lags) via COM read-back AND the product surface (search + read), the From
-/// identity is asserted = the hub account (Phase-4 putref lesson), Sent Items filing is verified
-/// lag-tolerantly, and an audit line is asserted for EVERY step. All artifacts are hub-only
-/// (S2/D20), tagged + marker'd and deleted to stable zero (S3).
+/// The send tool over the wire, both ways, with a mail that the hub sends to itself. With a preview: the first call sends nothing
+/// and shows the mail with a code, another code is refused, and the code sends. With the user's own words: one call sends. Either
+/// way the same call again sends nothing, the mail arrives with the hub as its sender, and the audit log has a line for each
+/// step. Every mail has the tag and this run's marker, and all are gone afterwards.
 /// </summary>
 [Collection(LiveCollections.Phase5)]
 [Trait("Category", "Live")]
 public sealed class Phase5LiveMcpToolShapeTests
 {
-    /// <summary>
-    /// How long a sent mail may take to come back through the mail server, whether it is
-    /// read back from the Inbox or from the Sent Items copy.
-    /// </summary>
+    /// <summary>How long the copy in Sent Items may take to appear.</summary>
     private const int ArrivalSeconds = 180;
 
     private readonly LivePhase5Fixture _fixture;
@@ -55,11 +46,10 @@ public sealed class Phase5LiveMcpToolShapeTests
         {
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(10));
 
-            // The first drafting call of a server process is answered with the user's writing
-            // rules instead of the work (WritingRulesGate); spend it before the real draft.
+            // The first drafting call of every server is refused with the user's writing rules; this takes that one.
             await client.PrimeWritingRulesGateAsync();
 
-            // Draft via the draft layer (D4 default path), display suppressed for tests.
+            // The draft to send, not shown on the screen.
             JsonElement draft = await client.CallToolAsync("new_draft", new
             {
                 account = Hub,
@@ -71,7 +61,7 @@ public sealed class Phase5LiveMcpToolShapeTests
             string draftEntryId = draft.GetProperty("entryId").GetString()!;
             Assert.True(draft.GetProperty("accountResolved").GetBoolean());
 
-            // --- STEP 1: send WITHOUT a code sends nothing and shows the mail, with its code.
+            // --- Without a code nothing is sent, and the answer shows the mail and its code.
             Stopwatch step1Watch = Stopwatch.StartNew();
             JsonElement step1 = await client.CallToolAsync("send", new { id = draftEntryId });
             step1Watch.Stop();
@@ -89,7 +79,7 @@ public sealed class Phase5LiveMcpToolShapeTests
             Assert.True(step1.GetProperty("recipients").GetArrayLength() >= 1);
             _output.WriteLine($"step1 golden: preview with code in {step1Watch.ElapsedMilliseconds} ms");
 
-            // --- NEGATIVE over stdio: a code that is not this draft's refuses with the SendRefused shape.
+            // --- A code of another draft is refused.
             JsonElement bogus = await client.CallToolAsync("send", new
             {
                 id = draftEntryId,
@@ -100,16 +90,12 @@ public sealed class Phase5LiveMcpToolShapeTests
             Assert.Equal("wrong_confirm_token", bogusError.GetProperty("reason").GetString());
             Assert.Contains("Nothing was sent", bogusError.GetProperty("advice").GetString(), StringComparison.Ordinal);
 
-            // --- STEP 2: the code sends; identity readback-verified server-side.
+            // --- The code sends. The server read back that the account is the right one.
             Stopwatch sendWatch = Stopwatch.StartNew();
             JsonElement step2 = await client.CallToolAsync("send", new { id = draftEntryId, confirm_token = token });
             sendWatch.Stop();
-            // Wall clock ON PURPOSE, unlike the poll budgets below. This instant becomes the
-            // base of a DASL sweep window compared against the DateReceived Outlook stamps on
-            // the arriving copy, so it must be real calendar time on both sides. The latency
-            // figures derived from it are diagnostics printed to the test log; a clock jump
-            // would misreport a number nothing asserts on, which is the right trade against
-            // sweeping the wrong window.
+            // The time of day and not a stopwatch: the wait for the mail compares it with the time that Outlook gives the mail
+            // that arrives. The seconds printed from it are only for somebody who reads the output.
             DateTime sentUtc = DateTime.UtcNow;
             Assert.Equal("sent", step2.GetProperty("status").GetString());
             Assert.True(step2.GetProperty("sent").GetBoolean());
@@ -118,13 +104,13 @@ public sealed class Phase5LiveMcpToolShapeTests
             Assert.Equal(draftEntryId, step2.GetProperty("entryId").GetString(), ignoreCase: true);
             _output.WriteLine($"step2: sent in {sendWatch.ElapsedMilliseconds} ms, account={step2.GetProperty("account").GetString()} verified=true");
 
-            // --- REPEAT: the same call again, as an app that never got the answer sends it, sends nothing.
+            // --- The same call again, as an app makes it that never got the answer, sends nothing.
             JsonElement repeat = await client.CallToolAsync("send", new { id = draftEntryId, confirm_token = token });
             Assert.Equal("already_sent", repeat.GetProperty("status").GetString());
             Assert.Contains("Nothing was sent by this call", repeat.GetProperty("warning").GetString(), StringComparison.Ordinal);
 
-            // --- ARRIVAL: Inbox side via independent COM read-back (Phase-2 fact 4:
-            // never verify a send via Sent Items). From identity = hub (Phase-4 lesson).
+            // --- The mail arrives, with the hub as its sender. The Inbox shows that and not Sent Items, whose copy can come
+            // later and proves no delivery.
             ComMailBrief arrived = LiveInboxArrival.WaitFor(_fixture.VerifySession, Hub, sendSubject, sentUtc);
             double arrivalSeconds = (DateTime.UtcNow - sentUtc).TotalSeconds;
             Assert.True(arrived.SenderAddress != null
@@ -132,21 +118,21 @@ public sealed class Phase5LiveMcpToolShapeTests
                 "the RECEIVED copy must report the hub as sender (From identity)");
             _output.WriteLine($"arrival: inbox copy {arrivalSeconds:F1} s after send, sender={arrived.SenderAddress}");
 
-            // --- Product surface: the sent mail is findable over stdio and reads back with the hub From identity.
+            // --- And the product finds it and reads the same sender.
             string hitId = await client.IdOfArrivedMailAsync(_fixture.Settings, Marker, arrived);
             JsonElement read = await client.CallToolAsync("read", new { id = hitId, max_body_chars = 0 });
             Assert.Equal(Hub, read.GetProperty("fromAddress").GetString(), ignoreCase: true);
             _output.WriteLine("stdio: the arrived mail read back fromAddress=hub");
 
-            // --- NEGATIVE: sending the ARRIVED (already sent) copy refuses.
+            // --- A mail that was sent already is refused.
             JsonElement refuseSent = await client.CallToolAsync("send", new { id = arrived.EntryId });
             Assert.Equal("SendRefused", refuseSent.GetProperty("error").GetProperty("type").GetString());
 
-            // --- Sent Items filing (lag-tolerant per Phase-2 fact).
+            // --- The copy in Sent Items, which can come later.
             double sentFilingSeconds = WaitForSentItemsCopy(sentUtc);
             _output.WriteLine($"sent items: copy visible {sentFilingSeconds:F1} s after send");
 
-            // --- AUDIT: one line for EVERY step of the flow.
+            // --- The audit log has a line for each step, in their order.
             IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
             int issuedIndex = IndexOfLine(lines, " op=send_token_issued ", draftEntryId, null);
             int startedIndex = IndexOfLine(lines, " op=send_started ", draftEntryId, "approvedBy=\"confirm_token\"");
@@ -196,14 +182,14 @@ public sealed class Phase5LiveMcpToolShapeTests
             });
             string draftEntryId = draft.GetProperty("entryId").GetString()!;
 
-            // --- ONE CALL: the user's words send at once, and come back as kept.
+            // --- The user's words send at once, and the answer has them.
             JsonElement sent = await client.CallToolAsync("send", new { id = draftEntryId, user_direction = Words });
-            DateTime sentUtc = DateTime.UtcNow; // wall clock on purpose: see the test above
+            DateTime sentUtc = DateTime.UtcNow; // the time of day: see the test above
             Assert.Equal("sent", sent.GetProperty("status").GetString());
             Assert.True(sent.GetProperty("accountVerified").GetBoolean(), "SendUsingAccount readback must be verified");
             Assert.Equal(Words, sent.GetProperty("userDirection").GetString());
 
-            // --- REPEAT: the same call, as an app that never got the answer sends it, sends nothing.
+            // --- The same call again sends nothing.
             JsonElement repeat = await client.CallToolAsync("send", new { id = draftEntryId, user_direction = Words });
             Assert.Equal("already_sent", repeat.GetProperty("status").GetString());
 
@@ -234,14 +220,7 @@ public sealed class Phase5LiveMcpToolShapeTests
         Assert.Equal(0, LiveOutlookTestMailer.CountTaggedArtifacts(Hub, Marker));
     }
 
-    // ------------------------------------------------------------------ helpers
-
-    // The Inbox-arrival wait is LiveInboxArrival.WaitFor (2026-10-03), not a private copy: this
-    // file's own loop swept the hub every three seconds and never asked Outlook to deliver, and
-    // on the first guest live run the sent mail sat in the local sink for the whole deadline -
-    // the send had triggered no fetch at all - while the shared wait would have nudged.
-
-    /// <summary>Sent Items filing check via direct folder count (lag-tolerant, Phase-2 fact).</summary>
+    /// <summary>Waits for the copy in Sent Items and gives the seconds since the mail was sent.</summary>
     private double WaitForSentItemsCopy(DateTime sentUtc)
     {
         LiveWaitBudget wait = LiveWaitBudget.OfSeconds(ArrivalSeconds);
@@ -259,9 +238,8 @@ public sealed class Phase5LiveMcpToolShapeTests
             $"Sent Items copy of the sent mail not visible within {ArrivalSeconds} s.");
     }
 
-    // The REAL log, deliberately: the lines asserted here are written by the server CHILD process,
-    // which this test process's audit redirect (AuditIsolation, Q86) cannot reach - nothing may
-    // redirect a shipped process. This class runs only in the live tier, on a test machine.
+    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
+    // This class runs on a test machine only.
     private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
 
     private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.DefaultLogPath, skipCount);

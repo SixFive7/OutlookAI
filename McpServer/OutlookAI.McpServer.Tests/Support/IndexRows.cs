@@ -3,9 +3,8 @@
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Rows the way an index stand-in returns them - case-insensitive column maps, as the OLE DB client
-/// drains them - and the scope a statement's <c>SCOPE='...'</c> clause names. The one copy for the
-/// suites' index stand-ins (Q154).
+/// Rows as the index stand-ins return them, maps with case-insensitive column names as the real index client gives, and the
+/// scope that a statement's <c>SCOPE='...'</c> clause names.
 /// </summary>
 internal static class IndexRows
 {

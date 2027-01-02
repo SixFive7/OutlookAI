@@ -6,13 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the send tool: the tool is advertised over real stdio MCP with its
-/// steering intact - that text is the load-bearing policy control (Q257, decided by the
-/// maintainer 2026-12-21: the user is asked first, and nothing mechanical stands in the way once
-/// the user has said up front to send without asking) - and argument validation reaches the
-/// caller as structured error JSON without Outlook. Until Q257 it pinned "DO NOT USE THIS BY
-/// DEFAULT" and a token that ran out after two minutes. Both ways over live data are in
-/// <see cref="Phase5LiveMcpToolShapeTests"/> (Category=Live).
+/// The send tool as an AI app gets it: what its description tells an AI before it sends anything, and the refusals for a bad id,
+/// which come before Outlook is asked. Both ways to send are in <see cref="Phase5LiveMcpToolShapeTests"/>.
 /// </summary>
 public sealed class Phase5CiToolShapeTests
 {
@@ -35,9 +30,8 @@ public sealed class Phase5CiToolShapeTests
         Assert.True(sendTool != null, "the send tool must be advertised");
         string description = sendTool!.Value.GetProperty("description").GetString()!;
 
-        // The description IS the steering: in an app that runs every tool without asking - as
-        // OutlookAI registers itself - it is all that stands before a mail goes out. Assert the
-        // phrases that carry it survive to the wire verbatim enough to steer a model.
+        // OutlookAI registers itself so that an app runs its tools without asking, and then this text is all that stands between
+        // an AI and a mail that goes out. So its sentences are held word for word.
         Assert.Contains("NEVER SEND A MAIL ON YOUR OWN INITIATIVE", description, StringComparison.Ordinal);
         Assert.Contains("The user has NOT told you to send without asking", description, StringComparison.Ordinal);
         Assert.Contains("Nothing is sent; you get the recipients, the subject, the text and a confirm_token", description, StringComparison.Ordinal);
@@ -52,7 +46,7 @@ public sealed class Phase5CiToolShapeTests
         Assert.Contains("draft", description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("DO NOT USE THIS BY DEFAULT", description, StringComparison.Ordinal);
 
-        // Both ways on one surface: id required; confirm_token, user_direction and sent_on_behalf_of optional.
+        // Both ways to send in one tool: only the id is required.
         JsonElement schema = sendTool.Value.GetProperty("inputSchema");
         JsonElement properties = schema.GetProperty("properties");
         Assert.True(properties.TryGetProperty("id", out _));
@@ -64,7 +58,7 @@ public sealed class Phase5CiToolShapeTests
         Assert.DoesNotContain("confirm_token", required);
         Assert.DoesNotContain("user_direction", required);
 
-        // The parameter says whose words go in it, and whose never do.
+        // Whose words belong in user_direction, and whose never do.
         string userDirectionHint = userDirection.GetProperty("description").GetString()!;
         Assert.Contains("The user's own words", userDirectionHint, StringComparison.Ordinal);
         Assert.Contains("this call SENDS at once", userDirectionHint, StringComparison.Ordinal);
@@ -103,7 +97,7 @@ public sealed class Phase5CiToolShapeTests
     [Fact]
     public async Task Send_UnknownHitId_WithTheUsersWords_IsStillAnUnknownId_AndSendsNothing()
     {
-        // The user's words skip the question, never the checks: a fresh server knows no hit id, words or not.
+        // The user's words replace the question and no check.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
         JsonElement result = await client.CallToolAsync("send", new

@@ -10,8 +10,8 @@ namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
 /// Contacts folders in memory behind <see cref="IOutlookSession"/>, for the tests of the contact tools. It keeps the rules of
-/// the contract: a contact that is moved gets another entry id, every write moves the time of the last change, and a write is refused
-/// when that time is not the one expected. Any call can be made to fail, before or after it did its work.
+/// the contract: a contact that is moved gets another entry id, every write moves the time of the last change, and a write is
+/// refused when that time is not the one expected. Any call can be made to fail, before or after it did its work.
 /// </summary>
 internal sealed class FakeContacts
 {

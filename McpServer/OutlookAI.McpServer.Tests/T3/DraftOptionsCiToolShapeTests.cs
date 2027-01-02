@@ -9,13 +9,10 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Soak-fix batch A wire pins (CI-safe: tools/list schema + description pins plus
-/// pre-COM validation calls). A2: every draft tool exposes optional cc and bcc whose
-/// descriptions state the APPEND semantics and the unresolved-recipient reporting. A3:
-/// the three derived draft tools expose an optional subject override whose description
-/// states that threading survives. A4: all four expose importance and
-/// request_read_receipt. None of them may become required, and new_draft must NOT gain a
-/// subject OVERRIDE hint (its subject stays mandatory).
+/// The options of the draft tools as an AI app gets them: cc and bcc, another subject on a reply or a forward, importance and the
+/// read receipt. They are optional, so that a plain draft needs none of them, and their descriptions say what an AI cannot
+/// guess: that cc and bcc add and never replace, and that a reply under another subject stays in its thread. Needs no Outlook:
+/// each call is refused before it gets there.
 /// </summary>
 public sealed class DraftOptionsCiToolShapeTests
 {
@@ -54,8 +51,7 @@ public sealed class DraftOptionsCiToolShapeTests
         Assert.True(properties.TryGetProperty("bcc", out JsonElement bcc), $"{toolName} must expose bcc");
         AssertOptional(schema, toolName, "cc", "bcc");
 
-        // A2 semantics that an agent cannot guess: APPEND, never replace, and every
-        // address that fails to resolve comes back instead of vanishing.
+        // What an AI cannot guess: these add and never replace, and an address that does not resolve comes back in the answer.
         string ccHint = cc.GetProperty("description").GetString()!;
         Assert.Contains("ADDED", ccHint, StringComparison.Ordinal);
         Assert.Contains("never replaced", ccHint, StringComparison.OrdinalIgnoreCase);
@@ -84,7 +80,7 @@ public sealed class DraftOptionsCiToolShapeTests
         Assert.Contains("threading", hint, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("keeps its threading either way", hint, StringComparison.Ordinal);
         Assert.Contains("conversationTopicPreserved", hint, StringComparison.Ordinal);
-        // From the WIRE, and derived: the cap in the hint is the one the service enforces.
+        // The number in the description is the limit the service keeps to.
         Assert.Contains(
             MailService.SubjectCharsCap.ToString(CultureInfo.InvariantCulture), hint, StringComparison.Ordinal);
     }
@@ -132,8 +128,7 @@ public sealed class DraftOptionsCiToolShapeTests
     public async Task DraftTools_RejectUnknownImportance_AsAStructuredError_BeforeAnyComWork(string toolName)
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        // The first drafting call of a server process is answered with the user's writing
-        // rules instead of the work (WritingRulesGate); spend it before the real call.
+        // The first drafting call of a server is answered with the user's writing rules; the second does the work.
         await client.PrimeWritingRulesGateAsync();
 
         object arguments = toolName switch
@@ -164,10 +159,7 @@ public sealed class DraftOptionsCiToolShapeTests
         Assert.Contains("importance", error.GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Every tool that enforces the 255-character subject cap, including update_draft -
-    /// which is not a "draft tool" in the sense the lists above use, but shares the gate.
-    /// </summary>
+    /// <summary>The tools that refuse a subject of more than 255 characters; update_draft among them.</summary>
     public static TheoryData<string> SubjectCapToolNames =>
         new(["new_draft", "reply_draft", "replyall_draft", "forward_draft", "update_draft"]);
 
@@ -175,12 +167,9 @@ public sealed class DraftOptionsCiToolShapeTests
     [MemberData(nameof(SubjectCapToolNames))]
     public async Task DraftTools_RefuseAnOverlongSubject_WithAnErrorTheModelCanSelfCorrectFrom(string toolName)
     {
-        // The cap is taught by the ERROR, not by the subject argument's description (user
-        // decision: an over-long subject is rare, and every call would pay the description
-        // budget for it). That is only a fair trade while the refusal carries everything a
-        // retry needs, which is what this pins from the WIRE - the surface an agent
-        // actually meets. It reaches the model as a real tool error (isError plus this
-        // server's {"error": ...} shape), not as a protocol fault or a bare exception.
+        // new_draft and update_draft do not name the limit in their descriptions: a subject that long is rare, and the words
+        // would cost every chat. So the refusal has to carry all that a second try needs, and it has to come as the answer of
+        // a tool, which the model gets to read.
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
         await client.PrimeWritingRulesGateAsync();
 
@@ -211,8 +200,7 @@ public sealed class DraftOptionsCiToolShapeTests
         string message = error.GetProperty("message").GetString()!;
         DraftRefusals.AssertOverlongSubjectMessage(message, supplied);
 
-        // Pre-COM, and provably so: this ran on a machine that may have no Outlook at all,
-        // and the answer is the validation error rather than an Outlook-state error.
+        // Refused before Outlook is asked: the build VM has none, and the answer would name it.
         Assert.DoesNotContain("Outlook", message, StringComparison.OrdinalIgnoreCase);
     }
 

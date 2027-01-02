@@ -7,12 +7,9 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Soak-fix batch B wire pins (CI-safe: tools/list schema + description pins plus pre-COM
-/// validation calls over stdio). B1: all four draft tools take an optional body_html that
-/// is inserted as REAL HTML, mutually exclusive with body - so body may no longer be
-/// required either, and the descriptions must state the normalizer's policy an agent
-/// cannot guess. B2: read exposes include_html and tells the agent to use it for
-/// verifying formatting, because read's plain text hides exactly that.
+/// <c>body_html</c> of the five draft tools and <c>include_html</c> of read, as an AI app gets them. The descriptions have to say
+/// what an AI cannot guess: where its HTML goes, what is kept, dropped or repaired, and that read's plain text hides the layout.
+/// Needs no Outlook: each call is refused before it gets there.
 /// </summary>
 public sealed class HtmlBodyCiToolShapeTests
 {
@@ -36,9 +33,8 @@ public sealed class HtmlBodyCiToolShapeTests
         Assert.True(properties.TryGetProperty("body_html", out JsonElement bodyHtml), $"{toolName} must expose body_html");
         Assert.True(properties.TryGetProperty("body", out JsonElement body), $"{toolName} must still expose body");
 
-        // Exactly-one-of cannot be expressed in the schema, so NEITHER may be required -
-        // otherwise an agent sending only body_html would be rejected by the client. update_draft takes neither, too:
-        // it then keeps the text.
+        // A schema cannot say "exactly one of the two", so neither may be required: an app would refuse a call with body_html
+        // alone. update_draft takes neither too, and then keeps the text.
         AssertOptional(schema, toolName, "body", "body_html");
 
         string hint = bodyHtml.GetProperty("description").GetString()!;
@@ -59,15 +55,15 @@ public sealed class HtmlBodyCiToolShapeTests
         string hint = tool.GetProperty("inputSchema").GetProperty("properties")
             .GetProperty("body_html").GetProperty("description").GetString()!;
 
-        // Placement: draft region only, signature and quote untouched.
+        // Where it goes: above the signature and the quoted mail, which stay as they are.
         Assert.Contains("above the signature", hint, StringComparison.Ordinal);
         Assert.Contains("quoted original", hint, StringComparison.Ordinal);
 
-        // Do not escape / do not wrap - the exact field-reported requirement.
+        // An AI that escapes its HTML or puts it in <pre> gives the user a mail full of tags.
         Assert.Contains("do NOT escape", hint, StringComparison.Ordinal);
         Assert.Contains("<pre>", hint, StringComparison.Ordinal);
 
-        // The policy: what survives, what is dropped with content, what is unwrapped.
+        // What is kept, dropped or repaired.
         Assert.Contains("h1-h6", hint, StringComparison.Ordinal);
         Assert.Contains("table", hint, StringComparison.Ordinal);
         Assert.Contains("inline style", hint, StringComparison.Ordinal);
@@ -75,7 +71,7 @@ public sealed class HtmlBodyCiToolShapeTests
         Assert.Contains("img", hint, StringComparison.Ordinal);
         Assert.Contains("REPAIRED", hint, StringComparison.Ordinal);
 
-        // Reporting + the verification loop.
+        // How it learns what was changed, and how it checks the result.
         Assert.Contains("htmlAdjustments", hint, StringComparison.Ordinal);
         Assert.Contains("include_html", hint, StringComparison.Ordinal);
     }
@@ -85,8 +81,7 @@ public sealed class HtmlBodyCiToolShapeTests
     public async Task SupplyingBothBodies_IsRejectedAsAStructuredError_NamingBoth(string toolName)
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        // The first drafting call of a server process is answered with the user's writing
-        // rules instead of the work (WritingRulesGate); spend it before the real call.
+        // The first drafting call of a server is answered with the user's writing rules; the second does the work.
         await client.PrimeWritingRulesGateAsync();
 
         JsonElement result = await client.CallToolAsync(toolName, ArgumentsFor(toolName, body: "text", bodyHtml: "<p>x</p>"));
@@ -148,8 +143,7 @@ public sealed class HtmlBodyCiToolShapeTests
         Assert.Contains("max_html_chars", hint, StringComparison.Ordinal);
         Assert.Contains("body_html", hint, StringComparison.Ordinal);
 
-        // The HTML budget is a separate, larger knob - Outlook's ~40 KB of leading
-        // stylesheet would otherwise fill a text-sized window with CSS.
+        // A limit of its own: Outlook puts about 40 KB of stylesheet in front, which would fill the limit of the text.
         Assert.True(properties.TryGetProperty("max_html_chars", out JsonElement maxHtml), "read must expose max_html_chars");
         AssertOptional(schema, "read", "max_html_chars");
         string budgetHint = maxHtml.GetProperty("description").GetString()!;
@@ -167,8 +161,8 @@ public sealed class HtmlBodyCiToolShapeTests
 
         Assert.Contains("include_html", description, StringComparison.Ordinal);
         Assert.Contains("HIDES layout", description, StringComparison.Ordinal);
-        // A draft that was just made needs no search first. Until 2026-12-28 this said that drafts are not in the search
-        // index: they are, and a search reads Drafts from Outlook besides.
+        // A draft that was just made needs no search: its entryId is enough. Drafts are in the search index, so the
+        // description may not say otherwise.
         Assert.Contains("a draft you just created: pass the entryId", description, StringComparison.Ordinal);
         Assert.DoesNotContain("not in the search index", description, StringComparison.Ordinal);
     }

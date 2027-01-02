@@ -7,15 +7,12 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Wire pins for audit_log (Q93), from <c>tools/list</c> ONLY.
+/// What only the wire shows of audit_log: that the tool is there, its arguments, and that the read-only mark reaches a client as
+/// an MCP annotation.
 /// <para>
-/// This class never calls the tool, and must not: a server this tier starts reads the machine's
-/// real audit log - on the maintainer's workstation, his own - for every call that passes
-/// validation, and <see cref="McpStdioClient"/> refuses to send one from an undeclared client.
-/// Everything a call would show is pinned in-process by <c>T1/AuditLogToolTests</c>, where the log
-/// is the test run's throwaway one. What only the wire can show is pinned here: the tool is
-/// advertised, its arguments have the shape the description promises, and the read-only mark
-/// actually reaches a client as MCP tool annotations.
+/// These tests never call the tool. A server that a T3 test starts would read the real audit log of whoever runs the tests, and
+/// <see cref="McpStdioClient"/> refuses to send such a call. What a call answers is held by <c>T1/AuditLogToolTests</c>, over a
+/// log of its own.
 /// </para>
 /// </summary>
 public sealed class AuditLogCiToolShapeTests
@@ -65,13 +62,13 @@ public sealed class AuditLogCiToolShapeTests
         Assert.Contains("Read-only", description, StringComparison.Ordinal);
         Assert.Contains("never starts or touches Outlook", description, StringComparison.Ordinal);
 
-        // The two uses that need the contract spelled out: an unknown outcome, and an item whose
-        // EntryID changed under it.
+        // The two uses a model has to be told about: a change of which the outcome is not known, and an item that got
+        // another EntryID.
         Assert.Contains("outcome \"unknown\"", description, StringComparison.Ordinal);
         Assert.Contains("newEntryId", description, StringComparison.Ordinal);
         Assert.Contains("truncated=true", description, StringComparison.Ordinal);
 
-        // A read-only tool does not teach the mutation outcome field (AtomicityClaimsTests' rule).
+        // A tool that only reads has no outcome to explain.
         Assert.DoesNotContain("the error says in outcome", description, StringComparison.Ordinal);
     }
 }

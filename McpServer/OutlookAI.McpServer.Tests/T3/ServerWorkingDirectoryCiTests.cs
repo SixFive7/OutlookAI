@@ -8,20 +8,16 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The shipped server, started where Claude Code starts it - in a project folder - spends no CPU
-/// on file activity in that folder.
+/// The server spends no processor time on files that change in the folder it was started in. Claude Code starts it in the
+/// project's folder, one for every chat, where a build or a checkout changes thousands.
 /// <para>
-/// Up to 3.1.0.325 it did. Its generic host made the working directory its content root and
-/// watched it, recursively, for a settings file the server never reads, so every file created,
-/// changed or deleted in a project cost each server started there a check, and every renamed
-/// folder a walk of the whole renamed tree (<see cref="ServerHost"/>). On the build VM on
-/// 2026-10-04 this test's activity cost the unfixed server 2.281 CPU-seconds - churn 0.813, tree
-/// 0.375, renames 1.094 - and the fixed one 0.000 in every phase, which is nothing Windows can
-/// measure. <c>T1.ServerHostWatchesNothingTests</c> pins what fixed it; this holds
-/// the exe that ships to the effect, from the outside.
+/// .NET's generic host watches that folder with its defaults, with all below it, for a settings file that this server never
+/// reads (<see cref="ServerHost"/>). On the build VM the files of this test cost 3.1.0.325, which did that, 2.281 s of processor
+/// time, and a server without it 0.000. <c>T1.ServerHostWatchesNothingTests</c> holds how the host is built; this holds what the
+/// built program does.
 /// </para>
 /// <para>
-/// CI-safe: nothing but <c>initialize</c> goes over the wire, so nothing here reaches Outlook.
+/// Only <c>initialize</c> goes over the wire, so nothing reaches Outlook.
 /// </para>
 /// </summary>
 public sealed class ServerWorkingDirectoryCiTests
@@ -30,12 +26,12 @@ public sealed class ServerWorkingDirectoryCiTests
     private const int Renames = 30;
 
     /// <summary>
-    /// A ninth of what the unfixed server spent on the build VM, and sixteen of the 15.6 ms steps in
-    /// which Windows counts a process's CPU time above what the fixed one spent.
+    /// A ninth of what the server that watched spent on the build VM, and sixteen of the 15.6 ms steps in which Windows counts
+    /// processor time.
     /// </summary>
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(0.25);
 
-    /// <summary>The longest a settle may take; the unfixed server caught up within 2 s.</summary>
+    /// <summary>The longest wait for a quiet server. The one that watched was quiet within 2 s.</summary>
     private static readonly TimeSpan SettleCap = TimeSpan.FromSeconds(60);
 
     private readonly ITestOutputHelper _output;
@@ -56,9 +52,8 @@ public sealed class ServerWorkingDirectoryCiTests
             Process server = client.ServerProcess;
             await SettleAsync(server);
 
-            // What builds and checkouts do to a project, one kind at a time, each caught up with
-            // before the next: files created, changed and deleted; a tree written; and the tree
-            // renamed back and forth - for a watcher, a walk of the whole tree every time.
+            // What builds and checkouts do to a project, one kind at a time: files made, changed and deleted, a tree written,
+            // and that tree renamed back and forth, which has a watcher walk the whole tree every time.
             string churn = Path.Combine(project, "churn");
             string tree = Path.Combine(project, "tree");
             string renamed = Path.Combine(project, "tree-renamed");
@@ -145,8 +140,8 @@ public sealed class ServerWorkingDirectoryCiTests
     }
 
     /// <summary>
-    /// Returns once the server has gone a whole second without a measurable step of CPU time: a
-    /// watcher still working through a burst is never that quiet.
+    /// Waits until the server went a whole second without a step of processor time. A watcher that still works through a burst
+    /// is never that quiet.
     /// </summary>
     private static async Task SettleAsync(Process server)
     {
@@ -170,8 +165,8 @@ public sealed class ServerWorkingDirectoryCiTests
     }
 
     /// <summary>
-    /// Removes the scratch folder once the server is gone. An antivirus scan can still hold a file
-    /// in it for a moment, and a folder left in the temp directory must not fail the test.
+    /// Removes the test's folder once the server is gone. A virus scanner can hold a file in it for a moment, and a folder that
+    /// stays behind must not fail the test.
     /// </summary>
     private static async Task DeleteAsync(string folder)
     {
@@ -189,8 +184,8 @@ public sealed class ServerWorkingDirectoryCiTests
     }
 
     /// <summary>
-    /// A folder cannot be renamed while anything holds a handle inside it - an antivirus scan, or a
-    /// watcher walking the tree it was just told about - so a rename is retried for up to 10 s.
+    /// Renames a folder, trying for up to 10 s: Windows refuses while anything has a file in it open, such as a virus scanner or
+    /// a watcher that walks the tree.
     /// </summary>
     private static async Task MoveAsync(string from, string to)
     {

@@ -10,13 +10,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 conformance tier: spawns the built server exe and speaks raw
-/// MCP JSON-RPC over stdio - initialize, notifications/initialized, tools/list, tools/call.
-/// The client is deliberately hand-rolled (not the SDK client) so the wire protocol itself
-/// is proven, independent of the ModelContextProtocol package on both ends. This test needs
-/// no Outlook and no index, so it runs in CI as well - and since 2026-08-23 that is true
-/// rather than merely stated: its smoke tools/call was outlook_health, which attaches to a
-/// running Outlook and queries the Windows Search index.
+/// The MCP protocol itself, from the handshake to the exit, without the SDK on the client's side. It needs neither Outlook nor
+/// the index.
 /// </summary>
 public sealed class McpStdioConformanceTests
 {
@@ -53,7 +48,7 @@ public sealed class McpStdioConformanceTests
 
         try
         {
-            // 1. initialize - the server must answer with protocol version + server info.
+            // 1. initialize: the protocol's version and the server's name.
             JsonElement init = await RoundTripAsync(server, id: 1, method: "initialize", parameters: new
             {
                 protocolVersion = "2025-06-18",
@@ -65,16 +60,14 @@ public sealed class McpStdioConformanceTests
             Assert.False(string.IsNullOrWhiteSpace(initResult.GetProperty("serverInfo").GetProperty("name").GetString()));
             Assert.True(initResult.GetProperty("capabilities").TryGetProperty("tools", out _),
                 "Server must advertise the tools capability.");
-            // D36 (soak fix 6): the initialize result must carry the server instructions
-            // EXACTLY as authored - Claude Code injects the field passively into every
-            // session at start, even when the tool roster is deferred by tool search.
+            // The instructions have to arrive as they are written: Claude Code puts them into every chat at its start, also
+            // when it loads the tools later.
             Assert.Equal(ServerMetadata.Instructions, initResult.GetProperty("instructions").GetString());
 
-            // 2. initialized notification (no response expected).
+            // 2. The notification that the client is ready, which gets no answer.
             await SendAsync(server, new { jsonrpc = "2.0", method = "notifications/initialized" }, cts.Token);
 
-            // 3. tools/list - the full L1-L5 surface plus the merged diagnostics tool
-            // (echo/index_status/health were deleted in soak fix D37).
+            // 3. tools/list: the tools by name.
             JsonElement list = await RoundTripAsync(server, id: 2, method: "tools/list", parameters: new { }, cts.Token);
             var names = list.GetProperty("result").GetProperty("tools").EnumerateArray()
                 .Select(t => t.GetProperty("name").GetString())
@@ -98,17 +91,9 @@ public sealed class McpStdioConformanceTests
                 Assert.DoesNotContain(deleted, names);
             }
 
-            // 4. tools/call list_signatures - the smoke call (echo's old role). It proves
-            // the server -> OutlookAI.Core chain over the wire, because the catalogue it
-            // returns is assembled in Core, and it is the cheapest tool that does so while
-            // touching NO mailbox: it reads the signature directory and the profile
-            // registry, and never starts or attaches to Outlook.
-            //
-            // It used to be outlook_health, which was the only step of this run that
-            // reached a real mailbox - health attaches to a running Outlook for its store
-            // probe and queries the Windows Search index per store. That call now lives in
-            // OutlookHealthLiveToolShapeTests (Category=Live). The four verbs are still
-            // proven end to end here; only the tool changed.
+            // 4. tools/call, with list_signatures: what it answers is put together in OutlookAI.Core, so the call goes
+            // through the whole server, and it only reads the folder of signatures and the registry. It never reaches
+            // Outlook.
             JsonElement call = await RoundTripAsync(server, id: 3, method: "tools/call", parameters: new
             {
                 name = "list_signatures",
@@ -131,7 +116,7 @@ public sealed class McpStdioConformanceTests
                     signaturesDoc.RootElement.GetProperty("signatures").ValueKind);
             }
 
-            // 5. Closing stdin must terminate the server - agent sessions must not leak processes.
+            // 5. The server ends when stdin closes, so that no chat leaves one behind.
             server.StandardInput.Close();
             using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             exitCts.CancelAfter(TimeSpan.FromSeconds(30));
@@ -162,10 +147,7 @@ public sealed class McpStdioConformanceTests
     private static Task SendAsync(Process server, object message, CancellationToken ct) =>
         McpWire.SendAsync(server.StandardInput, message, ct);
 
-    /// <summary>
-    /// Sends a JSON-RPC request and reads the response with its id through the shared wire, which skips the
-    /// notifications MCP allows before it; every response is checked to carry jsonrpc 2.0.
-    /// </summary>
+    /// <summary>Sends a request and reads its response, and checks that the response carries jsonrpc 2.0.</summary>
     private static async Task<JsonElement> RoundTripAsync(
         Process server, int id, string method, object parameters, CancellationToken ct)
     {

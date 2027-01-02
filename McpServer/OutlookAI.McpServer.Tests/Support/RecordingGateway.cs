@@ -5,10 +5,9 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// Stands where <c>ComGateway</c> stands, runs the operation, and remembers what was asked of it and
-/// what came back out of it - the recovery the caller requested, and the exception the operation
-/// threw - so the position <c>ComGateway.Run</c>'s exception filter occupies can be observed without
-/// an Outlook to connect to or disconnect from. The one copy (Q154).
+/// Runs operations straight on a stand-in session, where the product has <c>ComGateway</c>, and remembers which recovery the
+/// caller asked for and which exception came out of the operation. So a test sees what <c>ComGateway.Run</c> would decide on,
+/// without an Outlook to connect to.
 /// </summary>
 internal sealed class RecordingGateway : IComGateway
 {

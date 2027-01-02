@@ -22,7 +22,7 @@ using OutlookAI.TaskPane;
 
 namespace OutlookAI
 {
-    /// <summary>What OutlookAI Settings asks of the add-in itself, where no Outlook runs: it does not know the profile.</summary>
+    /// <summary>What OutlookAI Settings asks of the add-in itself. No Outlook runs here, so it does not know the profile.</summary>
     internal static class ThisAddIn
     {
         internal static string? RunningProfile()
@@ -35,10 +35,10 @@ namespace OutlookAI
 namespace OutlookAI.AuditLogStress
 {
     /// <summary>
-    /// Opens OutlookAI Settings as a click on its button does, from the add-in's own files, which this program's .NET
-    /// Framework build compiles: a control that is used before it is made keeps the whole window away, and the add-in
-    /// itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). HKEY_CURRENT_USER is an empty key of this
-    /// process's own meanwhile, so the window finds no installed OutlookAI and changes nothing.
+    /// Opens OutlookAI Settings as a click on its button does, from the add-in's own files, which this program's .NET Framework
+    /// build compiles, because the add-in itself loads only in an Outlook (<c>T1/SettingsWindowOpensTests</c>). One control that
+    /// is used before it is made keeps the whole window away. Meanwhile HKEY_CURRENT_USER is an empty key of this process's own,
+    /// so the window finds no installed OutlookAI and changes nothing on this PC.
     /// </summary>
     internal static class SettingsWindow
     {
@@ -92,8 +92,8 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// The policy of an earlier OutlookAI on the settings of the person who runs this, for <c>T2/LiveEarlierPolicyRemovalTests</c>
-        /// and on the test machine it runs on alone. Only an administrator can.
+        /// Puts the policy of an earlier OutlookAI on the Outlook settings of the person who runs this, for
+        /// <c>T2/LiveEarlierPolicyRemovalTests</c>, and only on the test machine where that test runs. It needs an administrator.
         /// </summary>
         internal static int LockOnTheExchangeMachine(Action<string> say)
         {
@@ -118,8 +118,8 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// The Cached Mode values and their records as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, in a key the person may change, as
-        /// on a PC where it could write them.
+        /// The Cached Mode values and their records as OutlookAI 3.0.0.319 to 3.1.0.325 wrote them, in a key that the person may
+        /// change, as on a PC where it could write them.
         /// </summary>
         private static void LockAsAnEarlierOutlookAI()
         {
@@ -153,8 +153,8 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// Two starts of Outlook as the add-in makes them, with the window opened after the first: Windows refuses at that one and not
-        /// at the next. A start before both has written everything else OutlookAI keeps, which asks for a restart too.
+        /// Two starts of Outlook as the add-in makes them: at the first one Windows refuses the change and the window is opened, at
+        /// the second it does not. The start before both writes everything else that OutlookAI keeps, which asks for a restart too.
         /// </summary>
         private static void LockAndUnlock(Action<string> say)
         {
@@ -222,9 +222,9 @@ namespace OutlookAI.AuditLogStress
         }
 
         /// <summary>
-        /// Tells Windows Forms, and no window of ours, that Windows loaded its drawing style anew, as it does for another scale
-        /// of the screen: what was painted just before came out without edges, so the window has to be painted again. Whether
-        /// it was asked to is all that shows here: no window is painted where nobody is signed in.
+        /// Tells Windows Forms that Windows loaded its drawing style anew, as it does for another scale of the screen. What was
+        /// painted just before has no edges then, so the window has to be painted again. This shows only that it was asked to:
+        /// no window is painted where nobody is signed in.
         /// </summary>
         private static void LoadTheStyleAnew(Action<string> say)
         {
@@ -248,7 +248,7 @@ namespace OutlookAI.AuditLogStress
             say("the drawing style loaded anew: " + (asked == 0 ? "nobody was told to paint again" : "told to paint again"));
         }
 
-        /// <summary>One notch of the mouse wheel over every list there is, as Windows sends it, and then the arrow key.</summary>
+        /// <summary>One notch of the mouse wheel over every list, as Windows sends it, and then the arrow key.</summary>
         private static void TurnTheWheelOverEveryList(Form window, TabControl tabs, Action<string> say)
         {
             // So low that every page scrolls.
@@ -272,7 +272,7 @@ namespace OutlookAI.AuditLogStress
             }
         }
 
-        /// <summary>One notch over every text box of several lines on a page that scrolls: with more lines than it shows, and with one.</summary>
+        /// <summary>One notch over every text box of several lines on a page that scrolls: with more lines than fit, and one.</summary>
         private static void TurnTheWheelOverEveryBox(TabControl tabs, Action<string> say)
         {
             foreach (TabPage tab in tabs.TabPages)
@@ -305,7 +305,7 @@ namespace OutlookAI.AuditLogStress
             return itself ? scrolled ? "itself and the page" : "itself" : scrolled ? "the page" : "nothing";
         }
 
-        /// <summary>What is typed on the Prompts tab is there again after the window closed as it does when Outlook closes.</summary>
+        /// <summary>What was typed on the Prompts tab is there again after the window closed as it does when Outlook closes.</summary>
         private static void KeepWhatIsTyped(Form window, Action<string> say)
         {
             const string typed = "Typed, and not applied.";
@@ -339,7 +339,7 @@ namespace OutlookAI.AuditLogStress
             return parent.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(Below(c)));
         }
 
-        /// <summary>Windows Forms wants a single-threaded apartment, which this program's own thread is not.</summary>
+        /// <summary>Windows Forms needs a single-threaded apartment, which this program's own thread is not.</summary>
         private static int OnAThreadForWindows(Func<int> work)
         {
             int result = 0;
@@ -377,7 +377,9 @@ namespace OutlookAI.AuditLogStress
         [DllImport("advapi32.dll")]
         private static extern int RegOverridePredefKey(IntPtr key, SafeRegistryHandle newKey);
 
-        /// <summary>What the add-in's guarded blocks write to the debugger where they catch a failure: a part of the window that is missing.</summary>
+        /// <summary>
+        /// What the add-in writes to the debugger where it catches a failure: each line is a part of the window that is missing.
+        /// </summary>
         private sealed class Swallowed : TraceListener
         {
             internal List<string> Lines { get; } = new List<string>();

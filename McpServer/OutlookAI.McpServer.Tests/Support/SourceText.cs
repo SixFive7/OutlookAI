@@ -5,11 +5,7 @@ using Xunit;
 
 namespace OutlookAI.McpServer.Tests;
 
-/// <summary>
-/// Source read as text, for the checks that pin what the code of this repository says: a type's source, its
-/// lines, and one member cut out of them. A check names a type and never a file, so a type can be divided over
-/// more files, and a member moved between them, without a change to a test.
-/// </summary>
+/// <summary>Source files read as text, for the tests that hold what a file of this repository says.</summary>
 internal static class SourceText
 {
     /// <summary>What <see cref="Members"/> calls the lines that stand in no member: the head and the end of a file.</summary>
@@ -46,18 +42,16 @@ internal static class SourceText
         return OfType("McpServer/OutlookAI.McpServer.Tests/" + (type.Contains('/', StringComparison.Ordinal) ? type : "T2/" + type));
     }
 
-    /// <summary>A source text's lines, without the carriage returns a checkout may carry.</summary>
+    /// <summary>A source text's lines, without carriage returns.</summary>
     public static string[] Lines(string text)
     {
         return text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
     }
 
     /// <summary>
-    /// The body of the member whose declaration line starts with <paramref name="declarationStart"/>:
-    /// the lines between its own opening and closing brace, which stand alone on their lines at
-    /// <paramref name="braceIndent"/> - four spaces for a member of a type in a file-scoped namespace,
-    /// eight in a block-scoped one. A declaration that ends in a semicolon has no body, as the half of a partial
-    /// method that only announces it, and is passed by. <paramref name="where"/> names the type in a failure.
+    /// The body of the member whose declaration line starts with <paramref name="declarationStart"/>: the lines between its
+    /// braces, which stand alone on their lines at <paramref name="braceIndent"/>. That is four spaces for a member of a type
+    /// in a file-scoped namespace and eight in a block-scoped one. <paramref name="where"/> names the file in a failure.
     /// </summary>
     public static string MemberBody(string[] lines, string declarationStart, string braceIndent, string where)
     {
@@ -66,7 +60,7 @@ internal static class SourceText
         return string.Join("\n", BodyAfter(lines, declaration, braceIndent, where, declarationStart));
     }
 
-    /// <summary>A member's lines with the whole-line comments taken out, so a sentence about a call is not read as the call.</summary>
+    /// <summary>A member's lines without the whole-line comments, so that a sentence about a call is not taken for the call.</summary>
     public static string CodeOnly(string body)
     {
         return string.Join("\n", body.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));

@@ -15,12 +15,10 @@ namespace OutlookAI.McpServer.Tests;
 internal readonly record struct IlInstruction(OpCode Op, MethodBase? Method, string? Text, FieldInfo? Field = null);
 
 /// <summary>
-/// A real opcode walk over compiled method bodies, for the T1 pins that have to read what the code
-/// DOES rather than what it is called: which methods it calls, which delegates it creates, which
-/// strings it pushes. A walk rather than a byte search, because a byte search reads operand bytes as
-/// opcodes, and a pin built on that can be green by accident. The walk itself is
-/// <see cref="IlWalk"/>, the one the build's risky-call check reads with (Tools/Build/RiskyCalls.cs);
-/// this resolves what each instruction names through reflection.
+/// Reads compiled method bodies, for the T1 tests that hold what the code does: which methods it calls, which delegates it
+/// makes, which texts it uses. It goes from instruction to instruction (<see cref="IlWalk"/>, which the build's check of risky
+/// calls uses too: Tools/Build/RiskyCalls.cs), because a search over the bytes takes an operand for an instruction, and a test
+/// built on that can pass by accident.
 /// </summary>
 internal static class IlReader
 {
@@ -28,8 +26,8 @@ internal static class IlReader
         | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
     /// <summary>
-    /// The instructions of <paramref name="method"/> that name a method or push a string, in order.
-    /// A bodiless method (abstract, extern, an interface member) has none.
+    /// The instructions of <paramref name="method"/> that name a method or push a string, in order. None for a method without
+    /// a body (abstract, extern, a member of an interface).
     /// </summary>
     public static IReadOnlyList<IlInstruction> Read(MethodBase method)
     {
@@ -37,13 +35,9 @@ internal static class IlReader
     }
 
     /// <summary>
-    /// <see cref="Read(MethodBase)"/>, and with <paramref name="withFields"/> the instructions that
-    /// name a field as well.
-    /// <para>
-    /// Fields only when asked for: a caller that reads the list as "every instruction here is a call
-    /// or a string" - <c>WritePathAnalyzer</c> takes one with neither for a call it could not resolve
-    /// - must not meet them. A field that cannot be resolved is left out.
-    /// </para>
+    /// The same, and with <paramref name="withFields"/> the instructions that name a field. Only on request, because
+    /// <c>WritePathAnalyzer</c> takes an instruction with neither a method nor a text for a call it could not resolve. A field
+    /// that cannot be resolved is left out.
     /// </summary>
     public static IReadOnlyList<IlInstruction> Read(MethodBase method, bool withFields)
     {
@@ -122,8 +116,7 @@ internal static class IlReader
     }
 
     /// <summary>
-    /// The methods <paramref name="method"/> calls or constructs - its call, callvirt and newobj
-    /// instructions, in order - leaving out a target that cannot be resolved.
+    /// The methods that <paramref name="method"/> calls or constructs, in order, without those that cannot be resolved.
     /// </summary>
     public static List<MethodBase> CalleesOf(MethodBase method)
     {
@@ -133,7 +126,7 @@ internal static class IlReader
             .ToList();
     }
 
-    /// <summary>A method body's raw IL, for a scan of its own; null for a method the runtime gives none for.</summary>
+    /// <summary>A method body's raw IL, for a caller that reads it itself; null when the runtime gives none.</summary>
     public static byte[]? SafeIl(MethodBase method)
     {
         try
@@ -154,9 +147,8 @@ internal static class IlReader
     }
 
     /// <summary>
-    /// Every string <paramref name="type"/>'s compiled code can push, its compiler-generated nested
-    /// types included - async and iterator state machines and lambda display classes, which is where
-    /// the body of most test methods actually lives.
+    /// Every string that <paramref name="type"/>'s compiled code uses, with the nested types that the compiler makes: the body
+    /// of an async method, an iterator or a lambda is in one of those.
     /// </summary>
     public static HashSet<string> StringsOf(Type type)
     {

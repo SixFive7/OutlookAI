@@ -9,31 +9,25 @@ using OutlookAI.McpServer.Tests.T2;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The test-side MCP client's gate on the Exchange VM's test account
-/// (<see cref="StdioWritePosture.WritableHubOnly"/>, 2026-10-08): the out-of-process half of the Phase 2
-/// write-safety design. The MCP server writes through its OWN Outlook session, which neither the in-process
-/// <see cref="StoreWriteAllowlist"/> nor <see cref="LiveGuardedOutlookSession"/> can see, so every
-/// write-capable <c>tools/call</c> is judged here before a byte of it is sent:
+/// What the test client may send on the Exchange VM's test account (<see cref="StdioWritePosture.WritableHubOnly"/>), where a
+/// real mailbox stands beside it. The server writes through an Outlook session of its own, which neither
+/// <see cref="StoreWriteAllowlist"/> nor <see cref="LiveGuardedOutlookSession"/> in the test's process sees, so every call of a
+/// tool that can write is judged here before it is sent:
 /// <list type="bullet">
-/// <item><b>Addresses</b>: every <c>to</c>, <c>cc</c> and <c>bcc</c> must be the hub's own address, and a new
-/// draft's <c>account</c> the hub's (<see cref="RecipientAllowlist"/>);</item>
-/// <item><b>Subjects</b>: a new subject - a new draft's, an override - must carry the tag and this run's
-/// marker;</item>
-/// <item><b>Targets</b>: the item a reply, reply-all, forward, update, discard, send, move, archive or open
-/// names must be THIS RUN'S, in the hub - a hit id this client saw in a search or thread result whose subject
-/// carries the tag and the marker and whose store is the hub, or an EntryID the product's own reader, in this
-/// process, finds in the hub with the tag and the marker; and for a reply, a reply-all and a send, its
-/// sender and every recipient must be the hub (<see cref="LiveRunItemCheck"/>);</item>
-/// <item><b>Signatures</b>: <c>manage_signature</c> is refused, every action of it, because
-/// this VM's Office LTSC 2024 can roam signatures (Q147 R1, Q194 (b), measured 2026-11-18): a
-/// signature or a default set on the test account could be carried into the mailbox, where no sweep
-/// removes it. <c>list_signatures</c> only reads, and goes through;</item>
-/// <item><b>Contacts</b>: <c>change_contacts</c> goes through when every entry of it is this run's own by the rule of
-/// <see cref="LiveRunItemCheck.RefusalForContact"/>: a contact this client read with <c>read_contacts</c> since it last
-/// changed it, or a new one, in a folder of the hub. <c>undo_contact_changes</c> goes through for a run of changes this
-/// client was given. What the gate cannot tell it refuses;</item>
-/// <item>a tool nobody classified is refused, and the navigation tools and <c>save_attachment</c>, which
-/// address no mail and touch no item's content, go through.</item>
+/// <item><b>Addresses</b>: every <c>to</c>, <c>cc</c> and <c>bcc</c> is the hub's own address, and so is the <c>account</c> of a
+/// new draft (<see cref="RecipientAllowlist"/>).</item>
+/// <item><b>Subjects</b>: a subject that the call gives carries the tag and this run's marker.</item>
+/// <item><b>Targets</b>: the mail that a call names is this run's own, in the hub: a hit that a result of this client showed there
+/// with the tag and the marker, or an EntryID under which the product's own reader, in this process, finds such a mail. For a
+/// reply, a reply to all and a send, its sender and every recipient are the hub too (<see cref="LiveRunItemCheck"/>).</item>
+/// <item><b>Signatures</b>: <c>manage_signature</c> is refused, whatever it would do: the Office LTSC 2024 there can copy a
+/// signature or a default into the mailbox, where no cleanup removes it. <c>list_signatures</c> only reads.</item>
+/// <item><b>Contacts</b>: <c>change_contacts</c> goes through when every entry is this run's own by
+/// <see cref="LiveRunItemCheck.RefusalForContact"/>: a new contact in a folder of the hub, or one that this client read with
+/// <c>read_contacts</c> since it last changed it. <c>undo_contact_changes</c> goes through for changes that this client made.
+/// What cannot be told is refused.</item>
+/// <item>A tool that this gate does not know is refused. The tools that show a folder or a search, and <c>save_attachment</c>,
+/// name no mail to write to and go through.</item>
 /// </list>
 /// </summary>
 public sealed class StdioHubOnlyGate : IDisposable
@@ -50,15 +44,15 @@ public sealed class StdioHubOnlyGate : IDisposable
     private readonly object _gate = new();
     private OutlookComSession? _session;
 
-    /// <summary>The gate for one client.</summary>
+    /// <summary>A gate for one client.</summary>
     /// <param name="check">This run's item check.</param>
     /// <param name="entryIdRefusal">
-    /// Judges an EntryID: (entryId, operation, addressesMail) to a refusal or null. Null to read it through
-    /// the product's own session in this process - the live default; T1 passes a fake.
+    /// Judges an EntryID: (entryId, operation, addressesMail), to a refusal or null. Without it the product's own session in this
+    /// process reads the mail; T1 gives a stand-in.
     /// </param>
     /// <param name="folderStore">
-    /// The store a folder's entry id (hex) is in, or null when it cannot be opened. Null to read it through the
-    /// product's own session in this process - the live default; T1 passes a fake.
+    /// The mailbox that a folder is in, by its EntryID in hex, or null when the folder cannot be opened. Without it the product's
+    /// own session in this process reads it; T1 gives a stand-in.
     /// </param>
     public StdioHubOnlyGate(LiveRunItemCheck check, Func<string, string, bool, string?>? entryIdRefusal = null, Func<string, string?>? folderStore = null)
     {
@@ -67,10 +61,10 @@ public sealed class StdioHubOnlyGate : IDisposable
         _folderStore = folderStore;
     }
 
-    /// <summary>The phrase every refusal of this gate carries.</summary>
+    /// <summary>The words that every refusal of this gate starts with.</summary>
     public const string Refused = "HUB-ONLY GATE REFUSED";
 
-    /// <summary>The hub's address - the one a write may come from and go to.</summary>
+    /// <summary>The hub's address, the only one that a write may come from and go to.</summary>
     public string Hub => _check.HubStoreDisplayName;
 
     private sealed record SeenHit(string? Subject, string? Store, string? FromAddress);
@@ -78,9 +72,8 @@ public sealed class StdioHubOnlyGate : IDisposable
     private sealed record SeenContact(string? Store, IReadOnlyDictionary<string, string> Values);
 
     /// <summary>
-    /// Remembers the hits a result named - every object in it carrying a hit id, a subject and a store - the contacts it
-    /// gave whole, and the run of changes it was the answer of, so a later write naming one of them can be judged. Never
-    /// throws.
+    /// Keeps what an answer named, by which a later write is judged: every hit with its subject and mailbox, every contact that
+    /// was given whole, and the run of changes that it was the answer of. Never throws.
     /// </summary>
     public void Observe(JsonElement payload)
     {
@@ -121,7 +114,7 @@ public sealed class StdioHubOnlyGate : IDisposable
             _hits[id.GetString()!] = new SeenHit(StringOf(element, "subject"), StringOf(element, "store"), StringOf(element, "fromAddress"));
         }
 
-        // A contact given whole: read_contacts names its mailbox beside its fields, and a list does not.
+        // A contact given whole: read_contacts names its mailbox beside its fields, and list_contacts does not.
         if (StringOf(element, "id") is { } contact && StringOf(element, "store") is { } store && element.TryGetProperty("fields", out JsonElement fields))
         {
             _contacts[contact] = new SeenContact(
@@ -179,7 +172,7 @@ public sealed class StdioHubOnlyGate : IDisposable
                     + ", which this VM's filter leaves out.";
 
             case "fix_search":
-                // Whole, the first call too: it only looks, but nothing in a second one tells that it acts.
+                // The first call too, which only looks: nothing in the second one tells this gate that it acts.
                 return Refused + ": fix_search moves whatever mail Windows cannot read, which is not this run's own, or changes a setting or a "
                     + "service of this machine. A test of a repair on this account needs a judgement of its own here.";
 
@@ -235,8 +228,8 @@ public sealed class StdioHubOnlyGate : IDisposable
     }
 
     /// <summary>
-    /// The refusal for the first entry that is not this run's own, or null. The entries are judged in their order, each on
-    /// what the ones before it leave. A contact let through is forgotten: before another call touches it, it is read again.
+    /// The refusal for the first entry that is not this run's own, or null. Each is judged by what the entries before it leave. A
+    /// contact that was let through is forgotten, so another call for it needs it read again.
     /// </summary>
     private string? ContactChangesRefusal(string tool, JsonElement arguments)
     {
@@ -308,8 +301,8 @@ public sealed class StdioHubOnlyGate : IDisposable
     }
 
     /// <summary>
-    /// Without a run the tool only lists. Every run this client was given passed this gate, so undoing it touches this run's
-    /// own; what was read before it no longer holds.
+    /// Without a run the tool only lists. Every run that this client was given went through this gate, so undoing it touches this
+    /// run's own contacts alone. What was read of them before no longer holds.
     /// </summary>
     private string? ContactUndoRefusal(string tool, string? run)
     {
@@ -330,7 +323,7 @@ public sealed class StdioHubOnlyGate : IDisposable
         }
     }
 
-    /// <summary>The fields of a contact on the wire as the product keeps them: a list is one text, yes is <c>true</c>.</summary>
+    /// <summary>The fields of a contact as the product keeps them: a list is one text, and yes is <c>true</c>.</summary>
     private static IEnumerable<KeyValuePair<string, string>> TextsOf(JsonElement fields)
     {
         if (fields.ValueKind != JsonValueKind.Object)
@@ -374,12 +367,12 @@ public sealed class StdioHubOnlyGate : IDisposable
         return subject == null ? null : _check.RefusalForNewSubject(subject, tool);
     }
 
-    /// <summary>Whether the item <paramref name="id"/> names is this run's, in the hub.</summary>
+    /// <summary>The refusal for a mail that is not this run's own in the hub, or null.</summary>
     private string? TargetRefusal(string tool, string? id, bool addressesMail)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
-            // The server refuses a missing id itself, before any Outlook work.
+            // The server refuses a missing id before it asks Outlook.
             return null;
         }
 
@@ -403,9 +396,8 @@ public sealed class StdioHubOnlyGate : IDisposable
                     + "own recipients can be read before it goes.";
             }
 
-            // A hit carries its sender only when the index row names one; without it, the hit is judged by its
-            // provenance alone - the hub, the tag, this run's marker - which only this run's guarded helpers can
-            // have given an item, and they address nobody but the hub. A sender that IS named must be the hub.
+            // A hit names its sender only when the index has one. Without it, that the mail is in the hub with the tag and this
+            // run's marker is enough: only this run's own helpers make such a mail, and they address nobody but the hub.
             bool judgeSender = addressesMail && !string.IsNullOrWhiteSpace(hit.FromAddress);
             return _check.RefusalForReading(
                 hit.Store, hit.Subject, judgeSender ? hit.FromAddress : null, Array.Empty<string?>(), tool, judgeSender);
@@ -416,15 +408,13 @@ public sealed class StdioHubOnlyGate : IDisposable
             return (_entryIdRefusal ?? ReadThroughTheProduct)(id, tool, addressesMail);
         }
 
-        // Neither a hit id nor an EntryID: the server rejects it as malformed before it reaches Outlook.
+        // Neither a hit id nor an EntryID: the server refuses it before it asks Outlook.
         return null;
     }
 
     /// <summary>
-    /// create_folder makes a folder in the hub and nowhere else (2026-11-17, folders by ID): its parent,
-    /// decoded the product's way and opened through the product's own session, must be a folder of the hub.
-    /// A parent this gate cannot decode or open is the server's to refuse - it opens it the same way - so
-    /// the gate lets the product's own refusal through rather than masking it with one of its own.
+    /// create_folder makes a folder only in the hub, so the parent it names has to be there. One that cannot be read here goes
+    /// through: the server reads it the same way, and then the test gets the product's own refusal.
     /// </summary>
     private string? FolderParentRefusal(string tool, string? parentId)
     {
@@ -451,9 +441,8 @@ public sealed class StdioHubOnlyGate : IDisposable
     }
 
     /// <summary>
-    /// The live judge: the item as the product's own reader, in this process, finds it - through one
-    /// <see cref="OutlookComSession"/> held for the client's life (attaching to the running Outlook; the
-    /// suite started it long before any write).
+    /// The refusal for a mail as the product's own reader finds it. Its one session, held as long as this client, goes to the
+    /// Outlook that runs and starts none.
     /// </summary>
     private string? ReadThroughTheProduct(string entryId, string tool, bool addressesMail)
     {
@@ -465,7 +454,7 @@ public sealed class StdioHubOnlyGate : IDisposable
 
         if (tool == "send")
         {
-            // The draft as it stands, read the way the send path reads it.
+            // The draft as it stands, read as the product reads it when it sends.
             ComSendableDraftState? state = session.TryGetSendableDraftState(entryId, null, out _);
             if (state == null && _check.HubStoreId(session) is { } hubStoreId)
             {
@@ -499,7 +488,7 @@ public sealed class StdioHubOnlyGate : IDisposable
         return value.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToList();
     }
 
-    /// <summary>Releases the product session the live judge opened, if it opened one. Never quits Outlook.</summary>
+    /// <summary>Lets go of the session, when one was opened. It never closes Outlook.</summary>
     public void Dispose()
     {
         OutlookComSession? session;

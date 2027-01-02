@@ -7,17 +7,12 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// Soak fix D37/D38/D39/D46 wire pins (user-ordered tool-surface refinements): the
-/// tool count is exact, list_folders lost its depth knob and gained stable offset paging (page
-/// 1000 since D38), read gained body_offset paging, thread explains its two lookup
-/// keys, the draft tools carry the optional signature parameter with the
-/// pick-the-best-signature steering hint, and manage_signature carries the
-/// destructive-action warning + automatic-backup contract. CI-safe:
-/// schema/description pins via tools/list plus pre-COM/pre-write validation calls.
+/// The list of tools, and the arguments and descriptions of list_folders, read, thread and the tools for signatures, as an AI app
+/// gets them: what an AI has to know before it calls, and the refusals that come before anything is done. No Outlook is needed.
 /// </summary>
 public sealed class SoakToolSurfaceCiTests
 {
-    /// <summary>The 30 advertised tools since the four for contacts beside fix_search (2026-12-28; exact - a change here is a reviewed surface decision).</summary>
+    /// <summary>Every tool there is. A change here is a change of what every AI app gets.</summary>
     private static readonly string[] ExpectedTools =
     [
         "search", "thread", "read", "save_attachment",
@@ -57,7 +52,7 @@ public sealed class SoakToolSurfaceCiTests
         Assert.True(properties.TryGetProperty("offset", out JsonElement offset), "list_folders must expose offset paging");
         Assert.Equal("integer", offset.GetProperty("type").GetString());
 
-        // The stable traversal order is part of the contract - agents must be told it.
+        // Paging works only because the order never changes, so an AI has to know that.
         string description = tool.GetProperty("description").GetString()!;
         Assert.Contains("stable", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("nextOffset", description, StringComparison.Ordinal);
@@ -89,9 +84,8 @@ public sealed class SoakToolSurfaceCiTests
         JsonElement tool = await GetToolAsync(client, "thread");
         string description = tool.GetProperty("description").GetString()!;
 
-        // Why both parameters exist: conversation_id = free/fast index path; id =
-        // anchor for the COM conversation-graph fallback (COM cannot look up a
-        // conversation by id string). Pass both when available.
+        // Why there are two: conversation_id is looked up in the index, and id is the mail from which Outlook finds its
+        // conversation, because Outlook cannot look one up by its id.
         Assert.Contains("BOTH", description, StringComparison.Ordinal);
         Assert.Contains("fast", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("id lets Outlook read the conversation itself", description, StringComparison.Ordinal);
@@ -114,24 +108,21 @@ public sealed class SoakToolSurfaceCiTests
         Assert.True(properties.TryGetProperty("signature", out JsonElement signature),
             $"{toolName} must expose the signature parameter (D37)");
 
-        // Optional: never listed as required (null/omitted = account default).
+        // It may be left out, and then the account's default signature goes in.
         if (schema.TryGetProperty("required", out JsonElement required))
         {
             Assert.DoesNotContain("signature",
                 required.EnumerateArray().Select(r => r.GetString()), StringComparer.Ordinal);
         }
 
-        // The user's explicit steering wish: tell the model to pick the BEST
-        // signature (e.g. by language), trivial when only one exists, omit = default.
+        // An AI should choose the signature that fits the mail, by its language for one.
         string hint = signature.GetProperty("description").GetString()!;
         Assert.Contains("BEST", hint, StringComparison.Ordinal);
         Assert.Contains("language", hint, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("list_signatures", hint, StringComparison.Ordinal);
         Assert.Contains("default", hint, StringComparison.OrdinalIgnoreCase);
 
-        // Q157 (a), spelled out where the agent reads it (the maintainer: "make sure the agent understands
-        // from the mcp operation instructions"): omitted = the sending account's effective default,
-        // "none" = no signature, and the result says which went in.
+        // What it means to leave it out, what "none" does, and that the answer says which signature went in and why.
         Assert.Contains("OMIT", hint, StringComparison.Ordinal);
         Assert.Contains("\"none\"", hint, StringComparison.Ordinal);
         Assert.Contains("signatureReason", hint, StringComparison.Ordinal);
@@ -148,7 +139,7 @@ public sealed class SoakToolSurfaceCiTests
         Assert.Contains("excerpt", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("never starts Outlook", description, StringComparison.OrdinalIgnoreCase);
 
-        // Pure filesystem + registry: callable everywhere, empty on a bare CI runner.
+        // It reads only files and the registry, so it can be called on a machine without signatures too.
         JsonElement result = await client.CallToolAsync("list_signatures", new { });
         Assert.Equal(JsonValueKind.Array, result.GetProperty("signatures").ValueKind);
     }
@@ -158,8 +149,7 @@ public sealed class SoakToolSurfaceCiTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
-        // The first drafting call of a server process is answered with the user's writing
-        // rules instead of the work (WritingRulesGate); spend it before the real call.
+        // The first drafting call of every server is refused with the user's writing rules; this takes that one.
         await client.PrimeWritingRulesGateAsync();
 
         JsonElement result = await client.CallToolAsync("new_draft", new
@@ -172,7 +162,7 @@ public sealed class SoakToolSurfaceCiTests
             signature = "OutlookAI-NoSuchSignature-424242",
         });
 
-        // Q157 (a): a refusal with the machine-readable reason and the names that ARE usable.
+        // A refusal with a reason that a program can read.
         JsonElement error = result.GetProperty("error");
         Assert.Equal("SignatureRefused", error.GetProperty("type").GetString());
         Assert.Equal("signature_not_usable", error.GetProperty("reason").GetString());
@@ -201,8 +191,7 @@ public sealed class SoakToolSurfaceCiTests
         JsonElement tool = await GetToolAsync(client, "manage_signature");
         string description = tool.GetProperty("description").GetString()!;
 
-        // D38 (user-ordered): the tool description must carry the destructive-action
-        // warning for delete AND mention the automatic backup with its returned path.
+        // That it can destroy something, and that there is a backup and where.
         Assert.Contains("DESTRUCTIVE", description, StringComparison.Ordinal);
         Assert.Contains("delete", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("backed up", description, StringComparison.OrdinalIgnoreCase);
@@ -210,7 +199,7 @@ public sealed class SoakToolSurfaceCiTests
         Assert.Contains("audit", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("default_for", description, StringComparison.Ordinal);
 
-        // Q147/Q159: editing in place and the defaults on their own.
+        // That it can edit a signature in place, and set the default signatures on their own.
         Assert.Contains("IN PLACE", description, StringComparison.Ordinal);
         Assert.Contains("set_default", description, StringComparison.Ordinal);
         Assert.Contains("clear_default", description, StringComparison.Ordinal);
@@ -237,7 +226,7 @@ public sealed class SoakToolSurfaceCiTests
         Assert.True(properties.TryGetProperty("default_for", out JsonElement setDefault),
             "manage_signature must expose the default_for object");
 
-        // The {profile, account, scope} shape must be advertised (Q155: the profile is always explicit).
+        // A default is for one profile, one account and new mail or replies. The profile is never guessed.
         JsonElement setDefaultProps = setDefault.GetProperty("properties");
         Assert.True(setDefaultProps.TryGetProperty("profile", out _));
         Assert.True(setDefaultProps.TryGetProperty("account", out _));
@@ -285,8 +274,7 @@ public sealed class SoakToolSurfaceCiTests
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
 
-        // Default-assignment validation (D38): a bad scope fails BEFORE any file or
-        // registry work - even the (nonexistent) signature is never created.
+        // The scope is checked first, so the signature is not made either.
         JsonElement result = await client.CallToolAsync("manage_signature", new
         {
             action = "create",

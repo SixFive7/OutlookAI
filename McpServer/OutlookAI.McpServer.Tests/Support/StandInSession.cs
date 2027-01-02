@@ -7,11 +7,9 @@ using OutlookAI.McpServer.Tests.T1;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// A COM session that answers what nearly every suite around search needs - the profile's name, its stores and
-/// a folder's description - and whatever else a test scripts with <see cref="Answering"/>, and refuses everything
-/// else, naming the member it was asked for. Six suites declared it for themselves, three of them word for word
-/// (the code-sharing refactor's S5a, the survey's T03). <see cref="SearchWorld"/> is a whole profile on top of it. A <see cref="DispatchProxy"/> rather than a stub per member, so a member added to the contract needs
-/// no change here. Not sealed: DispatchProxy derives from its TProxy at runtime and refuses a sealed one.
+/// An <see cref="IOutlookSession"/> that answers what nearly every test around search needs, the profile's name, its stores and
+/// a folder's description, and whatever else a test gives it with <see cref="Answering"/>. It refuses every other call by name.
+/// <see cref="SearchWorld"/> is a whole profile on top of it. Not sealed, because DispatchProxy derives from it.
 /// </summary>
 internal class StandInSession : DispatchProxy
 {

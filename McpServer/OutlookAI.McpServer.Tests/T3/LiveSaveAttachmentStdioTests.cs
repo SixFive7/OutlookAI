@@ -12,14 +12,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// save_attachment through the shipped server over real stdio (Q198 (a)): the path a user's agent
-/// takes, with the server checking the folder in its own process and the COM host checking it again
-/// and writing the file in another. On a guest with or without a search index - the golden-shape
-/// test that also saves an attachment needs the index - so the production path is proven on both.
+/// save_attachment over the wire, the way an AI app uses it: the server checks the folder in its own process, and the COM host
+/// checks it again and writes the file. It needs no search index, so it runs on every test machine.
 /// <para>
-/// SAFETY: the one item is a draft in the hub carrying the tag and this run's marker (S2, S3), made
-/// and removed through <see cref="LiveOutlookTestMailer"/>; every file and folder carries the marker
-/// and is removed by its own path.
+/// Safety: the one mail is a draft in the hub with the tag and this run's marker, made and removed through
+/// <see cref="LiveOutlookTestMailer"/>. Every file and folder has the marker in its name and is removed by its own path.
 /// </para>
 /// </summary>
 [Trait("Category", "Live")]
@@ -59,7 +56,7 @@ public sealed class LiveSaveAttachmentStdioTests
 
             await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
-            // Inside: a folder of the download folder, by a relative path - made, and the file in it.
+            // Inside the download folder, by a relative path: the folder is made, and the file is in it.
             JsonElement saved = await client.CallToolAsync("save_attachment", new { id = entryId, attachment_index = 1, target_dir = tag });
             Assert.False(saved.TryGetProperty("error", out JsonElement unexpected), "save_attachment failed: " + unexpected);
             savedPath = saved.GetProperty("savedPath").GetString();
@@ -68,7 +65,7 @@ public sealed class LiveSaveAttachmentStdioTests
             Assert.Equal(payload, File.ReadAllText(savedPath!));
             _output.WriteLine("saved over stdio: " + Path.GetFileName(savedPath));
 
-            // Anywhere else: refused with the folder rule, provably unchanged, and nothing written.
+            // Anywhere else it is refused, and nothing is written.
             (JsonElement refusedPayload, bool isError) = await client.CallToolWithIsErrorAsync(
                 "save_attachment", new { id = entryId, attachment_index = 1, target_dir = outside });
             Assert.True(isError, "a refused folder must come back as a tool error");

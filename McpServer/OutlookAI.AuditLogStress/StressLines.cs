@@ -5,29 +5,26 @@ using System.Text;
 namespace OutlookAI.AuditLogStress
 {
     /// <summary>
-    /// What a stress writer puts in each line, derived from (seed, writer, n) alone - so the test that
-    /// reads the log back can recompute every line it expects and compare byte for byte, without the
-    /// writers reporting anything. Compiled into the stress writer AND linked into the test project,
-    /// one copy of the rule for both sides.
+    /// What a stress writer puts in each line, made from the seed, the writer and the number alone. So the test that reads the log
+    /// makes every line again and compares it byte for byte, and the writers report nothing. The test project compiles this file
+    /// too.
     /// <para>
-    /// Lines up to 64 KB (Q117): every 25th payload is 60,000 to 64,000 bytes once escaped and encoded
-    /// - with the line's other fields and trailer that stays under 65,536 - and the rest 40 to 3,040.
-    /// The characters are drawn from a palette that exercises every escape the writer performs and
-    /// UTF-8 sequences of two and three bytes, so a byte lost or moved anywhere shows.
+    /// Every 25th payload is 60,000 to 64,000 bytes as written, which keeps the whole line under 64 KB; the others are 40 to
+    /// 3,040. They hold every character that the log escapes, and characters of two and three bytes in UTF-8.
     /// </para>
     /// </summary>
     internal static class StressLines
     {
-        /// <summary>The operation every stress line records.</summary>
+        /// <summary>The operation that every stress line names.</summary>
         internal const string Operation = "stress_append";
 
-        /// <summary>The largest a stress line gets, terminator included.</summary>
+        /// <summary>The longest a stress line gets, its line end included.</summary>
         internal const int MaxLineBytes = 64 * 1024;
 
         private const string Palette =
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_/\\\"\t\né日";
 
-        /// <summary>The payload writer <paramref name="writer"/> puts in its line number <paramref name="n"/>.</summary>
+        /// <summary>What writer <paramref name="writer"/> puts in its line number <paramref name="n"/>.</summary>
         internal static string Payload(int seed, string writer, long n)
         {
             uint state = Mix(seed, writer, n);
@@ -46,7 +43,7 @@ namespace OutlookAI.AuditLogStress
             return payload.ToString();
         }
 
-        /// <summary>How many bytes <paramref name="c"/> takes in a line once escaped and UTF-8 encoded.</summary>
+        /// <summary>How many bytes <paramref name="c"/> takes in the log.</summary>
         private static int EncodedLength(char c)
         {
             switch (c)
@@ -63,7 +60,7 @@ namespace OutlookAI.AuditLogStress
 
         private static uint Mix(int seed, string writer, long n)
         {
-            // FNV-1a over the three inputs; never 0, which xorshift cannot leave.
+            // FNV-1a over the three; never 0, which xorshift would never leave.
             uint hash = 2166136261u;
             hash = Fold(hash, unchecked((uint)seed));
             foreach (char c in writer)

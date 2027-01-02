@@ -6,17 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// T3 CI-safe slice of the Phase-7 hardening surface: the outlook_health tool is ADVERTISED
-/// with its read-only promise intact, and the has-more wording on the search/thread tool
-/// descriptions is pinned (the payload contract on the wire). Reading a description is
-/// a tools/list answer and touches nothing.
-/// <para>
-/// CALLING outlook_health moved to <see cref="OutlookHealthLiveToolShapeTests"/>. It really
-/// does degrade instead of throwing on a machine with no Outlook, which is what the old claim
-/// said - but on a machine that HAS one it attaches to the profile, enumerates the stores and
-/// queries the Windows Search index per store, and that is not something a default test run
-/// should do.
-/// </para>
+/// What the descriptions of outlook_health, search and thread have to say. They are only read here, which reaches no Outlook;
+/// <see cref="OutlookHealthLiveToolShapeTests"/> calls outlook_health.
 /// </summary>
 public sealed class Phase7CiToolShapeTests
 {
@@ -39,9 +30,7 @@ public sealed class Phase7CiToolShapeTests
         Assert.True(healthTool != null, "the outlook_health tool must be advertised");
         string description = healthTool!.Value.GetProperty("description").GetString()!;
 
-        // The read-only promise is the one fact here that NO payload field states, so the
-        // description is the only place it can reach an agent - pinned as the clause it
-        // actually is rather than as the bare word "never", which any sentence could satisfy.
+        // No answer says that it only reads and never starts Outlook, so an AI can learn that only here.
         Assert.Contains("read-only", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("NEVER starts", description, StringComparison.Ordinal);
         Assert.Contains("Outlook", description, StringComparison.Ordinal);
@@ -59,12 +48,7 @@ public sealed class Phase7CiToolShapeTests
         var tools = list.GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!, t => t);
 
-        // search states the has-more contract on the 'top' argument that causes it
-        // (re-homed 2026-08-17: the tool description was over Claude Code's client truncation
-        // cap of 2048 UTF-16 code units, so its tail was being cut silently - see
-        // DescriptionBudgetCiTests). Same wire, same words, and measurably better placed: the
-        // 2026-08-18 capture of client 2.1.234 showed the cut is per string with no per-tool
-        // bucket, and that parameter descriptions are not cut at any length.
+        // search says it at top, the argument that cuts the list.
         string searchTop = tools["search"].GetProperty("inputSchema").GetProperty("properties")
             .GetProperty("top").GetProperty("description").GetString()!;
         Assert.Contains("truncated", searchTop, StringComparison.OrdinalIgnoreCase);

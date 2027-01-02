@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// <c>Installer.iss</c> read as text, for the tests that pin what setup does: Inno Setup's Pascal runs
-/// nowhere in this suite, so its text is what a test can hold. The whole script, one <c>#define</c>'s
-/// value, one <c>[Code]</c> routine, and one section.
+/// <c>Installer.iss</c> read as text, for the tests that hold what setup does: no test of this project can run Inno Setup's
+/// Pascal.
 /// </summary>
 internal static class InstallerScript
 {

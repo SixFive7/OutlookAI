@@ -5,15 +5,13 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// The Windows Search index as the product questions it around its tools, for a profile whose indexed stores have the given URL
-/// prefixes: store discovery samples one mail item in each, the probe for the newest mail answers with <see cref="Frontier"/>,
-/// the reachability probe finds one item, and any other statement returns <see cref="SearchRows"/>, up to its row limit. The two
-/// probes answer only for a scope the index holds: a store's root, a folder beneath it, or no scope at all while it holds a
-/// store. The one copy for the suites that need an index and no search (Q154); a search is asked over a
-/// <see cref="SearchWorld"/>, whose numbers come out.
+/// The Windows Search index for tests that need one and no search, for a profile whose indexed stores have the given URL
+/// prefixes. Store discovery gets one mail in each, the question for the newest mail gets <see cref="Frontier"/>, the question
+/// whether anything is there gets one item, and any other statement gets <see cref="SearchRows"/>, up to its row limit. Those two
+/// questions are answered only for a scope the index holds: a store's root, a folder beneath it, or no scope at all while it
+/// holds a store. A test of a search uses a <see cref="SearchWorld"/>.
 /// <para>
-/// <c>everyScope: true</c> answers both probes whatever they name, for a suite whose one store holds everything it asks about.
-/// One that answers a statement its own way overrides <see cref="ExecuteRows"/> and hands the rest back to this one.
+/// <c>everyScope: true</c> answers both whatever they name, for a test whose one store holds everything it asks about.
 /// </para>
 /// </summary>
 internal class StubIndexClient : IIndexClient
@@ -31,7 +29,7 @@ internal class StubIndexClient : IIndexClient
         _everyScope = everyScope;
     }
 
-    /// <summary>What the freshness probe reports as the newest item the index holds.</summary>
+    /// <summary>When the newest item that the index holds came in.</summary>
     internal DateTime Frontier { get; set; }
 
     /// <summary>What any other statement returns, cut to its row limit.</summary>
@@ -42,7 +40,7 @@ internal class StubIndexClient : IIndexClient
     public virtual IReadOnlyList<IReadOnlyDictionary<string, object?>> ExecuteRows(
         string sql, int maxRows, int? commandTimeoutSeconds = null)
     {
-        // Store discovery: one sampled mail item per indexed store. Checked first.
+        // Store discovery: one mail per indexed store.
         if (sql.EndsWith(DiscoveryTail, StringComparison.Ordinal))
         {
             return _knownPrefixes.Select(p => IndexRows.Row("System.ItemUrl", p + "/0/Inbox/sampled-item")).ToList();

@@ -6,11 +6,8 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests;
 
 /// <summary>
-/// A COM session that hands every call to one handler: a test's own fake, which answers the members it models,
-/// for the suites whose fakes keep state of their own rather than being scripts on <see cref="StandInSession"/>.
-/// Seven suites declared a proxy of their own that this replaces (the code-sharing refactor's S5a, the survey's
-/// T03), three of them with the defaults <see cref="Create"/> describes. Not sealed: DispatchProxy derives from
-/// its TProxy at runtime and refuses a sealed one.
+/// An <see cref="IOutlookSession"/> that gives every call to one handler, for the tests whose stand-in keeps state of its
+/// own. The others put answers in a <see cref="StandInSession"/>. Not sealed, because DispatchProxy derives from it.
 /// </summary>
 internal class ForwardingSession : DispatchProxy
 {
@@ -19,9 +16,8 @@ internal class ForwardingSession : DispatchProxy
 
     /// <summary>
     /// A session whose every call goes to <paramref name="handle"/>, given the member and its arguments. With
-    /// <paramref name="defaultsForTheRest"/>, an out argument the handler left unassigned, and a value-typed
-    /// result it did not give, are their type's default: an unassigned slot would be unboxed on the way back
-    /// and fail the call for a reason that has nothing to do with the test.
+    /// <paramref name="defaultsForTheRest"/>, an out argument that the handler left empty and a value it did not give are their
+    /// type's default. Without that, an empty one is unboxed on the way back and the call fails for no reason of the test.
     /// </summary>
     internal static IOutlookSession Create(Func<MethodInfo, object?[]?, object?> handle, bool defaultsForTheRest = false)
     {
