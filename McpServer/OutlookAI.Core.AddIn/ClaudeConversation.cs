@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -52,7 +53,9 @@ namespace OutlookAI.Core.AddIn
 
         private ClaudeRunning? _open;
         private string? _model;
-        private DateTime _until;
+
+        /// <summary>Runs from the last answer. Not the time of day: that jumps when a PC sets its clock.</summary>
+        private readonly Stopwatch _idle = new Stopwatch();
         private bool _busy;
         private bool _endAfterThis;
         private volatile bool _disposed;
@@ -95,7 +98,7 @@ namespace OutlookAI.Core.AddIn
         {
             lock (_gate)
             {
-                return !_disposed && _open != null && !_open.HasExited && DateTime.UtcNow < _until
+                return !_disposed && _open != null && !_open.HasExited && _idle.Elapsed < _keptFor
                     && string.Equals(_model, model, StringComparison.Ordinal);
             }
         }
@@ -268,7 +271,7 @@ namespace OutlookAI.Core.AddIn
                 if (!_disposed && !_endAfterThis)
                 {
                     _open = running;
-                    _until = DateTime.UtcNow + _keptFor;
+                    _idle.Restart();
                     _timer.Change(_keptFor, Timeout.InfiniteTimeSpan);
                     return;
                 }
@@ -282,7 +285,7 @@ namespace OutlookAI.Core.AddIn
             lock (_gate)
             {
                 // It went on meanwhile, and the timer is set again.
-                if (_open == null || DateTime.UtcNow < _until - TimeSpan.FromSeconds(1))
+                if (_open == null || _idle.Elapsed < _keptFor - TimeSpan.FromSeconds(1))
                     return;
             }
 
