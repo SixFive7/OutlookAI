@@ -93,8 +93,8 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
         /// <summary>The names of the release's files.</summary>
         public string[] Assets { get; set; } = { "OutlookAI-" + UpdateCheckTests.Tag + ".exe" };
 
-        /// <summary>An answer in place of the release, once.</summary>
-        public HttpResponseMessage? Instead { get; set; }
+        /// <summary>What comes in place of the release, once: an answer, or an exception.</summary>
+        public Func<HttpResponseMessage>? Instead { get; set; }
 
         public required Func<HttpResponseMessage> Installer { get; set; }
 
@@ -114,7 +114,7 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
             if (Instead is { } instead)
             {
                 Instead = null;
-                return Task.FromResult(instead);
+                return Task.FromResult(instead());
             }
 
             var mark = new System.Net.Http.Headers.EntityTagHeaderValue("\"" + Tag + "\"");
@@ -396,16 +396,21 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
         Assert.StartsWith("/SILENT ", File.ReadAllText(Ran), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task AnUpdateThatWaitsGoesOnWaiting_AlsoThroughACheckThatFails()
+    /// <summary>A change of Wi-Fi is enough for the second. The line has to go on saying that an update waits, for weeks if need be.</summary>
+    [Theory]
+    [InlineData("GitHub API returned 403 Forbidden")]
+    [InlineData("no network")]
+    public async Task AnUpdateThatWaitsGoesOnWaiting_AlsoThroughACheckThatFails(string failure)
     {
         StartOutlook();
         Assert.True(await _check.RunAsync());
         int id = _check.Launcher!.Id;
 
-        _gitHub.Instead = new HttpResponseMessage(HttpStatusCode.Forbidden);
+        _gitHub.Instead = failure == "no network"
+            ? () => throw new HttpRequestException(failure)
+            : () => new HttpResponseMessage(HttpStatusCode.Forbidden);
         Assert.False(await _check.RunAsync());
-        Assert.Equal("GitHub API returned 403 Forbidden", _check.LastError);
+        Assert.Equal(failure, _check.LastError);
         Assert.Equal(Waiting, _check.Status);
 
         Assert.True(await _check.RunAsync());
@@ -510,8 +515,9 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
     [InlineData("""{"tag_name":"latest"}""")]
     public async Task AnAnswerThatIsNoReleaseIsNotRemembered(string answer)
     {
-        _gitHub.Instead = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
-        _gitHub.Instead.Headers.ETag = new("\"" + Tag + "\"");
+        var page = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
+        page.Headers.ETag = new("\"" + Tag + "\"");
+        _gitHub.Instead = () => page;
 
         Assert.False(await _check.RunAsync());
         Assert.NotNull(_check.LastError);
