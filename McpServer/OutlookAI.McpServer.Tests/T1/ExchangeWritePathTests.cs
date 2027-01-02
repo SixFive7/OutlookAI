@@ -12,32 +12,16 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The write paths only an Exchange profile can take, pinned at the unit tier because no live
-/// tier can take them (Q74, decision D1). The test VMs carry POP3/PST profiles only, and the
-/// maintainer's workstation - the one machine with Exchange - is read-only for live tests, so
-/// send-on-behalf and every write into a delegate or shared mailbox are exercised by no live
-/// test anywhere. What T1 cannot reach - what Outlook and Exchange then DO with these values -
-/// is the manual pre-release checklist (D2).
+/// The writes only an Exchange profile can take and no live test makes: sending on behalf of somebody, and every write into a
+/// delegate or shared mailbox. The live tests write in the test account of the Exchange VM and nowhere else.
 /// <para>
-/// Pinned here. (1) The two decisions the COM layer makes on these paths, extracted as pure
-/// seams the shipped code calls: which <c>SentOnBehalfOfName</c> a confirmed send writes
-/// (<see cref="OutlookComSession.OnBehalfOfToApply"/>), and which account delivers into the
-/// store a draft lives in (<see cref="OutlookComSession.AccountDeliveringInto"/>). A source-level
-/// check holds the call sites to them: <c>TrySendDraft</c> writes the on-behalf name only through
-/// the seam, only after the sending identity is verified and before <c>Send()</c>, and never
-/// picks the sending account from it. (2) The service layer's handling of
-/// <c>sent_on_behalf_of</c> and of a draft no account delivers into, driven through a stand-in
-/// session. The Exchange branches of the special-folder lookups behind new_draft, the derived
-/// drafts, update_draft, discard_draft, move_mail and archive_mail are pinned in
-/// <see cref="ReadOnlyFolderLookupTests"/>.
+/// Here: which name a confirmed send writes (<see cref="OutlookComSession.OnBehalfOfToApply"/>), which account delivers into the
+/// store a draft is in (<see cref="OutlookComSession.AccountDeliveringInto"/>), that the source of the send asks both in the right
+/// order, and what the service does with them, on a stand-in session that stops every confirmed send. What Outlook and Exchange
+/// then do is for a person to see before a release (<c>Docs/release-manual-checks.md</c>). The folder lookups on Exchange are
+/// <see cref="ReadOnlyFolderLookupTests"/>'s.
 /// </para>
-/// <para>
-/// No Outlook, no COM and no mailbox. Like <see cref="AtomicityClaimsTests"/>, the service-layer
-/// tests reach the product's audit log - in a test process the throwaway one <c>AuditIsolation</c>
-/// points it at: they append <c>send_token_issued</c>, <c>send_started</c>, <c>send_refused</c>,
-/// <c>send_outcome_unknown</c> and <c>reply_draft</c> lines for synthetic ids. None of them reaches a
-/// send - the stand-in stops every confirmed send before it would answer.
-/// </para>
+/// <para>The service writes audit lines for these made-up ids, into the throwaway log of this run (<c>AuditIsolation</c>).</para>
 /// </summary>
 public sealed class ExchangeWritePathTests
 {
@@ -54,7 +38,7 @@ public sealed class ExchangeWritePathTests
 
     private const string DelegateStore = "shared@example.test";
 
-    /// <summary>Plausible bare EntryIDs: hex, even length, long enough to be accepted as one.</summary>
+    /// <summary>Look like EntryIDs: hex, of even length, and long enough to be taken for one.</summary>
     private static readonly string DraftId = string.Concat(Enumerable.Repeat("D1A0", 35));
 
     private static readonly string SourceMailId = string.Concat(Enumerable.Repeat("D1B0", 35));
@@ -70,7 +54,7 @@ public sealed class ExchangeWritePathTests
     [InlineData("\t\r\n")]
     public void ABlankOnBehalf_WritesNothingOnTheDraft(string? requested)
     {
-        // Nothing to write and nothing to report: the send goes out as the account itself.
+        // The send goes out as the account itself.
         Assert.Null(OutlookComSession.OnBehalfOfToApply(requested));
     }
 
@@ -80,8 +64,7 @@ public sealed class ExchangeWritePathTests
     [InlineData("Sales Team")]
     public void AnOnBehalf_IsWrittenExactlyAsConfirmed(string requested)
     {
-        // The service layer trims it and the token's hash compares it case-insensitively, so
-        // the spelling is the caller's - this layer neither drops nor rewrites it.
+        // The spelling is the caller's: the service has trimmed it, and the code's hash takes either case.
         Assert.Equal(requested, OutlookComSession.OnBehalfOfToApply(requested));
     }
 
@@ -92,20 +75,20 @@ public sealed class ExchangeWritePathTests
 
         Assert.Contains("OnBehalfOfToApply(sentOnBehalfOfName)", code, StringComparison.Ordinal);
 
-        // ONE write of the property, of the seam's value - not a second, inline copy of the rule.
+        // One write, of the seam's value, and no second copy of the rule beside it.
         MatchCollection writes = Regex.Matches(code, @"\.SentOnBehalfOfName\s*=(?!=)");
         Assert.True(writes.Count == 1, "TrySendDraft writes SentOnBehalfOfName " + writes.Count + " times; it must write it once.");
         Assert.Contains(".SentOnBehalfOfName = onBehalfOf;", code, StringComparison.Ordinal);
 
-        // ORDER. Written only once the sending identity is verified, so an identity abort never
-        // leaves an on-behalf name on the user's draft - and before Send(), or it is not sent.
+        // After the sending account is verified, so that a send that stops there leaves no such name on the person's draft, and
+        // before Send(), or it is not sent.
         int verified = code.IndexOf("\"SendIdentityVerificationFailed\"", StringComparison.Ordinal);
         int sent = code.IndexOf(".Send();", StringComparison.Ordinal);
         Assert.True(verified >= 0 && sent >= 0, "TrySendDraft no longer reads as the sequence this test was written for.");
         Assert.True(verified < writes[0].Index, "SentOnBehalfOfName is written before the sending identity is verified.");
         Assert.True(writes[0].Index < sent, "SentOnBehalfOfName is written after Send().");
 
-        // The raw request feeds exactly two things: the content hash and the seam.
+        // Besides the signature, the raw name stands in two places: the content hash and the seam.
         string[] uses = code.Split('\n')
             .Where(line => Regex.IsMatch(line, @"\bsentOnBehalfOfName\b"))
             .Select(line => line.Trim())
@@ -118,10 +101,8 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void TheSendingAccount_ComesFromTheDraftsOwnStore_NeverFromTheOnBehalfAddress()
     {
-        // The plausible regression this guards: "send as the on-behalf account when one is
-        // given". The on-behalf address names whom the mail is sent for - Exchange decides
-        // whether that is allowed - and is never the identity a send is verified against: that
-        // is the account delivering into the draft's store.
+        // The address says for whom the mail is sent, and Exchange decides whether that is allowed. It never chooses the account:
+        // that is the one that delivers into the draft's store.
         string code = CodeOf(SessionSource, nameof(OutlookComSession.TrySendDraft));
 
         Assert.Contains("FindAccountByDeliveryStore(info.StoreId, info.StoreDisplayName)", code, StringComparison.Ordinal);
@@ -137,8 +118,7 @@ public sealed class ExchangeWritePathTests
     [InlineData(nameof(OutlookComSession.TryCreateDerivedDraft))]
     public void EveryStoreDerivedIdentity_GoesThroughTheDeliveryStoreLookup(string member)
     {
-        // The send's step 1 (no_sending_account), its step 2, and the identity a reply or
-        // forward is pinned to - all three derive the account from the store the item lives in.
+        // Both steps of a send, and the account that a reply or a forward gets.
         Assert.Contains("FindAccountByDeliveryStore(", CodeOf(SessionSource, member), StringComparison.Ordinal);
     }
 
@@ -155,21 +135,18 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void TheAccountsOwnStore_IsMatchedByStoreId_InAnyCase()
     {
-        // The StoreID alone settles it: a display name the user renamed does not unmatch it.
+        // The StoreID alone settles it, whatever name the person gave the mailbox.
         Assert.True(IsDeliveryStoreFor(OwnStoreId, "Renamed by the user", OwnStoreId, OwnStore));
 
-        // ...whatever case the hex was read in. The names differ here on purpose: with equal
-        // names the display-name fallback matches on its own, and a case-sensitive StoreID
-        // comparison would pass unnoticed.
+        // In either case of the hex. The names differ here, because with equal names the fallback on the name would match too.
         Assert.True(IsDeliveryStoreFor(OwnStoreId.ToLowerInvariant(), "Renamed by the user", OwnStoreId, OwnStore));
     }
 
     [Fact]
     public void AStoreIdWrappedDifferently_StillMatchesByDisplayName()
     {
-        // The fallback exists because store EntryID wrappings can differ between retrieval
-        // paths. Without it, a mailbox whose StoreID came back wrapped differently reads as one
-        // no account delivers into, and a send from it is refused as no_sending_account.
+        // One store's id can differ with the way it was read. Without the fallback on the name such a mailbox would have no
+        // account, and a send from it would be refused.
         Assert.True(IsDeliveryStoreFor(OwnStoreIdWrappedElsewhere, OwnStore, OwnStoreId, "ME@example.test"));
     }
 
@@ -196,9 +173,8 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void ADelegateMailbox_IsNoAccountsDeliveryStore()
     {
-        // THE Exchange-only case: an additional (delegate or shared) mailbox that is not itself
-        // an account of the profile. No account delivers into it, so a draft there is refused
-        // by send and a reply to mail there is not pinned to any account.
+        // A delegate or shared mailbox that is no account of the profile: send refuses a draft in it, and a reply to mail there
+        // gets no account.
         Assert.False(IsDeliveryStoreFor(DelegateStoreId, DelegateStore, OwnStoreId, OwnStore));
     }
 
@@ -209,8 +185,7 @@ public sealed class ExchangeWritePathTests
     [InlineData("Mailbox - Sales", "Sales")]
     public void ANearMissName_IsNotTheSameStore(string storeName, string deliveryStoreName)
     {
-        // Whole-string equality only: a looser match would adopt a delegate mailbox whose name
-        // merely contains an account's, and send from that account.
+        // The whole name has to be equal. Otherwise a delegate mailbox whose name holds an account's is sent from that account.
         Assert.False(IsDeliveryStoreFor(DelegateStoreId, storeName, OwnStoreId, deliveryStoreName));
     }
 
@@ -223,8 +198,8 @@ public sealed class ExchangeWritePathTests
     public void AnIdentityThatWouldNotRead_MatchesNothing(
         string? storeId, string? storeName, string? deliveryStoreId, string? deliveryStoreName)
     {
-        // Two unreadable values are not "the same store": that would hand a draft whose store
-        // could not be read to the first account whose delivery store could not be read either.
+        // Two stores that could not be read are not the same store: the draft would go to the first account that could not be read
+        // either.
         Assert.False(IsDeliveryStoreFor(storeId, storeName, deliveryStoreId, deliveryStoreName));
     }
 
@@ -252,9 +227,8 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void TheConfirmedOnBehalf_ReachesOutlook_UnderTheHashTheCodeWasGivenFor()
     {
-        // Whitespace and case may differ between the two calls - the hash folds both - and what
-        // reaches the COM layer is the trimmed value of the CONFIRMING call, bound into the hash
-        // that layer re-verifies immediately before Send().
+        // The two calls may differ in spaces and case, because the hash folds both. Outlook gets the confirming call's name,
+        // trimmed, and the hash that the COM layer checks again right before Send().
         ComSendableDraftState draft = OwnDraft();
         StandIn standIn = StandIn.WithDraft(draft);
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
@@ -279,8 +253,7 @@ public sealed class ExchangeWritePathTests
     [InlineData(null, "boss@example.test")]
     public void AnOnBehalfThatChangedBetweenTheTwoCalls_IsRefused_AndOutlookIsNeverAskedToSend(string? confirmed, string? sentWith)
     {
-        // The user confirmed one sender line; a different one - or none, or one added only on
-        // the confirming call - is a different mail, so the code does not cover it.
+        // Another sender line than the person confirmed is another mail, so the code does not cover it.
         StandIn standIn = StandIn.WithDraft(OwnDraft());
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
 
@@ -300,8 +273,7 @@ public sealed class ExchangeWritePathTests
     [InlineData("shared@example.test")]
     public void ADraftInAMailboxNoAccountDeliversInto_IsRefusedBeforeAnyCode_EvenWithAnOnBehalf(string? onBehalfOf)
     {
-        // A draft in a delegate mailbox. Naming that mailbox as the on-behalf sender does not
-        // make it sendable: on-behalf never chooses the account a send is verified against.
+        // A draft in a delegate mailbox. Naming that mailbox as the sender does not give it an account.
         StandIn standIn = StandIn.WithDraft(DelegateDraft());
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
 
@@ -315,10 +287,7 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void AStoreNoAccountDeliversInto_AtTheMomentOfSending_IsARefusal_NotAnUnknownOutcome()
     {
-        // The COM layer's own check, made again inside the send: by then no account delivers
-        // into the draft's store (or the one that does reports no SMTP address). Nothing was
-        // sent - Send() was never called - so this must stay a named refusal and not fall
-        // through to the catch-all.
+        // The COM layer looks again inside the send. Send() was not called, so this is a refusal and no unknown outcome.
         StandIn standIn = StandIn.WithDraft(OwnDraft());
         standIn.SendRefusal = "NoSendingAccountForStore";
         using MailService service = new MailService(new DirectGateway(standIn.AsSession));
@@ -336,9 +305,8 @@ public sealed class ExchangeWritePathTests
     [Fact]
     public void AReplyToMailNoAccountDeliversInto_ReportsItsSenderAsUnpinned_EvenWhenTheDraftNamesAnAccount()
     {
-        // accountResolved says whether the PRODUCT pinned SendUsingAccount from a matched
-        // account - not whether the saved draft reports one. On delegate mail nothing matched,
-        // so the From is whatever Outlook picks, and that is what the agent must be told.
+        // accountResolved says whether OutlookAI set the sending account, not whether the draft names one. Here Outlook picked the
+        // sender, and the agent has to hear that.
         StandIn standIn = StandIn.WithDerivedDraft(new ComDraftCreateResult(
             new ComDraftInfo(
                 ReplyDraftId,
@@ -439,9 +407,8 @@ public sealed class ExchangeWritePathTests
     private sealed record SendRequest(string EntryId, string? StoreId, string ExpectedContentHash, string? SentOnBehalfOfName);
 
     /// <summary>
-    /// Thrown by the stand-in at the point a real session would start sending. The send path takes
-    /// it for an answer that never came back (Q257) and reports the outcome as unknown, so the
-    /// confirmed send ends there: no transport, no send audit line.
+    /// Thrown where a real session would start to send. The service takes it for an answer that never came back, so the confirmed
+    /// send ends there, with no mail and no line in the audit log that says it was sent.
     /// </summary>
     private sealed class StandInStoppedTheSend : Exception
     {
@@ -452,9 +419,8 @@ public sealed class ExchangeWritePathTests
     }
 
     /// <summary>
-    /// A session holding one draft (for send) or answering one reply (for the derived-draft
-    /// path), recording what it is asked to send, and refusing every other call - so a flow
-    /// that starts asking Outlook something new fails here instead of passing on a default.
+    /// A session with one draft to send, or one reply to make. It keeps what it is asked to send and refuses every other call, so
+    /// that a flow that asks Outlook something new fails here.
     /// </summary>
     private sealed class StandIn
     {

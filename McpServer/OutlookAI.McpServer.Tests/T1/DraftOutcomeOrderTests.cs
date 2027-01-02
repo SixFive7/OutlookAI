@@ -12,16 +12,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 233 (c), decided 2026-11-30, and for the four signature fields on 2026-12-15: the two draft results declare
-/// every field they share once, in one base, and the JSON an agent reads keeps today's key order for each - set by the
-/// tool layer's JSON settings (DraftResultKeyOrder), since the two orders differ. This holds the order: each result is
-/// filled in completely and written with the tool layer's own settings (OutlookTools.Json), and its keys must come out
-/// exactly as they did before the base existed, read off master's two classes on 2026-11-30; what a result has gained
-/// since stands at its end.
+/// The two draft results declare the fields they share once, in one base, and the JSON an agent reads has an order of its own
+/// for each (<c>DraftResultKeyOrder</c>), because the two differ. Each result is filled in completely and written with the tool
+/// layer's own settings, and its keys have to come out in the order below. A new field stands at the end.
 /// </summary>
 public sealed class DraftOutcomeOrderTests
 {
-    /// <summary>The tool layer's own settings, the ones every tool's answer is written with.</summary>
     private static JsonSerializerOptions ToolJson => OutlookTools.Json;
 
     private static readonly string[] DraftOrder =
@@ -49,7 +45,7 @@ public sealed class DraftOutcomeOrderTests
     [Fact]
     public void EveryFieldIsFilled_SoNoneCanHideFromTheOrderByBeingNull()
     {
-        // The control: a field left null is omitted from the JSON, and an omitted field's position is not checked.
+        // A field left null is not in the JSON, and its place would then not be checked.
         Assert.Equal(typeof(DraftOutcome).GetProperties().Length, KeysOf(Filled<DraftOutcome>()).Count);
         Assert.Equal(typeof(UpdateDraftOutcome).GetProperties().Length, KeysOf(Filled<UpdateDraftOutcome>()).Count);
     }
@@ -57,7 +53,7 @@ public sealed class DraftOutcomeOrderTests
     [Fact]
     public void EveryFieldTheTwoShare_IsDeclaredOnce_InTheBase()
     {
-        // The 154 rule: no field of the base is declared again in either result.
+        // No field of the base is declared again in either result.
         string[] shared = typeof(DraftOutcomeBase).GetProperties().Select(p => p.Name).ToArray();
         Assert.Equal(27, shared.Length);
         foreach (Type result in new[] { typeof(DraftOutcome), typeof(UpdateDraftOutcome) })

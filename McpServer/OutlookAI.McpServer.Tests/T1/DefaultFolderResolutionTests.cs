@@ -12,49 +12,30 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// How the freshness sweep tells "this store has no Junk Email folder" from "this folder
-/// is there and will not open" (<see cref="OutlookComSession.ClassifyDefaultFolder"/>),
-/// and what each verdict does to the counters of the new-mail check. Whether a search may answer is decided by the numbers of
-/// mails (<see cref="SearchAnswerOrRefusalTests"/>): a mailbox without a Junk Email folder never refuses one.
+/// How the check for new mail tells "this store has no Junk Email folder" from "this folder is there and will not open"
+/// (<see cref="OutlookComSession.ClassifyDefaultFolder"/>), and what each does to its counts. If the two were one, every search
+/// in a profile with a store without such a folder would call itself incomplete. Whether a search may answer is decided by the
+/// numbers of mails (<see cref="SearchAnswerOrRefusalTests"/>).
 /// <para>
-/// WHAT IS PROVEN HERE AND WHAT IS NOT. The classification is a pure function and every
-/// case of it is pinned below, including the accounting the sweep loop builds on top of
-/// it. The COM call that PRODUCES the signal needs a real mailbox, so the answers are
-/// modelled here: null for a store without the folder, a caught COM-call failure for one
-/// that will not open. That half rests on the documented contract of
-/// Store.GetDefaultFolder - "If the default folder of the requested type does not exist,
-/// GetDefaultFolder returns Null (Nothing in Visual Basic)" - and is exercised for real by
-/// the live tier (T2 LiveSweepScopeTests, whose swept/skipped/absent sum must equal the
-/// default folder set).
+/// The answers of Outlook are made up here. They rest on what Microsoft documents for <c>Store.GetDefaultFolder</c>: null when
+/// the store has no such folder. <c>T2/LiveSweepScopeTests</c> sees it with a real Outlook.
 /// </para>
 /// <para>
-/// THAT CONTRACT IS NOT THE WHOLE TRUTH (Q84, measured 2026-09-24): on a POP3 PST,
-/// GetDefaultFolder(23) and GetDefaultFolder(39) CREATED the folders the store lacked instead
-/// of returning null. So the sweep no longer learns absence from that call:
-/// <see cref="SpecialFolders.Resolve"/> establishes it without creating anything and only
-/// then asks, and this classifier judges the answer as before. The non-creating half is
-/// pinned in <see cref="ReadOnlyFolderLookupTests"/>.
-/// </para>
-/// <para>
-/// THE DEFECT. Resolution used to be one try/catch: a null answer was dereferenced one
-/// line later, the C# dynamic binder turned that into a RuntimeBinderException, and the
-/// catch counted it as a SKIPPED folder - identical to a folder that genuinely would not
-/// open, and every search on a profile holding one store without a Junk Email or Deleted
-/// Items folder reported itself incomplete.
+/// In a data file that call can make the folder it is asked for, so <see cref="SpecialFolders.Resolve"/> first finds out
+/// whether the folder is there (<see cref="ReadOnlyFolderLookupTests"/>).
 /// </para>
 /// </summary>
 public sealed class DefaultFolderResolutionTests
 {
-    /// <summary>MAPI_E_NOT_FOUND - the HRESULT most likely to tempt someone into reading a failure as absence.</summary>
+    /// <summary>MAPI_E_NOT_FOUND, the code that most looks like "no such folder".</summary>
     private const int MapiNotFound = unchecked((int)0x8004010F);
 
-    /// <summary>RPC_S_SERVER_UNAVAILABLE - Outlook went away mid-call (live-observed shape).</summary>
+    /// <summary>RPC_S_SERVER_UNAVAILABLE: Outlook went away during the call.</summary>
     private const int RpcServerUnavailable = unchecked((int)0x800706BA);
 
     [Fact]
     public void ResolvedFolder_IsSwept()
     {
-        // The everyday case: the store handed the folder over.
         Assert.Equal(
             OutlookComSession.DefaultFolderResolution.Resolved,
             OutlookComSession.ClassifyDefaultFolder(new object(), failure: null));
@@ -63,10 +44,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void NullAnswer_IsAbsence_BecauseThatIsWhatTheApiReturnsForAFolderTheStoreDoesNotHave()
     {
-        // The signal the whole fix keys on, and it is the RETURN VALUE, not an error:
-        // Store.GetDefaultFolder returns Null when the default folder of the requested type
-        // does not exist in the store (Office VBA reference, "Return value"). Nothing is
-        // thrown, so nothing about the failure path can be used to recognise this case.
+        // The return value says it. Nothing is thrown, so no error can tell this case.
         Assert.Equal(
             OutlookComSession.DefaultFolderResolution.Absent,
             OutlookComSession.ClassifyDefaultFolder(folder: null, failure: null));
@@ -75,9 +53,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void EveryComCallFailure_IsUnreadable_NotAbsence()
     {
-        // The classifier is handed exactly the exception shapes OutlookComSession.
-        // IsComCallFailure admits, because those are the only ones the resolver catches;
-        // anything else propagates and degrades the whole sweep, as it always did.
+        // The kinds of exception the resolver catches (OutlookComSession.IsComCallFailure). Any other ends the whole check.
         List<Exception> failures = new List<Exception>
         {
             new COMException("folder will not open", RpcServerUnavailable),
@@ -96,20 +72,13 @@ public sealed class DefaultFolderResolutionTests
                 OutlookComSession.DefaultFolderResolution.Unreadable,
                 OutlookComSession.ClassifyDefaultFolder(folder: null, failure));
         }
-
-        // The last entry above is the exact shape the OLD code produced for an ABSENT
-        // folder: null came back, the next line dereferenced it dynamically, and the binder
-        // threw. That is why absence and unreadability were indistinguishable - the null was
-        // converted into an exception before anyone could look at it.
     }
 
     [Fact]
     public void AFailureThatLooksLikeNotFound_IsStillUnreadable()
     {
-        // Deliberate, and the fail-safe direction: reading a thrown "not found" as absence
-        // would silently drop a folder whose mail really is missing from the answer, while
-        // reading absence as a failure only over-reports. Only the documented null return
-        // means absence.
+        // Counted as absent, a folder whose mail is missing from the answer would go unmentioned. An absent folder counted as
+        // a failure would only report too much.
         Assert.Equal(
             OutlookComSession.DefaultFolderResolution.Unreadable,
             OutlookComSession.ClassifyDefaultFolder(folder: null, new COMException("not found", MapiNotFound)));
@@ -118,8 +87,6 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void AFailureWins_EvenIfSomethingCameBackWithIt()
     {
-        // Defensive: a call that both returned and failed is not a store telling us the
-        // folder does not exist, so it can never be counted as absence.
         Assert.Equal(
             OutlookComSession.DefaultFolderResolution.Unreadable,
             OutlookComSession.ClassifyDefaultFolder(new object(), new COMException("half-open", RpcServerUnavailable)));
@@ -128,8 +95,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void AStoreMissingItsJunkFolder_ContributesThreeSweptAndNothingSkipped()
     {
-        // THE case that made every search report itself incomplete: Inbox, Sent Items and
-        // Deleted Items open; the store has no Junk Email folder at all.
+        // The store has no Junk Email folder.
         SweepAccounting tally = SweepDefaultFolders(
             Answer.Resolved(), Answer.Resolved(), Answer.Resolved(), Answer.Absent());
 
@@ -141,8 +107,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void AnUnreadableFolder_IsStillSkipped()
     {
-        // The other half of the split, unchanged: a folder that is there and will not open
-        // was not checked for new mail, so it must keep being counted and reported.
+        // It was not looked at for new mail, so the answer has to say so.
         SweepAccounting tally = SweepDefaultFolders(
             Answer.Resolved(), Answer.Resolved(), Answer.Failed(), Answer.Resolved());
 
@@ -154,9 +119,7 @@ public sealed class DefaultFolderResolutionTests
     [Fact]
     public void TheThreeOutcomesTogether_AccountForTheWholeDefaultFolderSet()
     {
-        // The accounting rule: whatever happens per folder, swept + skipped + absent equals
-        // the folder set the sweep set out to cover. Nothing may vanish from the arithmetic,
-        // and an absent folder may not be booked as a failure.
+        // No folder of the set may drop out of the counts.
         SweepAccounting tally = SweepDefaultFolders(
             Answer.Resolved(), Answer.Failed(), Answer.Absent(), Answer.Absent(), Answer.Resolved(), Answer.Resolved());
 
@@ -182,13 +145,12 @@ public sealed class DefaultFolderResolutionTests
         Assert.Equal(0, result.FoldersFailed);
         Assert.Equal(1, result.FoldersAbsent);
 
-        // A folder-scoped sweep is asked for a NAMED folder, so it never reports absence -
-        // a named folder that does not resolve is a skip, and the default is 0.
+        // A search of one folder asks for that folder by its id. When it does not open it is skipped, never absent.
         ComSweepResult scoped = new ComSweepResult(Array.Empty<ComMailBrief>(), foldersSwept: 1, foldersSkipped: 0);
         Assert.Equal(0, scoped.FoldersAbsent);
     }
 
-    // --- a model of the shipped default-folder loop, driven by the pure classification ---
+    // The product's own loop over the folders needs Outlook. This one counts as that does.
 
     private static SweepAccounting SweepDefaultFolders(params Answer[] answers)
     {
@@ -212,7 +174,7 @@ public sealed class DefaultFolderResolutionTests
         return tally;
     }
 
-    /// <summary>One store's answer for one default folder, as the COM call would deliver it.</summary>
+    /// <summary>What one store answers for one default folder.</summary>
     private sealed class Answer
     {
         private Answer(object? folder, Exception? failure)
@@ -227,7 +189,7 @@ public sealed class DefaultFolderResolutionTests
 
         internal static Answer Resolved() => new Answer(new object(), null);
 
-        /// <summary>The store has no such default folder: a null return, nothing thrown.</summary>
+        /// <summary>The store has no such folder: null, and nothing thrown.</summary>
         internal static Answer Absent() => new Answer(null, null);
 
         /// <summary>The folder is there and the call failed.</summary>

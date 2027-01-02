@@ -8,9 +8,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the pure parts of the Exchange VM's Phase 2 write-safety design as built on 2026-10-08 for its
-/// test account: the recipient allowlist, the run marker, the per-item check, the test-side MCP client's
-/// hub-only gate, the read-only stores' pre-run baseline and the hub's pre-run leftover reading.
+/// What keeps a live run on the Exchange VM to its test account. Here: whom a test may write to. Below: the run's marker, the
+/// check of each item, the gate of the tests' MCP client, and what the mailboxes held before the run.
 /// </summary>
 public sealed class RecipientAllowlistTests
 {
@@ -93,7 +92,7 @@ public sealed class RecipientAllowlistTests
     }
 }
 
-/// <summary>Pins <see cref="LiveRunMarker"/>'s pure parts.</summary>
+/// <summary>The marker every item of a run carries (<see cref="LiveRunMarker"/>), by which the sweep knows whose it is.</summary>
 public sealed class LiveRunMarkerTests
 {
     private static readonly DateTime When = new(2026, 10, 8, 15, 30, 0, DateTimeKind.Utc);
@@ -152,7 +151,7 @@ public sealed class LiveRunMarkerTests
     }
 }
 
-/// <summary>Pins <see cref="LiveRunItemCheck"/>'s decision over what was read.</summary>
+/// <summary>Whether a test may touch an item (<see cref="LiveRunItemCheck"/>): only one of this run, in the hub.</summary>
 public sealed class LiveRunItemCheckTests
 {
     private const string Hub = "test-account@example.invalid";
@@ -188,7 +187,7 @@ public sealed class LiveRunItemCheckTests
     }
 }
 
-/// <summary>Pins <see cref="StdioHubOnlyGate"/>: what the test-side MCP client sends on the Exchange VM's test account.</summary>
+/// <summary>What the tests' MCP client may ask of the server on the Exchange VM's test account (<see cref="StdioHubOnlyGate"/>).</summary>
 public sealed class StdioHubOnlyGateTests
 {
     private const string Hub = "test-account@example.invalid";
@@ -307,7 +306,7 @@ public sealed class StdioHubOnlyGateTests
         Assert.StartsWith(StdioHubOnlyGate.Refused, refusal!, StringComparison.Ordinal);
         Assert.Contains("only in the hub", refusal, StringComparison.Ordinal);
 
-        // A parent nothing can open, or an id that is no folder ID, is the server's to refuse - and it does.
+        // A parent that nothing can open, or an id that is no folder ID, is left to the server, which refuses it.
         StdioHubOnlyGate unopenable = new(Check, (_, _, _) => "never asked", _ => null);
         Assert.Null(unopenable.RefusalFor("create_folder", Args(new { parent_id = parentId, name = "x" })));
         Assert.Null(elsewhere.RefusalFor("create_folder", Args(new { parent_id = "not-a-folder-id", name = "x" })));
@@ -321,9 +320,8 @@ public sealed class StdioHubOnlyGateTests
     [InlineData("")]
     public void ManageSignature_IsRefused_WhateverItsAction_UntilRoamingIsMeasured(string action)
     {
-        // Q147 R1, decided by the maintainer 2026-11-17: on the Exchange VM a signature or a default set on the
-        // test account could roam into the mailbox, where no sweep removes it. The gate refuses the tool whole,
-        // so no action name it might grow can slip through.
+        // Office LTSC 2024 can carry a signature, and a default set on the test account, into the mailbox, where no sweep removes
+        // it. The whole tool is refused, so that a new action gets no further either.
         StdioHubOnlyGate gate = new(Check, (_, _, _) => "never asked");
         string? refusal = gate.RefusalFor("manage_signature", Args(new { action, name = "OutlookAI-McpTest-x" }));
         Assert.NotNull(refusal);
@@ -347,7 +345,7 @@ public sealed class StdioHubOnlyGateTests
     }
 }
 
-/// <summary>Pins the read-only stores' pre-run baseline in the sweep, and the hub's pre-run leftover reading.</summary>
+/// <summary>Tagged items a store held before the run: left alone in a read-only store, and known or refused in the hub.</summary>
 public sealed class ArtifactSweepPreExistingTests
 {
     private const string Hub = "test-account@example.invalid";

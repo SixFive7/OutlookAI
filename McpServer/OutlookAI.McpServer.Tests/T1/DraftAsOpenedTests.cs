@@ -7,8 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What an update finds in a draft's open document before it writes in it (<see cref="DraftAsOpened"/>), beside what the
-/// stored draft held (<see cref="DraftBefore"/>; question 223, 2026-12-28): what it has to leave there. On a
+/// What an update finds in a draft's open document before it writes there (<see cref="DraftAsOpened"/>), beside what the
+/// stored draft held (<see cref="DraftBefore"/>). It is what the update has to leave in the draft. On a
 /// <see cref="FakeWordDocument"/>.
 /// </summary>
 public sealed class DraftAsOpenedTests
@@ -33,7 +33,7 @@ public sealed class DraftAsOpenedTests
         opened = DraftAsOpened.Read(document, onScreen: true);
         Assert.Equal(("Mine\r", null, "Quoted\rSig\rmore\r", string.Empty), (opened.Text, opened.Signature, opened.Quote, opened.BelowQuote));
 
-        // One that starts where the quoted mail does was put there by OutlookAI, until version 3.1.0.325.
+        // One that starts where the quoted mail does is the draft's own: OutlookAI up to 3.1.0.325 put a signature there.
         Mark(document, ComposeDocument.SignatureBookmark, 5, 11);
         opened = DraftAsOpened.Read(document, onScreen: true);
         Assert.Equal(("Mine\r", "Quoted", string.Empty), (opened.Text, opened.Signature, opened.BelowSignature));
@@ -62,7 +62,7 @@ public sealed class DraftAsOpenedTests
         // The mark of a signature inside the quoted mail is its sender's.
         Assert.Null(Stored(quoted + signature).NotShownIn(noSignature));
 
-        // In a window of his own the person may have taken a part out himself.
+        // In a window of their own the person may have taken a part out.
         DraftAsOpened hisOwn = Opened("Mine\r\n", onScreen: true);
         Assert.Null(Stored(signature + quoted).NotShownIn(hisOwn));
 
@@ -168,7 +168,7 @@ public sealed class DraftAsOpenedTests
     [Fact]
     public void ARichTextDraft_IsRight_WhateverStandsInIt()
     {
-        // The sender's own signature, marked in the mail he wrote: another signature above it, and then a new text.
+        // The sender's own signature, marked in the mail they wrote: another signature above it, and then a new text.
         DraftBefore before = new(null, "S", html: null, plainText: "Mine\r\nQuoted\r\nSig\r\n", format: 3, Signatures);
         FakeWordDocument document = FakeWordDocument.Draft("Mine|Quoted|", "Sig");
         Mark(document, ComposeDocument.OriginalBookmark, 5, 16);
@@ -251,8 +251,8 @@ public sealed class DraftAsOpenedTests
 
     /// <summary>
     /// An update writes at the places it read before, one call after the other, and a person who types in the draft's window
-    /// meanwhile moves them: the signature's mark came back a few letters off, and the next edit took those out of it. Such an
-    /// update is taken back, the keys that came in the middle of it too, so that the draft is what it was.
+    /// meanwhile moves them. The signature's mark would then be a few letters off, and the next edit would take those out of
+    /// it. So such an update is taken back, with the keys that came in the middle of it.
     /// </summary>
     [Fact]
     public void AnUpdateThePersonTypedInTheMiddleOf_IsTakenBack_AndNoneMovesTheSignaturesMark()

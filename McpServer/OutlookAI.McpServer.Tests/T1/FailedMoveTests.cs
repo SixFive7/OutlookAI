@@ -9,8 +9,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A move that Outlook answers with an error (2026-12-30, after one <c>0x80040119</c> on the Exchange VM): where the mail is
-/// after it says whether it was moved, and only a mail that is seen in neither folder leaves that unknown.
+/// Outlook can answer a move with an error, as with <c>0x80040119</c> in an Exchange mailbox. Where the mail is after it says
+/// whether it was moved, and only a mail that is seen in neither folder leaves that unknown.
 /// </summary>
 public sealed class FailedMoveTests
 {

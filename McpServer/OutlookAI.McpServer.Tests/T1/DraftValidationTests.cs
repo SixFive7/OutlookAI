@@ -11,9 +11,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 argument validation for the draft operations: every rejection must happen BEFORE
-/// any COM work. The gateway is constructed with autostart disabled, so an accidental
-/// COM touch on a machine without a running Outlook fails loudly instead of passing.
+/// What a draft operation refuses, it refuses before any COM work. The gateway here may not start Outlook, so a call that gets
+/// as far as COM fails with another error than the one these tests ask for.
 /// </summary>
 public sealed class DraftValidationTests : IDisposable
 {
@@ -61,19 +60,12 @@ public sealed class DraftValidationTests : IDisposable
             _service.NewDraft("hub@example.com", "a@b.example", null, subject, "body", display: false));
     }
 
-    // ------------------------------------------------- the subject cap teaches by erroring
+    // ------------------------------------------------- a subject that is too long
     //
-    // new_draft does not advertise the 255-character cap on its subject argument, unlike
-    // the three derived tools: an over-long subject is rare, and the established pattern
-    // here is a refusal the model can self-correct from without asking - the same shape as
-    // the writing-rules gate, send's confirm-code refusal and the fail-closed attachment
-    // validation. That trade only holds while the error carries everything the retry needs,
-    // so what the description does not say is pinned here instead. The message used to be
-    // "subject is too long (max 255 characters)." - the limit but not the breach, so a
-    // model that had built the subject from a variable could not tell whether it had missed
-    // by one character or by a thousand.
+    // new_draft does not say in its description that a subject has at most 255 characters, as the reply and forward tools do. So
+    // the error has to hold all that a second try needs: the limit, and how long the subject was.
 
-    /// <summary>Every draft path that enforces the cap, called with the same over-long subject.</summary>
+    /// <summary>Every way to give a draft a subject.</summary>
     private static readonly string[] SubjectCapPaths = { "new", "reply", "replyall", "forward", "update" };
 
     private ArgumentException RejectOverlongSubject(string path, int length)
@@ -106,8 +98,7 @@ public sealed class DraftValidationTests : IDisposable
 
             DraftRefusals.AssertOverlongSubjectMessage(message, supplied);
 
-            // The subject itself is never echoed: its LENGTH is the whole diagnosis, and an
-            // error is not a place to reflect content back.
+            // Its length says all there is to say, and an error is no place to give content back.
             Assert.DoesNotContain(new string('x', 40), message, StringComparison.Ordinal);
         }
     }
@@ -115,8 +106,7 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void OverlongSubject_IsRefusedIdentically_ByEveryDraftPath()
     {
-        // One gate, one sentence: four paths that disagree about the same mistake teach a
-        // model that the limit depends on which tool it picked.
+        // Different answers to one mistake would tell a model that the limit depends on the tool it picked.
         string[] messages = SubjectCapPaths
             .Select(path => RejectOverlongSubject(path, MailService.SubjectCharsCap + 1).Message)
             .Distinct(StringComparer.Ordinal)
@@ -161,7 +151,7 @@ public sealed class DraftValidationTests : IDisposable
         Assert.Throws<ArgumentException>(() => _service.ReplyDraft("h1", body, replyAll: false, display: false));
     }
 
-    // --------------------------------------------- D46/C1+C2: update_draft / discard_draft
+    // --------------------------------------------- update_draft / discard_draft
 
     [Theory]
     [InlineData(null)]
@@ -175,8 +165,7 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void UpdateDraft_WithNoChangeRequested_IsRejectedBeforeAnyIdResolution()
     {
-        // Rejected BEFORE the id is even resolved: a no-op update would still open the
-        // item and re-save it, which is a mailbox write for nothing.
+        // An update without a change would still open the draft and save it again: a write for nothing.
         ArgumentException ex = Assert.Throws<ArgumentException>(() => _service.UpdateDraft("h424242", display: false));
         Assert.Contains("Nothing to update", ex.Message, StringComparison.Ordinal);
     }
@@ -216,7 +205,7 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void UpdateDraft_EmptyCcOrBcc_IsAccepted_BecauseThatIsHowYouClearThem()
     {
-        // An empty cc/bcc is a legitimate REPLACE-with-nothing; only the id may complain.
+        // An empty cc or bcc replaces the list with nothing. Only the id is refused here.
         foreach (Func<UpdateDraftOutcome> call in new Func<UpdateDraftOutcome>[]
                  {
                      () => _service.UpdateDraft("h424242", cc: "", display: false),
@@ -272,9 +261,8 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void DiscardDraft_EntryIdNotFromThisServer_IsRefusedBeforeAnyComWork()
     {
-        // THE guardrail (S1 v3): a well-formed EntryID no draft tool of this process ever
-        // returned is refused by the registry, with Outlook never touched. The gateway
-        // here cannot even start Outlook, so reaching COM would fail loudly instead.
+        // discard_draft deletes only what this server made or changed. Any other EntryID is refused by the registry, before
+        // Outlook is asked.
         DraftRefusedException ex = Assert.Throws<DraftRefusedException>(
             () => _service.DiscardDraft(new string('A', 96)));
 
@@ -286,11 +274,8 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public async Task DiscardDraft_EntryIdNotFromThisServer_ReachesTheCallerAsDraftRefused_AndIsAuditedInTheThrowawayLog()
     {
-        // The wire half of the guardrail, which T3/SoakBatchCCiToolShapeTests used to pin over
-        // stdio - where the audited refusal landed in the machine's REAL audit log on every run,
-        // because the server child cannot be redirected (Q86). Same service, same GuardAsync
-        // mapping the server runs, in-process: the refusal's audit line goes to this run's
-        // throwaway log instead, and that is asserted too.
+        // The same refusal as its caller gets it, and its line in the audit log. It runs in this process, whose log is a
+        // throwaway one: a server process cannot be redirected and would write into the real log of the machine.
         string entryId = RandomRawEntryId();
 
         CallToolResult result = await OutlookTools.GuardAsync(CancellationToken.None, () => _service.DiscardDraft(entryId));
@@ -317,7 +302,7 @@ public sealed class DraftValidationTests : IDisposable
             && line.Contains("reason=\"not_created_by_this_server\"", StringComparison.Ordinal));
     }
 
-    /// <summary>A well-formed raw EntryID no draft tool ever returned, unique per call so its audit line is countable.</summary>
+    /// <summary>Looks like an EntryID, and no draft tool returned it. Another one each call, so that its audit line can be counted.</summary>
     private static string RandomRawEntryId()
     {
         return (Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N")).ToUpperInvariant();
@@ -326,7 +311,7 @@ public sealed class DraftValidationTests : IDisposable
     [Fact]
     public void DiscardDraft_RegistryStartsEmpty_SoAFreshServerCanDeleteNothing()
     {
-        // A server restart must not inherit deletion rights over items it cannot vouch for.
+        // After a restart the server may not delete what it cannot vouch for.
         Assert.Equal(0, _service.DraftRegistry.Count);
     }
 
@@ -360,7 +345,7 @@ public sealed class DraftValidationTests : IDisposable
         Assert.Contains("Unknown id", ex.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------- batch A (A3/A4)
+    // ---------------------------------------------------------- importance, and a subject on a reply or a forward
 
     [Theory]
     [InlineData("low", 0)]
@@ -421,8 +406,7 @@ public sealed class DraftValidationTests : IDisposable
             CallDerived(kind, subject: new string('x', MailService.SubjectCharsCap + 1), importance: null));
         Assert.Contains("subject", ex.Message, StringComparison.OrdinalIgnoreCase);
 
-        // The message quotes the cap the service actually enforces, so an agent that hit it
-        // is told the real limit rather than a number someone typed once.
+        // The limit the service holds to, not a number somebody typed here.
         Assert.Contains(
             "max " + MailService.SubjectCharsCap.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + " characters",
@@ -436,15 +420,13 @@ public sealed class DraftValidationTests : IDisposable
     [InlineData("forward")]
     public void DerivedDrafts_AcceptASubjectOverrideExactlyAtTheCap_AndFailOnlyOnTheUnknownId(string kind)
     {
-        // Proof that the length gate is INCLUSIVE at MailService.SubjectCharsCap: the ONLY
-        // complaint left is the unknown hit id, which is resolved after validation and
-        // still before COM.
+        // A subject of exactly the limit is taken: only the unknown id is refused, which is looked up after the checks.
         ArgumentException ex = Assert.Throws<ArgumentException>(() =>
             CallDerived(kind, subject: new string('x', MailService.SubjectCharsCap), importance: null));
         Assert.Contains("Unknown id", ex.Message, StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- body / body_html (batch B - B1)
+    // ---------------------------------------------------------------- body / body_html
 
     [Theory]
     [InlineData("new")]
@@ -495,10 +477,8 @@ public sealed class DraftValidationTests : IDisposable
     [InlineData("forward")]
     public void AcceptedBodyHtml_PassesValidation_AndOnlyThenReachesIdResolution(string kind)
     {
-        // A well-formed fragment must get PAST every body gate; the derived tools then
-        // fail on the unknown hit id - still before any COM work - which proves body_html
-        // was accepted rather than silently rejected. (new_draft has no further pre-COM
-        // gate after the body, so its acceptance is pinned on the wire and live instead.)
+        // A good fragment gets past every check of the body, and only the unknown id is refused. new_draft checks nothing after
+        // the body before it goes to COM, so the wire tests and the live tests have its case.
         ArgumentException ex = Assert.Throws<ArgumentException>(() =>
             CallWithBody(kind, body: null, bodyHtml: "<h1>Title</h1><p>Hello</p>"));
 

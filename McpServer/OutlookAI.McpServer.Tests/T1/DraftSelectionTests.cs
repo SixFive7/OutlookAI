@@ -125,8 +125,8 @@ public sealed class DraftSelectionTests
     }
 
     /// <summary>
-    /// "Then repeat until the answer the ai gives is based on a version not touched since the last call" (question 264): what
-    /// was typed in the selection meanwhile, and a picture put in above it, are read with it, and the answer takes its place.
+    /// What was typed in the selection while the AI worked, and a picture put in above it, are read with it, and the answer takes
+    /// the place of it all.
     /// </summary>
     [Fact]
     public void ReadAgain_ItIsWhatThePersonMadeOfIt_AndTheAnswerTakesItsPlace()

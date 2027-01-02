@@ -7,22 +7,21 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A registry in a dictionary, for the add-in's tuning logic (<c>TuningReconciler</c>,
-/// <c>CachedModeSettings</c>, <c>EarlierPolicyRemoval</c>, all in Core's <c>AddIn\</c>). A write
-/// or a delete under a denied prefix throws what .NET throws for a key the token may not write;
-/// reads never throw, like the add-in's own store.
+/// A registry in a dictionary, for the add-in's tuning logic (<c>TuningReconciler</c>, <c>CachedModeSettings</c>,
+/// <c>EarlierPolicyRemoval</c>). A refused write or delete throws what .NET throws for it; reads never throw, like the add-in's
+/// own store.
 /// </summary>
 internal sealed class FakeTuningStore : ITuningStore
 {
     private readonly Dictionary<string, object> _values = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Key prefixes a write or delete under throws <see cref="UnauthorizedAccessException"/> - a filtered token under HKCU\Software\Policies.</summary>
+    /// <summary>Key prefixes a write or delete under throws <see cref="UnauthorizedAccessException"/>, as HKCU\Software\Policies does without administrator rights.</summary>
     public List<string> DeniedPrefixes { get; } = new();
 
-    /// <summary>Key prefixes a write or delete under throws <see cref="SecurityException"/> - the other face of access denied.</summary>
+    /// <summary>Key prefixes a write or delete under throws <see cref="SecurityException"/>, the other way .NET says that access is denied.</summary>
     public List<string> SecurityDeniedPrefixes { get; } = new();
 
-    /// <summary>Key prefixes a write or delete under throws <see cref="IOException"/> - any other failure.</summary>
+    /// <summary>Key prefixes a write or delete under throws <see cref="IOException"/>: any other failure.</summary>
     public List<string> BrokenPrefixes { get; } = new();
 
     /// <summary>Value names a write or delete of throws <see cref="IOException"/>.</summary>

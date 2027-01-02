@@ -7,9 +7,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins <see cref="LiveMachineProfile.ExchangeTestAccount"/> (2026-10-08): the Exchange VM writing in its
-/// dedicated test account and nowhere else - the hub writable, every other store a read-only bystander,
-/// mail addressed to the hub alone. Pure; no Outlook, no settings file.
+/// What <see cref="LiveMachineProfile.ExchangeTestAccount"/> means: the Exchange VM writes in its test account and nowhere else.
+/// That account is the hub, every other store is only read, and mail goes to the hub alone.
 /// </summary>
 public sealed class ExchangeTestAccountTests
 {

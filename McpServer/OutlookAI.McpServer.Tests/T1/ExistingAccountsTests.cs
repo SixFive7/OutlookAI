@@ -7,8 +7,8 @@ using static OutlookAI.McpServer.Tests.FakeProfile;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// <see cref="ExistingAccounts"/>: what OutlookAI Settings does to the accounts a person already has - which they are, what it
-/// asks before mail leaves the PC, and what it writes (Q145 (a)).
+/// What OutlookAI Settings does to the accounts a person already has (<see cref="ExistingAccounts"/>): which they are, what it
+/// asks before mail leaves the PC, and what it writes.
 /// </summary>
 public sealed class ExistingAccountsTests
 {

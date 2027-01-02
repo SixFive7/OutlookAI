@@ -6,16 +6,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins what <see cref="LiveMachineProfile.ExchangeGuest"/> - the Exchange test VM, <c>OutlookAI-Exchange</c>
-/// (decided by the maintainer 2026-10-03, Q108 to Q111) - means to every gate that reads a machine
-/// profile: it parses from a settings file, it refuses every write until the maintainer approves the
-/// Phase 2 write-safety design, it gets the re-censuses a real Exchange mailbox needs and never the
-/// re-run, nobody is at its keyboard, and - because its one mailbox is also its hub - the count tripwire
-/// censuses that hub like any other store instead of exempting it.
-/// <para>
-/// Synthetic store names only - no real mailbox identifier belongs in this PUBLIC repo (S6). Nothing
-/// here touches Outlook, a mailbox or a settings file.
-/// </para>
+/// What <see cref="LiveMachineProfile.ExchangeGuest"/>, the Exchange VM with its real mailbox as the hub, means to every gate that
+/// reads a machine's profile. It refuses every write, in the hub too, so the count tripwire counts that hub as any other store.
+/// Its folders are counted again before a difference fails a run, because real mail comes and goes, but no test runs again.
+/// Nobody is at its keyboard.
+/// <para>Made-up store names only: this repository is public.</para>
 /// </summary>
 public sealed class ExchangeGuestProfileTests
 {
@@ -35,8 +30,7 @@ public sealed class ExchangeGuestProfileTests
     [Fact]
     public void TheProfileParsesFromASettingsFile_AndNeedsNoProbeTermOrSubjectOnlyProbe()
     {
-        // A real mailbox has no known probe word or subject-only population; finding one would mean
-        // reading its owner's mail. Only Production demanded them, and this is not Production.
+        // Which word a real mailbox holds is not known, and finding one would mean reading its owner's mail.
         string json = "{ \"machineProfile\": \"ExchangeGuest\", \"testHubStoreDisplayName\": \"" + Hub + "\", "
             + "\"expectedStoreDisplayNames\": [\"" + Hub + "\"], \"indexedStoreDisplayNames\": [\"" + Hub + "\"], "
             + "\"expectedDelegateStoreDisplayNames\": [], \"bystanderStoreDisplayNames\": [], \"probeTerm\": \"\" }";
@@ -61,7 +55,7 @@ public sealed class ExchangeGuestProfileTests
         Assert.Contains("Testbed/README.md section 4e", reason, StringComparison.Ordinal);
         Assert.Contains("Writes=Nothing", reason, StringComparison.Ordinal);
 
-        // The in-process guard asks the same decision: every store refused, the hub included.
+        // The guard in this process says the same: every store is refused, the hub included.
         StoreWriteAllowlist allowlist = LiveStoreWriteGuard.Build(ExchangeVm());
         Assert.True(allowlist.RefusesEveryWrite);
         foreach (StoreWriteKind kind in Enum.GetValues<StoreWriteKind>())
@@ -69,7 +63,7 @@ public sealed class ExchangeGuestProfileTests
             Assert.False(allowlist.IsAllowed(Hub, kind), "the hub allowed " + kind);
         }
 
-        // And so does the MCP client's posture, once a run is opted in.
+        // And so does the MCP client, once a run is opted in.
         Assert.Equal(
             StdioWritePosture.ReadOnly,
             LiveWriteAccess.StdioPostureFor(LiveRunOptIn.Verdict.Open, ExchangeVm));
@@ -104,7 +98,7 @@ public sealed class ExchangeGuestProfileTests
             string.Empty,
             LiveStoreCountTripwire.ExemptHub(new LiveTestSettings { TestHubStoreDisplayName = Hub, ExpectedStoreDisplayNames = new List<string> { Hub } }));
 
-        // Where the suite may write in it, the hub stays exempt: its churn is tagged and swept there.
+        // Where the suite may write in the hub it stays exempt: what changes there is tagged and swept.
         Assert.Equal(
             Hub,
             LiveStoreCountTripwire.ExemptHub(new LiveTestSettings
@@ -134,8 +128,8 @@ public sealed class ExchangeGuestProfileTests
     [Fact]
     public void WithTheHubPoliced_ADepartureFromItFails_AndAnArrivalIsOnlyNoted()
     {
-        // The live mailbox receives real mail during a run: counts may rise. A departure that is not
-        // a filing into another ordinary folder of the same store fails, the hub included.
+        // Real mail comes in during a run, so a count may rise. A mail that left fails the run, in the hub too, unless it was only
+        // filed in another ordinary folder of the same store.
         string exempt = LiveStoreCountTripwire.ExemptHub(ExchangeVm());
 
         Dictionary<string, IReadOnlyDictionary<string, FolderCensus>> before = Census(

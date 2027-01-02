@@ -10,10 +10,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Question 264, decided by the maintainer on 2026-12-28 in his words: "once the ai returns, can we give it the new version
-/// (if there are any changes) and ask the ai to account for these if that matches what it is doing. ... Then repeat until
-/// the answer the ai gives is based on a version not touched since the last call". Here a person types in a stand-in for the
-/// draft while the stand-in for the AI works; T2 <c>LivePaneTests</c> does it in Outlook.
+/// When a person changes the draft while the AI works on it, the answer is not put in. The AI gets the draft as it stands, with
+/// what changed, and is asked again, until an answer rests on a draft nobody touched since the call (<see cref="DraftRound"/>).
+/// Here a person types in a stand-in for the draft while the stand-in for the AI works; T2 <c>LivePaneTests</c> does it in
+/// Outlook.
 /// </summary>
 public sealed class DraftRoundTests
 {
@@ -350,8 +350,8 @@ public sealed class DraftRoundTests
     }
 
     /// <summary>
-    /// "Draft new email" (question 262): what stood in the draft when the button was pressed goes into no call, whatever
-    /// number of them it takes. What was typed after that does, all of it each time.
+    /// "Draft new email": what stood in the draft when the button was pressed goes into no call, however many it takes. What was
+    /// typed after that does, all of it each time.
     /// </summary>
     [Fact]
     public async Task ANewEmail_IsNeverGivenWhatStoodInTheDraft_OnlyWhatWasTypedSince()

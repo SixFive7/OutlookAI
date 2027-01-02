@@ -7,8 +7,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// What goes along with a message about a draft: only what is new by content, one line for the rest, and what the pane says
-/// (the maintainer's decision of 2026-12-28).
+/// What goes along with a message about a draft: only what is new by its content, one line for the rest, and what the pane says.
 /// </summary>
 public sealed class DraftHandoverTests
 {

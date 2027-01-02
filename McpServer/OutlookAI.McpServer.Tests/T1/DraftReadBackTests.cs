@@ -10,9 +10,9 @@ using static OutlookAI.McpServer.Tests.T1.StoredBodyTests;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The comparison every saved draft goes through (<see cref="DraftReadBack"/>; question 223 (a), 2026-12-28). It must stay
-/// silent about what Word does to a text it stores - line breaks, spaces, tags, list marks - and speak up when a part of
-/// what was asked is not there. The stored bodies here have the shape Word was measured to store; the words are made up.
+/// The comparison every saved draft goes through (<see cref="DraftReadBack"/>). It must stay silent about what Word does to a
+/// text it stores (line breaks, spaces, tags, list marks) and speak up when a part of what was asked is not there. The stored
+/// bodies here have the shape Word stores; the words are made up.
 /// </summary>
 public sealed class DraftReadBackTests
 {
@@ -117,8 +117,8 @@ public sealed class DraftReadBackTests
     }
 
     /// <summary>
-    /// As measured on 2026-12-29, Office LTSC 2024: a plain-text draft has one space behind a list's number where a rich-text
-    /// one has a tab, and each cell of a table on a line of its own.
+    /// With Office LTSC 2024 a plain-text draft has one space behind a list's number where a rich-text one has a tab, and each
+    /// cell of a table on a line of its own.
     /// </summary>
     [Fact]
     public void AListInAPlainTextDraft_HasOneSpaceBehindItsNumber_WhichIsNoDifference()
@@ -143,8 +143,8 @@ public sealed class DraftReadBackTests
     }
 
     /// <summary>
-    /// As measured on 2026-12-29, Office LTSC 2024: Word gives the smiley it makes of ":)" as a letter of a symbol font, and
-    /// the text Outlook stores of a rich-text draft has ":)" there.
+    /// Word gives the smiley it makes of ":)" as a letter of a symbol font, and the text Outlook stores of a rich-text draft has
+    /// ":)" there (Office LTSC 2024).
     /// </summary>
     [Fact]
     public void ASmileyInTheQuotedMail_IsNoDifference()
@@ -200,7 +200,7 @@ public sealed class DraftReadBackTests
     // ------------------------------------------------------------------ what is wrong is named
 
     [Theory]
-    [InlineData("<body><p>&nbsp;</p></body>")] // the edit was not kept at all (Q149 cells B1 and B2)
+    [InlineData("<body><p>&nbsp;</p></body>")] // the edit was not kept at all
     [InlineData("<body><p>It is rea</p></body>")] // half of it
     [InlineData("<body><p>It was ready yesterday.</p></body>")] // the text from before
     [InlineData("<body><p>It is rxxeady today.</p></body>")] // keys that landed in it
@@ -231,7 +231,7 @@ public sealed class DraftReadBackTests
     [Fact]
     public void APlainReplyThatLostItsQuote_IsNamed()
     {
-        // The fault this comparison would have shown at once: every reply to a plain-text mail until question 223 (a).
+        // In plain text no marker stands over the quoted mail: its words alone show that it is gone.
         DraftExpectation asked = new()
         {
             Text = DraftCharacters.Of("On Monday."),
@@ -274,8 +274,8 @@ public sealed class DraftReadBackTests
     private const string OwnHtml = "<body><p>Mine</p>";
 
     /// <summary>
-    /// The person has the draft open: his signature and his quoted mail are looked for as in any other, and so is what he
-    /// typed there when the update brings no text of its own.
+    /// The person has the draft open: their signature and quoted mail are looked for as in any other, and so is what they typed
+    /// there when the update brings no text of its own.
     /// </summary>
     [Fact]
     public void AnUpdateOfADraftOpenOnScreen_HasToLeaveWhatIsInTheWindow()
@@ -294,7 +294,7 @@ public sealed class DraftReadBackTests
         Assert.Empty(Stored(asked, "<body><p>Mine</p><div>a box</div><p>and typed</p>" + SignatureAnchor + QuoteAnchor + "</body>"));
         Assert.Equal(new[] { "text" }, Stored(asked, OwnHtml + SignatureAnchor + QuoteAnchor + "</body>"));
 
-        // What the person took out himself is not missed.
+        // What the person took out is not missed.
         opened = new(onScreen: true, "Mine", signature: null, string.Empty, quote: null);
         asked = DraftExpectation.OfAnUpdate("NEW", signaturePutIn: false, signatureTakenOut: false, Html(OwnHtml + SignatureAnchor + QuoteAnchor + "</body>"), opened);
         Assert.Empty(Stored(asked, "<body><p>New</p></body>"));
@@ -361,14 +361,14 @@ public sealed class DraftReadBackTests
         Assert.Equal(MutationOutcome.Applied, OutlookTools.DraftRefusalOutcome(error.Reason));
         Assert.DoesNotContain("Nothing was changed", OutlookTools.DraftRefusalAdvice(error.Reason), StringComparison.Ordinal);
 
-        // The body and the recipients are replaced, and a file is added: the whole call again put each file on the draft twice.
+        // The body and the recipients are replaced and a file is added: the whole call again would put each file on the draft twice.
         Assert.Contains("the files this call attached are on the draft already", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Another text in a draft on the screen can be what the person typed there during the change, and the same body again
-    /// would throw it away: only then the person is asked first. Every other answer is the one there was, word for word. The
-    /// log says which parts differ and nothing else, so not that somebody typed.
+    /// would throw it away: only then the person is asked first. The log says which parts differ and nothing else, so not that
+    /// somebody typed.
     /// </summary>
     [Theory]
     [InlineData(true, "text", true)]
@@ -416,7 +416,7 @@ public sealed class DraftReadBackTests
         Assert.Equal(files, refused);
     }
 
-    /// <summary>A file that a new text took along was not missed: only the files the call itself attached were counted.</summary>
+    /// <summary>A file that the draft had and that is gone after the update is missed; a picture of the old text is not.</summary>
     [Theory]
     [InlineData("terms.pdf;image001.png", "image001.png", 1)]
     [InlineData("terms.pdf;notes.txt", "", 2)]

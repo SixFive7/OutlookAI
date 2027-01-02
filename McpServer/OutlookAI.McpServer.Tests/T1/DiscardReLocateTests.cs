@@ -5,16 +5,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The re-locate after discard_draft, on a store that KEEPS an item's EntryID across a soft
-/// delete. On the first live run on a test guest (2026-10-03, a POP3 PST) the discarded draft's old
-/// id still opened after a discard that reported Deleted Items as its destination. The re-locate
-/// scan excludes the old id - right on Exchange, which mints a new one on the move - so on that
-/// store it could find nothing, or an older discarded draft of the same subject. A non-Exchange
-/// store is now asked for the kept id first; Exchange, and a store whose kind cannot be read, keep
-/// the scan exactly as before.
+/// How <c>discard_draft</c> finds the draft again in Deleted Items. A store that is not Exchange, such as a POP3 account's data
+/// file, keeps an item's EntryID when it is deleted there, and is asked for that id first: the search by subject passes over the
+/// old id, so it could find nothing, or an older discarded draft with the same subject. Exchange gives a new id, and there, or
+/// where the kind of store cannot be read, only the search is used.
 /// <para>
-/// Read out of the source, because the path needs a real Outlook; the live half is
-/// <c>T2/LiveUpdateDiscardTests</c>.
+/// This reads the source, because the path needs a real Outlook; <c>T2/LiveUpdateDiscardTests</c> runs it.
 /// </para>
 /// </summary>
 public sealed class DiscardReLocateTests
@@ -36,8 +32,7 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void TheKeptIdCounts_OnlyWhenItOpensInDeletedItems()
     {
-        // An id that still opens somewhere ELSE - in Drafts, say, because the discard did not move it
-        // at all - is not a re-located copy, and must never be reported as one.
+        // An id that still opens in another folder, such as Drafts, belongs to a draft that was not moved.
         string body = SourceText.MemberBody(SourceText.Lines(CoreSource()), "private string? TryKeptEntryIdInFolder(", "        ", "OutlookComSession.cs");
 
         Assert.Contains("GetItemFromID(entryId)", body, StringComparison.Ordinal);
@@ -47,8 +42,7 @@ public sealed class DiscardReLocateTests
     [Fact]
     public void AStoreOfUnknownKind_ReLocatesExactlyAsBefore()
     {
-        // The discard reads the store's kind; failing to read it must leave the Exchange behaviour
-        // (scan only) in place rather than ask a question whose answer Exchange may get wrong.
+        // Where the kind cannot be read the store counts as Exchange: there the old id can still open for a moment.
         string text = CoreSource();
 
         Assert.Contains("bool exchangeStore = true;", text, StringComparison.Ordinal);

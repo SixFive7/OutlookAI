@@ -9,9 +9,10 @@ namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
 /// How a draft's edit is kept without a window and without a page of Outlook's in the draft: the open mail is changed and
-/// put back before the close, and the saved draft is read again (<see cref="DraftEdit"/>); and how Outlook comes to load
-/// Word with nothing shown (<see cref="ComposeSurface.LoadWordUnseen"/>). The stand-ins answer as Outlook was measured to (<c>T2/LiveDraftOnTheWireTests</c>, 2026-12-28); that a draft made this way leaves as normal mail is the
-/// live tier's to show (<c>T2/LiveDraftsLeaveAsNormalMailTests</c>).
+/// put back before the close, and the saved draft is read again (<see cref="DraftEdit"/>). And how Outlook comes to load Word
+/// with nothing shown (<see cref="ComposeSurface.LoadWordUnseen"/>). The stand-ins answer as Outlook does
+/// (<c>T2/LiveDraftOnTheWireTests</c>); <c>T2/LiveDraftsLeaveAsNormalMailTests</c> shows that a draft made this way leaves as
+/// normal mail.
 /// </summary>
 public sealed class DraftEditTests
 {
@@ -108,7 +109,7 @@ public sealed class DraftEditTests
         Assert.Equal(1, opened);
     }
 
-    /// <summary>Without an editor nothing is recorded, so the draft's own window is activated, as before there was a page.</summary>
+    /// <summary>Without an editor nothing is recorded, so the draft's own window is activated.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -146,7 +147,7 @@ public sealed class DraftEditTests
         using OutlookSessionRegistryTests.TempRegistry temp = new();
         OutlookSessionRegistry registry = temp.Registry(_ => true);
 
-        // This Outlook was promoted before, so the draft's editor is read directly - and refused, until its window is activated.
+        // This Outlook was promoted before, so the editor is read directly. That is refused until the draft's window is activated.
         registry.Update(
             state =>
             {
@@ -165,7 +166,7 @@ public sealed class DraftEditTests
         Assert.Equal(1, inspector.Activations);
         Assert.Empty(inspector.Pages);
 
-        // The route decides the commit, so it is the one that gave the editor; and the next draft reads directly again.
+        // The route decides how the edit is saved, so it is the one that gave the editor. The next draft reads directly again.
         Assert.Equal(DraftEditorRoute.Promote, route);
         Assert.Equal(DraftEditorRoute.Promote, gate.LastRoute);
         Assert.Equal(DraftEditorRoute.Direct, NextRoute(registry, outlook));
@@ -207,8 +208,7 @@ public sealed class DraftEditTests
 
     /// <summary>
     /// Outlook's "Message" page stays in a saved draft as a custom form, and such a mail leaves Outlook as plain text with a
-    /// winmail.dat (72 of 72, 2026-12-28). So one place in all programs of OutlookAI's names the pages, on a draft it closes
-    /// without saving.
+    /// winmail.dat. So one place in all of OutlookAI's programs names the pages, on a draft it closes without saving.
     /// </summary>
     [Fact]
     public void ProductCode_NamesOutlooksFormPagesOnce_OnADraftThatIsClosedUnsaved()
@@ -286,10 +286,8 @@ public sealed class DraftEditTests
         /// <summary>Whatever is done.</summary>
         public bool RefusesAlways { get; init; }
 
-        /// <summary>How often the window was activated.</summary>
         public int Activations { get; private set; }
 
-        /// <summary>The names of the pages that were added.</summary>
         public List<string> Pages { get; } = new();
 
         /// <summary>How the window was closed, each time.</summary>
@@ -300,13 +298,10 @@ public sealed class DraftEditTests
             ? throw new COMException("The operation failed.", RefusedByOutlook)
             : Editor;
 
-        /// <summary>Outlook's form pages.</summary>
         public object ModifiedFormPages => new StandInPages(Pages);
 
-        /// <summary>Activates the window.</summary>
         public void Activate() => Activations++;
 
-        /// <summary>Closes the window.</summary>
         public void Close(int how) => Closes.Add(how);
     }
 
@@ -315,10 +310,8 @@ public sealed class DraftEditTests
     {
         private readonly List<string> _added;
 
-        /// <param name="added">Where the names go.</param>
         public StandInPages(List<string> added) => _added = added;
 
-        /// <summary>Adds the page of that name.</summary>
         public object Add(string name)
         {
             _added.Add(name);
@@ -338,22 +331,18 @@ public sealed class DraftEditTests
     {
         private int _importance;
 
-        /// <param name="importance">What the draft holds.</param>
         public StandInMail(int importance) => _importance = importance;
 
         /// <summary>Whether every value after the first is taken without effect.</summary>
         public bool KeepsTheFirstValueWritten { get; init; }
 
-        /// <summary>How often the mail was saved.</summary>
         public int Saves { get; private set; }
 
-        /// <summary>Saves the mail.</summary>
         public void Save() => Saves++;
 
         /// <summary>Every value written, in order.</summary>
         public List<int> Written { get; } = new();
 
-        /// <summary>The mail's importance.</summary>
         public int Importance
         {
             get => _importance;

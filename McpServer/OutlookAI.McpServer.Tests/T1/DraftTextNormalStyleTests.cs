@@ -6,12 +6,11 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Q222 (a), decided on the maintainer's behalf on 2026-11-30: draft text written above a signature takes the
-/// document's Normal style, as text typed into Outlook's own compose window does (Q211 (b), measured 2026-11-18: Normal,
-/// no space before or after). Before, it took the signature's first paragraph's format - "Normal (Web)", 5 pt before
-/// and after - and so did the blank line under it. Word is needed to see a style, so the live tests read it off real
-/// drafts (<c>QuotedDraftLayout.AssertTextInTheNormalStyle</c>); these read the source, so the step cannot go missing,
-/// run before the signature's marker is back, reach the signature, change the text's characters, or fail a draft.
+/// Draft text written above a signature takes the document's Normal style, as text typed in Outlook's own compose window has
+/// it, with no space before or after. Otherwise it keeps the format of the signature's first paragraph, "Normal (Web)" as a
+/// rule, with 5 pt before and after. The live tests read the style off real drafts
+/// (<c>QuotedDraftLayout.AssertTextInTheNormalStyle</c>), because only Word knows it. These read the source, so that the step
+/// stays there, runs once the signature's marker is back, leaves the signature and the characters alone and fails no draft.
 /// </summary>
 public sealed class DraftTextNormalStyleTests
 {
@@ -50,8 +49,8 @@ public sealed class DraftTextNormalStyleTests
         Assert.Contains(".Style = WdStyleNormal;", body, StringComparison.Ordinal);
         Assert.Equal(-1, ComposeDocument.WdStyleNormal);
 
-        // The direct paragraph formatting the text took along goes. No font is set here: the live test of a signature in
-        // a font of its own reads the text in the Normal style's font all the same (LiveDraftOptionsTests).
+        // The direct paragraph formatting the text took along goes. No font is set here: above a signature in a font of its own
+        // the text has the Normal style's font all the same (LiveDraftOptionsTests).
         Assert.Contains("((dynamic)paragraph).Reset();", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Font", body, StringComparison.Ordinal);
     }
@@ -61,7 +60,7 @@ public sealed class DraftTextNormalStyleTests
     {
         string body = MemberCode("private static void GiveTheWrittenTextTheNormalStyle(");
 
-        // A COM failure here leaves the text as written: the draft must not drop to the HTML fallback over spacing.
+        // The text is in the draft already, and the write does not fail over its spacing.
         Assert.Contains("catch (Exception ex) when (ComObjects.IsCallFailure(ex))", body, StringComparison.Ordinal);
         Assert.DoesNotContain("throw", body, StringComparison.Ordinal);
         Assert.Contains("ComObjects.Release(paragraphs);", body, StringComparison.Ordinal);

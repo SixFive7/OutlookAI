@@ -16,7 +16,7 @@ public sealed class DraftAnswerTests
 
         string rules = DraftAnswer.Rules("Dear all,\r[[picture:1]]\rBye");
 
-        // Every kind a draft can hold is explained, and the removal the rules teach is the one an answer is read by.
+        // Every kind a draft can hold is explained, and a removal written as the rules teach it is read as one.
         foreach (string word in new[] { "picture", "object", "chart", "drawing", "table", "equation" })
         {
             Assert.Contains("[[" + word + ":", rules, StringComparison.Ordinal);

@@ -6,9 +6,8 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// "Draft new email" (question 262: "the explicit task is to restart because it was not good enough"), on a
-/// <see cref="FakeWordDocument"/>: the answer takes the place of all that was in the draft when the button was pressed,
-/// objects and look included, and of nothing a person put in after that.
+/// "Draft new email", on a <see cref="FakeWordDocument"/>: the answer takes the place of all that was in the draft when the
+/// button was pressed, objects and look included, and of nothing a person put in after that.
 /// </summary>
 public sealed class DraftStartOverTests
 {
@@ -114,7 +113,7 @@ public sealed class DraftStartOverTests
         Assert.Fail("No write went through.");
     }
 
-    /// <summary>Said before the AI works, not after it: what an answer would be refused for.</summary>
+    /// <summary>What an answer would be refused for is said before the AI works, so that nobody waits for nothing.</summary>
     [Theory]
     [InlineData("Text{F}|", null, null)]
     [InlineData("Text|{T a;b}", "From: x|", null)]

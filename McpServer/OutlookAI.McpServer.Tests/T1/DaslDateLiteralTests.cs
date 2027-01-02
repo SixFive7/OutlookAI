@@ -10,29 +10,19 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// Pins the DASL date literal (measured defect, 2026-08-18). Outlook parses a DASL
-/// date literal in the MACHINE locale, and both DASL formatters used to emit the
-/// invariant US "MM/dd/yyyy". On a day-first machine that transposes day and month for
-/// every date whose DAY is 12 or lower - roughly 40% of days - so a search of a folder
-/// bounded to 1-5 August 2026 answered about 8 January to 8 June instead, and a
-/// freshness sweep whose window opened on a low day either over-selected months of mail
-/// or (when the transposed date landed in the future) selected NOTHING while still
-/// reporting foldersSwept and freshness "live".
+/// The date in a filter for Outlook and in a query for Windows Search is year-first (<see cref="DaslDateLiteral"/>). Outlook
+/// reads such a date by the Windows regional settings: where the day comes first it swaps day and month of an
+/// <c>MM/dd/yyyy</c> date whose day is 12 or lower. A search bounded to 1-5 August would then answer about January to June,
+/// and the check for new mail could look at nothing and still call itself complete.
 /// <para>
-/// The pins below therefore do two things a single "expected string" assertion cannot.
-/// They fix the exact literal for a date whose day is 12 or lower - the case that was
-/// silently wrong, and the case a month-first bug cannot survive - and they assert the
-/// output does not move when the THREAD culture does. A test that only passed under the
-/// developer's own locale would be the same defect wearing a different hat.
+/// So the tests use dates with a day of 12 or lower, the only ones that show such a mistake, and run under several cultures,
+/// because a developer's own can hide it.
 /// </para>
 /// </summary>
 public sealed class DaslDateLiteralTests
 {
     /// <summary>
-    /// Cultures the literal must be identical under: month-first, day-first (this
-    /// machine), year-first, the invariant culture, and a culture whose default calendar
-    /// is not Gregorian (th-TH renders 2026 as the Buddhist year 2569 - a current-culture
-    /// formatter would emit that into the filter).
+    /// Month first, day first, year first, the invariant culture, and one with another calendar: th-TH writes 2026 as 2569.
     /// </summary>
     private static readonly string[] CultureNames = ["en-US", "nl-NL", "de-DE", "lt-LT", "th-TH", ""];
 
@@ -40,8 +30,7 @@ public sealed class DaslDateLiteralTests
     [Trait("TimeZone", "Machine")]
     public void DayTwelveOrLower_PinsTheExactYearFirstLiteral()
     {
-        // Day 5 <= 12: under the old month-first literal Outlook read "08/05/2026" as
-        // 8 May on this machine. Year-first, no locale can take 2026 for a day or a month.
+        // Month-first, a Windows with the day first reads "08/05/2026" as 8 May.
         DateTime utc = new(2026, 8, 5, 7, 9, 3, DateTimeKind.Utc);
 
         string literal = DaslDateLiteral.FormatUtc(utc);
@@ -55,8 +44,6 @@ public sealed class DaslDateLiteralTests
     [Trait("TimeZone", "Machine")]
     public void EveryMonth_FirstTwelveDays_StayYearMonthDay()
     {
-        // The whole ambiguous band in one pin: days 1-12 of every month are exactly the
-        // dates a month-first literal can transpose.
         for (int month = 1; month <= 12; month++)
         {
             for (int day = 1; day <= 12; day++)
@@ -100,11 +87,10 @@ public sealed class DaslDateLiteralTests
     {
         DateTime utc = new(2026, 8, 5, 7, 9, 3, DateTimeKind.Utc);
 
-        // Time-zone independent: the local rendering of that instant must produce the
-        // same literal, because DASL compares in UTC.
+        // The same moment as a local time gives the same literal in every time zone, because DASL compares in UTC.
         Assert.Equal(DaslDateLiteral.FormatUtc(utc), DaslDateLiteral.FormatUtc(utc.ToLocalTime()));
 
-        // Unspecified is the contract every caller in Core relies on: already UTC.
+        // Every caller in Core counts on this: unspecified means UTC already.
         DateTime unspecified = new(2026, 8, 5, 7, 9, 3, DateTimeKind.Unspecified);
         Assert.Equal("2026-08-05 07:09:03", DaslDateLiteral.FormatUtc(unspecified));
     }
@@ -113,8 +99,6 @@ public sealed class DaslDateLiteralTests
     [Trait("TimeZone", "Machine")]
     public void DaslAndWsSqlTiers_EmitTheSameDateLiteral()
     {
-        // Both query languages now carry one shape, so a future change to either tier's
-        // date handling has to break this pin first.
         DateTime since = new(2026, 8, 5, 7, 9, 3, DateTimeKind.Utc);
         string sql = WsSqlBuilder.Build(new IndexQuery
         {

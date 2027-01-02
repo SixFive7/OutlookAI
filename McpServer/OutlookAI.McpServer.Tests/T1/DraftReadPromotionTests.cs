@@ -6,11 +6,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The live tests read a draft's layout DIRECTLY, its inspector never activated, and promote one only where they say
-/// why (the coordinator's direction of 2026-11-20, runbook section 4.15): re-opening the product's drafts and promoting
-/// their inspectors is the step the mso40uiwin32client.dll crash needs - a loop doing that and nothing else crashed
-/// Outlook on its 121st draft. These read the sources, so a promotion cannot creep back into the readers, nor appear
-/// anywhere else in the live tests without a reason beside it.
+/// The live tests read a draft's layout through its inspector without activating that, and activate ("promote") one only where
+/// they say why. Loops that opened each new draft again and activated its inspector crashed Outlook after 46 to 290 drafts, in
+/// mso40uiwin32client.dll (Office LTSC 2024). These read the sources, so that no promotion comes back into the readers, nor
+/// stands anywhere else in the live tests without its reason beside it.
 /// </summary>
 public sealed class DraftReadPromotionTests
 {

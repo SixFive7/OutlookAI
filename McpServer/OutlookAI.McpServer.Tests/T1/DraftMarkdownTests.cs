@@ -201,8 +201,8 @@ public sealed class DraftMarkdownTests
     }
 
     /// <summary>
-    /// Reading and writing run on Outlook's own thread, so a long line may not take long. Without a mark's or an address's
-    /// place in the line, each was looked for in all of the rest: this line took 43 seconds on 2026-12-28, and 0.5 now.
+    /// Reading and writing run on Outlook's own thread, so a long line may not take long. Looking for every mark and address in
+    /// all of the rest of the line takes this one 43 seconds; looking only at its own place takes half a second.
     /// </summary>
     [Fact]
     public void ALongLine_IsReadAndWrittenAtOnce()

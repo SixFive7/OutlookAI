@@ -15,7 +15,6 @@ public sealed class FakeMail
 
     private string _subject = "";
 
-    /// <summary>The title.</summary>
     public string Subject
     {
         get => _subject;
@@ -27,27 +26,23 @@ public sealed class FakeMail
         }
     }
 
-    /// <summary>The thread's name.</summary>
     public string? ConversationTopic { get; internal set; }
 
-    /// <summary>The mail's place in it, in hexadecimal.</summary>
+    /// <summary>The mail's place in its thread, in hexadecimal.</summary>
     public string? ConversationIndex { get; internal set; }
 
-    /// <summary>Writes properties.</summary>
     public FakePropertyAccessor PropertyAccessor => new FakePropertyAccessor(this);
 
     internal Exception? Refuses { get; init; }
 
     internal bool RefusesProperties { get; init; }
 
-    /// <summary>A stand-in for the PropertyAccessor of the mail.</summary>
     public sealed class FakePropertyAccessor
     {
         private readonly FakeMail _mail;
 
         internal FakePropertyAccessor(FakeMail mail) => _mail = mail;
 
-        /// <summary>Writes one property.</summary>
         public void SetProperty(string name, object value)
         {
             if (_mail.RefusesProperties)

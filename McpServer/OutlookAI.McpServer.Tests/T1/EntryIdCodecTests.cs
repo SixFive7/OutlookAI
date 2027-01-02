@@ -6,14 +6,12 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 codec tests against SYNTHETIC fixtures only - the encoding algorithm is
-/// deterministic (byte -> WCHAR b + 0xAC00), so fixtures are fabricated
-/// in code. No live-recorded EntryIDs, store UIDs or subjects may ever be committed
-/// (public repo).
+/// The index writes each byte b of an id as the character 0xAC00 + b. The ids here are made up: this repository is public, so no
+/// EntryID, store UID or subject of a real mailbox may stand in it.
 /// </summary>
 public sealed class EntryIdCodecTests
 {
-    /// <summary>Fabricates a 24-byte message EntryID tail: marker flag byte + patterned UID + NID.</summary>
+    /// <summary>A made-up message EntryID of 24 bytes: a marker, flags, a store UID and a NID.</summary>
     internal static byte[] SyntheticEntryIdBytes(byte firstByte = 0xEF)
     {
         var bytes = new byte[EntryIdCodec.MessageEntryIdLength];

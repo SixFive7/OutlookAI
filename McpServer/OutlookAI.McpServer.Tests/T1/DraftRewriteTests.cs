@@ -144,7 +144,7 @@ public sealed class DraftRewriteTests
 
     /// <summary>
     /// A link over two paragraphs, one without a word and one with another field in it are no words of a line: the AI reads each
-    /// as a marker, and it stays as it is. The whole draft was read and written as text for one of them, without its format.
+    /// as a marker, and it stays as it is. The rest of the draft keeps its format all the same.
     /// </summary>
     [Theory]
     [InlineData("{B Dear} all,|See {L https://example.com/x our|page}.|{o1}milk|", "**Dear** all,\nSee [[link:1 holding: our page]].\n- milk",
@@ -223,7 +223,7 @@ public sealed class DraftRewriteTests
 
     /// <summary>
     /// An item the answer emptied beside a table or a picture goes with its bullet, and an empty line above a table stays. A new
-    /// one goes there too, when nothing else above the table changed: until 2026-12-29 it went into the table's first cell.
+    /// empty line goes above the table too, also when nothing else there changed, and not into the table's first cell.
     /// </summary>
     [Theory]
     [InlineData("Dear all,|{T a;b}Bye|", "Dear all,\n\n[[table:1]]\nBye", "Dear all,\n\na;b;;Bye\nName\n\n")]
@@ -245,7 +245,7 @@ public sealed class DraftRewriteTests
     public void BesideATableOrAPicture_ThereAreTheEmptyLinesTheAnswerHas_AndNoMore(string draft, string answer, string expected) =>
         Assert.Equal(expected, After(draft, answer));
 
-    /// <summary>A person may type on in the paragraph right above the mail they reply to: every edit put an empty one below it.</summary>
+    /// <summary>A person may type on in the paragraph right above the mail they reply to. No edit may leave an empty one below it.</summary>
     [Theory]
     [InlineData("Text|", "Text!", "Text!\nFrom: x\n\n")]
     [InlineData("Text|", "Text!\nMore", "Text!\nMore\nFrom: x\n\n")]
@@ -377,7 +377,7 @@ public sealed class DraftRewriteTests
         Assert.Equal(before, document.Everything);
     }
 
-    /// <summary>And the two changes the write itself needs: the signature's marker goes and comes back.</summary>
+    /// <summary>Besides the word the write needs two changes: the signature's marker goes and comes back.</summary>
     [Fact]
     public void OfALineTheAnswerChanged_OnlyTheNewWordsAreWritten()
     {

@@ -245,7 +245,7 @@ public sealed class DraftWritePlanTests
     [InlineData("Item\aCost [EUR]\a\aRent\a100\a\a")]
     public void ATablesNote_HoldsItsCells_AndCannotEndTheTokenEarly(string wordText)
     {
-        // The second is how Word writes the same table once a content control stands in the mail (2026-12-28).
+        // The second is how Word writes the same table once a content control stands in the mail.
         string token = ObjectTokens.Write(DraftObjectKind.Table, 2, ObjectTokens.TableNote(wordText));
 
         Assert.Equal("[[table:2 holding: Item | Cost [EUR) / Rent | 100]]", token);

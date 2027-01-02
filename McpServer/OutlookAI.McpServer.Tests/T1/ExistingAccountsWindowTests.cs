@@ -6,10 +6,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The Exchange accounts that exist, in OutlookAI Settings (Q145 (a)): Outlook deletes older mail from the PC when their offline
-/// period gets shorter, so nothing may change before the person said Yes. The add-in is built only on the maintainer's
-/// workstation, so this reads its source, as <see cref="AiAppsTabTests"/> does; what is asked and written is
-/// <see cref="ExistingAccountsTests"/>'s.
+/// The Exchange accounts that exist, in OutlookAI Settings: Outlook deletes older mail from the PC when their offline period
+/// gets shorter, so nothing may change before the person said Yes. The machine that runs these tests cannot build the add-in, so
+/// this reads its source, as <see cref="AiAppsTabTests"/> does; what is asked and written is <see cref="ExistingAccountsTests"/>'s.
 /// </summary>
 public sealed class ExistingAccountsWindowTests
 {

@@ -8,12 +8,11 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// A Word document as far as <c>ComposeDocument</c> uses one, for tests of what a write does when it is refused, or fails
-/// halfway: Word itself fails only when it wants to. Every change can be made to fail (<see cref="FailChange"/>) and every
-/// read of one kind (<see cref="FailReads"/>), and it keeps an undo list and undo records. The positions and texts are the
-/// ones measured in Outlook's compose window on 2026-12-26 (<c>LiveDraftObjectProbeTests</c>): a cell mark is one position
-/// and two characters, an inline picture is a slash, an Office object is a field whose code the text does not show. What
-/// Word really does is that test's to say, never this one's.
+/// A Word document as far as <c>ComposeDocument</c> uses one, for tests of a write that is refused or fails halfway, which Word
+/// itself does only when it wants to. Every change can be made to fail (<see cref="FailChange"/>) and every read of one kind
+/// (<see cref="FailReads"/>), and it keeps an undo list and undo records. The positions and texts are those of Outlook's compose
+/// window: a cell mark is one position and two characters, an inline picture is a slash, an Office object is a field whose code
+/// the text does not show. What Word really does is for <c>T2/LiveDraftEditTests</c> to say, never for this one.
 /// </summary>
 public sealed class FakeWordDocument
 {
@@ -71,9 +70,9 @@ public sealed class FakeWordDocument
     public Dictionary<int, byte[]> Drawings { get; } = new();
 
     /// <summary>
-    /// How often a shape was changed, by its number. As in Word (measured 2026-12-29), a picture gets another edit number every
-    /// time, a chart keeps the one it has, and an Office object has none. The other number of an object was the same before and
-    /// after a change; here every object has that one, which is the worst there can be.
+    /// How often a shape was changed, by its number. As in Word (Office LTSC 2024), a picture gets another edit number every time, a
+    /// chart keeps the one it has, and an Office object has none. An Office object's other number does not change either; here every
+    /// such object has the same one, which is the worst there can be.
     /// </summary>
     public Dictionary<int, int> Edits { get; } = new();
 
@@ -93,12 +92,12 @@ public sealed class FakeWordDocument
 
     private int _shapes;
 
-    /// <summary>What a range answers for a list and other paragraphs together; 5 is what Word did on 2026-12-28.</summary>
+    /// <summary>What a range answers for a list and other paragraphs together; Word answers 5.</summary>
     public int MixedListType { get; set; } = 5;
 
     /// <summary>
-    /// Whether a list says by its type that it is bulleted (2) or numbered (3), as Word's documentation has it. Every list of
-    /// a mail answered 4 on 2026-12-28, one with levels, and only the level says which it is.
+    /// Whether a list says by its type that it is bulleted (2) or numbered (3), as Word's documentation has it. In a mail Word
+    /// answers 4 for every list, also for one with levels, and only the level says which it is.
     /// </summary>
     public bool ListsSayTheirKind { get; set; }
 
@@ -171,12 +170,11 @@ public sealed class FakeWordDocument
     /// A draft written as a person's: <c>|</c> ends a paragraph, <c>{P}</c> is a picture and <c>{P 320x200}</c> one whose size
     /// Word says, <c>{F}</c> a drawing that floats beside the text, anchored there, <c>{O}</c> an Office object, <c>{C}</c> a chart,
     /// all with a size like a picture, <c>{F 320x200}</c> a picture that floats, <c>{R 600x2}</c> a line across the page,
-    /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{h}</c> an empty paragraph that is hidden, <c>{T a;b/c;d}</c> a table, in which
-    /// <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic, <c>{L address words}</c> a link, whose words may
-    /// be none or hold a <c>|</c>, and
-    /// <c>{o1}</c> or <c>{n1}</c> makes the paragraph it starts an item, bulleted or numbered, of that level, and <c>{c}</c>
-    /// centres it. A signature and a quoted mail follow when given, each with its bookmark. Word's last paragraph mark is added,
-    /// with the look of the paragraph the text ends in.
+    /// <c>{E x=1}</c> an equation, <c>{H}</c> a position Word has no character for, <c>{h}</c> an empty paragraph that is hidden,
+    /// <c>{T a;b/c;d}</c> a table, in which <c>^</c> is a picture, <c>{B words}</c> bold, <c>{I words}</c> italic,
+    /// <c>{L address words}</c> a link, whose words may be none or hold a <c>|</c>. <c>{o1}</c> or <c>{n1}</c> makes the paragraph
+    /// it starts an item, bulleted or numbered, of that level, and <c>{c}</c> centres it. A signature and a quoted mail follow when
+    /// given, each with its bookmark. Word's last paragraph mark is added, with the look of the paragraph the text ends in.
     /// </summary>
     public static FakeWordDocument Draft(string draft, string? signature = null, string? quote = null)
     {
@@ -454,8 +452,8 @@ public sealed class FakeWordDocument
 
     /// <summary>Puts <paramref name="marks"/> in place of [start, end). What is put at a bookmark's start goes into it.</summary>
     /// <remarks>
-    /// A range somebody holds moves along, as Word's do. A mark at one place, with nothing in it, goes with the text it stands
-    /// in or before when that is replaced, which Word does too (2026-12-31).
+    /// A range somebody holds moves along, as Word's do. A mark at one place, with nothing in it, goes with the text it stands in
+    /// or before when that is replaced, which Word does too.
     /// </remarks>
     private void Replace(int start, int end, IReadOnlyList<Mark> marks)
     {
@@ -637,7 +635,7 @@ public sealed class FakeWordDocument
         {
             get
             {
-                // Asked for the codes of fields, Word shows them in the place of what the fields show (measured 2026-12-28).
+                // Asked for the codes of fields, Word shows them in the place of what the fields show.
                 StringBuilder text = new();
                 bool inResult = false;
                 foreach (Mark mark in _document._now.Marks.Skip(Start).Take(End - Start))
@@ -935,8 +933,8 @@ public sealed class FakeWordDocument
         public void ListOutdent() => Each(m => m with { Level = Math.Max(1, m.Level - 1) });
 
         /// <summary>
-        /// Asked for the kind it has, Word takes the list away; asked to make an item of the other kind, it makes that of the
-        /// whole list the item is in (measured 2026-12-28).
+        /// As in Word: asked for the kind it has, it takes the list away; asked to make an item of the other kind, it makes that of
+        /// the whole list the item is in.
         /// </summary>
         private void Apply(int list)
         {
@@ -1096,8 +1094,8 @@ public sealed class FakeWordDocument
         public void Delete() => _document.Replace(_start, _end, Array.Empty<Mark>());
 
         /// <summary>
-        /// Before its first row, which leaves the table whole and puts an empty paragraph above it, unless there is one: then it
-        /// does nothing (seen on 2026-12-28). Right below another table it is taken to do the same.
+        /// Before its first row, which leaves the table whole and puts an empty paragraph above it. Where one stands there, Word does
+        /// nothing. Right below another table it is taken to put one in too, which was not measured.
         /// </summary>
         public WordTable Split(int beforeRow)
         {

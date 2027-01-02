@@ -317,8 +317,8 @@ public sealed class DraftWriteTests
     // ------------------------------------------------------------------ where the text goes
 
     /// <summary>
-    /// Text or a table a person has right at the quoted mail, with no line between the two: the draft's text was written above
-    /// what was there already, or not at all. The separator line, which the stand-in has as centred, stays the quoted mail's.
+    /// A person's text or table right at the quoted mail, with no line between the two, is the draft's, and the new text takes its
+    /// place. The separator line, which the stand-in has as centred, stays the quoted mail's.
     /// </summary>
     [Theory]
     [InlineData("One|Agreed", "One\nNew", "One\nNew\nc From: x\nText\n\n", "One\vNew\n\nc From: x\nText\n\n")]
@@ -389,7 +389,7 @@ public sealed class DraftWriteTests
         Assert.Equal(before, document.Everything);
     }
 
-    /// <summary>Word keeps two tables that touch in a mail's HTML apart with a hidden paragraph, and hid what was put in it.</summary>
+    /// <summary>Word keeps two tables that touch in a mail's HTML apart with a hidden paragraph. Text put in there stays hidden unless the write shows it.</summary>
     [Fact]
     public void TextBetweenTwoTablesThatTouched_IsThereToSee()
     {

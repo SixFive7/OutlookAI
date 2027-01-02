@@ -413,8 +413,8 @@ public sealed class PictureDrawingTests
     }
 
     /// <summary>
-    /// In a mail Word says how a photo is turned, and what its file says no longer counts; the part that shows is told in the
-    /// photo as it is stored, before that turning (measured 2026-12-28).
+    /// In a mail Word says how a photo is turned, and what its file says does not count. The part that shows is told in the
+    /// photo as it is stored, before that turning.
     /// </summary>
     [Fact]
     public void InAMailItIsCutAsItIsStored_AndThenTurnedAsWordSays()

@@ -8,11 +8,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// T1 pins for the PRE-COM attachment gate. The user granted NO path
-/// restrictions, so these tests deliberately do NOT assert on where a file lives - they
-/// assert that a file is genuinely ATTACHABLE (rooted, present, a file, readable,
-/// non-empty) and that a bad set is refused WHOLE, with every offending path named.
-/// Temp files live under the OS temp dir following the suite convention.
+/// The check of the files a caller names for a draft, before Outlook is asked anything. No folder is refused: a file only has to
+/// be one that can be attached (a full path, there, a file, readable, not empty). One bad entry refuses the whole call, and
+/// every bad path is named.
 /// </summary>
 public sealed class DraftAttachmentsTests : IDisposable
 {
@@ -43,8 +41,8 @@ public sealed class DraftAttachmentsTests : IDisposable
     }
 
     /// <summary>
-    /// The sizes a caller hears are those of its files, not those Outlook gives of the stored draft, which count what is
-    /// stored with each (3,874 for a file of 120 bytes, 2026-12-29).
+    /// A caller hears the size of its own files. Outlook gives a stored draft's with what it stores beside each: 3,874 for a file
+    /// of 120 bytes.
     /// </summary>
     [Fact]
     public void AFileOfThisCall_IsReportedWithItsOwnSize_AndWhatWasThereBeforeAsOutlookGivesIt()
@@ -83,7 +81,7 @@ public sealed class DraftAttachmentsTests : IDisposable
         Assert.Empty(DraftAttachments.Validate(Array.Empty<string>()));
     }
 
-    /// <summary>Outlook opens such a file, fails at the locked part and cannot save the mail any more.</summary>
+    /// <summary>Outlook opens such a file, fails at the locked part and can then not save the mail.</summary>
     [Fact]
     public void AFileLockedInItsLastPart_IsRefused_BeforeAnyDraftIsMade()
     {
@@ -122,9 +120,6 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void AnyPathOutsideAFolderIsFine_TheGrantHasNoDirectoryRestriction()
     {
-        // Explicit pin of the user's grant: acceptance depends on the FILE, never on
-        // where it sits. A file directly under the temp root is as acceptable as one in
-        // a nested folder.
         string nested = Path.Combine(_directory, "sub", "deep");
         Directory.CreateDirectory(nested);
         string deepFile = Path.Combine(nested, "deep.bin");
@@ -201,8 +196,7 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void EveryBadPathIsNamedInOneMessage_NotJustTheFirst()
     {
-        // THE fail-closed contract: one retry must be able to fix everything, and a
-        // partially attached draft is never produced.
+        // So that one more try can put everything right.
         string good = WriteFile("good.txt");
         string missingA = Path.Combine(_directory, "gone-a.pdf");
         string missingB = Path.Combine(_directory, "gone-b.pdf");
@@ -262,11 +256,9 @@ public sealed class DraftAttachmentsTests : IDisposable
 
     // ------------------------------------------------------------------ the paths Outlook cannot be handed
     //
-    // Measured on the unindexed test guest 2026-11-18 (runbook section 4.11): a \\?\ path crashed
-    // OUTLOOK.EXE inside Attachments.Add four times out of four, whatever the file was called; Outlook
-    // refused a file called CON.txt, an alternate data stream and a 304-character path; it attached the
-    // right file from \\.\C:\... and \??\C:\... . Every spelling below is judged on its text, so most
-    // need no file at all.
+    // Seen with Office LTSC 2024: a \\?\ path crashes OUTLOOK.EXE inside Attachments.Add, whatever the file is called. Outlook
+    // refuses a file called CON.txt, an alternate data stream and a path of 304 characters, and attaches the right file from
+    // \\.\C:\... and \??\C:\... . Every spelling below is judged on its text, so most need no file at all.
 
     [Theory]
     [InlineData(@"\\?\C:\Users\me\Documents\offer.pdf", @"C:\Users\me\Documents\offer.pdf")]
@@ -300,8 +292,6 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void AQuestionMarkPath_ToARealFile_IsRefusedWhole_BeforeOutlookCouldBeAsked()
     {
-        // The file is there and readable: until 2026-11-18 this path passed every check and reached
-        // Attachments.Add, which crashed Outlook.
         string file = WriteFile("plain.txt");
         string asked = @"\\?\" + file;
 
@@ -375,8 +365,7 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void ADotPathToANameEndingInADot_IsNormalizedLikeAnOrdinaryPath_ToTheFileWithoutIt()
     {
-        // \\.\ is normalized as an ordinary path is: Windows drops the dots, and the file without them
-        // is the one attached - from \\.\ as from C:\.
+        // Windows drops the dots, as in an ordinary path, and attaches the file without them.
         string file = WriteFile("normalized.txt");
 
         DraftAttachmentFile accepted = Assert.Single(DraftAttachments.Validate(new[] { @"\\.\" + file + ". ." }));
@@ -416,8 +405,8 @@ public sealed class DraftAttachmentsTests : IDisposable
     [Fact]
     public void AFileCalledConTxt_ThatReallyExists_IsRefused_NotAttachedAndNotReportedMissing()
     {
-        // Windows 11 keeps C:\x\CON.txt as an ordinary file; Windows 10 reads it as the console. Outlook
-        // refused it on the guest, and crashed on it from a \\?\ path - so it is refused, on every Windows.
+        // Windows 11 keeps C:\x\CON.txt as an ordinary file, and Windows 10 reads it as the console. Outlook refuses it, and
+        // crashes on it from a \\?\ path, so it is refused on every Windows.
         string con = Path.Combine(_directory, "CON.txt");
         File.WriteAllText(@"\\?\" + con, "a file called CON.txt");
         try
@@ -500,7 +489,7 @@ public sealed class DraftAttachmentsTests : IDisposable
             ex.Message,
             StringComparison.Ordinal);
 
-        // Through the device namespace the prefix counts too: Outlook is handed the whole string.
+        // Through the device namespace the prefix counts too, because Outlook is handed the whole string.
         Assert.Throws<ArgumentException>(() => DraftAttachments.Validate(new[] { @"\\.\" + atTheLimit }));
     }
 
@@ -515,7 +504,7 @@ public sealed class DraftAttachmentsTests : IDisposable
     [InlineData(@"C:\x\.hidden")]
     public void AnOrdinaryPath_PassesTheTextChecks_WhereverItIs(string asked)
     {
-        // The grant stands (D46): no folder is refused, a share included - only the spellings above.
+        // No folder is refused, a share included: only the spellings above.
         Assert.Null(DraftAttachments.RefuseOnItsText(asked));
     }
 

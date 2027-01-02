@@ -10,10 +10,9 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T1;
 
 /// <summary>
-/// The title of a mail in the pane's requests: question 285, decided by the maintainer on 2026-12-28 in his words: "same
-/// logic as the drafts buttons. new draft creates a new title without reading the previous one ... edit drafts does read
-/// the previous one so it can possibly adjust it. Both get the title as set by the reply." T2 <c>LivePaneTests</c> does it
-/// in Outlook.
+/// The title of a mail in the pane's requests (<see cref="DraftTitle"/>): an edit is given the title that is there, a new draft
+/// never one Claude wrote for the old one, and both get the one Outlook set on a reply or a forward. T2 <c>LivePaneTests</c>
+/// does it in Outlook.
 /// </summary>
 public sealed class DraftTitleTests
 {
