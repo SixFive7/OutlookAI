@@ -331,6 +331,7 @@ function Get-RegistrationProblems {
             $problems += "Manifest points at '$Manifest', not at the installed copy under $InstallDir - something else re-registered the add-in."
         }
     }
+    else { $problems += "HKCU\$AppKey has no $InstallDirValue, which the installer writes: whose files the registration names, and whether they are whole and trusted, cannot be told." }
     if ($null -eq $LoadBehavior) { $problems += 'LoadBehavior is missing.' }
     elseif ([int]$LoadBehavior -eq 2) { $problems += 'LoadBehavior is 2: Outlook TRIED to load the add-in and it FAILED. Read <app>\OutlookAI.vsto.log (VSTO_LOGALERTS) for why.' }
     elseif ([int]$LoadBehavior -eq 0) { $problems += 'LoadBehavior is 0: the add-in is registered but switched off.' }
@@ -372,9 +373,9 @@ function Compare-InteractionFacts {
     return $changes
 }
 
-# RanSinceInstall is $null when there is no install record to compare with, and under -Phase FirstRun, which asks
-# for more: a state from this very start. ForbidReady is -Phase Install's: it starts no Outlook, so a state that is
-# there was written by an earlier build or start.
+# RanSinceInstall is $null under -Phase FirstRun, which asks for more - a state from this very start - and without a
+# readable install record, which is a problem by itself. ForbidReady is -Phase Install's: it starts no Outlook, so a
+# state that is there was written by an earlier build or start.
 function Get-AddInVerdict {
     param($Facts)
     $problems = @()
@@ -696,9 +697,9 @@ function Get-SessionWindows {
             ForEach-Object { "[$($_.ProcessName)] '$($_.MainWindowTitle)'" })
 }
 
-# No record is no problem; one that cannot be read is.
+# No record is a problem like one that cannot be read: without it nobody can tell whether the installed build has run.
 function Read-InstallRecord {
-    if (-not (Test-Path -LiteralPath $InstallRecordPath)) { return [pscustomobject]@{ Record = $null; Problem = $null } }
+    if (-not (Test-Path -LiteralPath $InstallRecordPath)) { return [pscustomobject]@{ Record = $null; Problem = "there is no install record at $InstallRecordPath, so whether the installed build has run since it was installed cannot be told. Run -Phase $PhaseInstall -Execute, which writes it." } }
     $r = ConvertFrom-InstallRecord ([System.IO.File]::ReadAllText($InstallRecordPath))
     if ($r.Problem) { $r.Problem = "the install record $InstallRecordPath is unreadable ($($r.Problem)). Run -Phase $PhaseInstall -Execute again, which rewrites it." }
     return $r
@@ -892,6 +893,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'LoadBehavior 0 is switched off' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 0 -InstallDir $dir) -join ' ').Contains('switched off')
     Assert-SelfTestEqual 'a build output registered instead is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:/Source/OutlookAI/bin/Release/OutlookAI.vsto|vstolocal' -LoadBehavior 3 -InstallDir $dir) -join ' ').Contains('not at the installed copy')
     Assert-SelfTestEqual 'a ClickOnce-style registration is caught' $true ((Get-RegistrationProblems -Manifest 'file:///C:\x\OutlookAI.vsto' -LoadBehavior 3 -InstallDir '') -join ' ').Contains('|vstolocal')
+    Assert-SelfTestEqual 'a registration without the installer''s InstallDir is a problem, because then nothing looks at its files' $true ((Get-RegistrationProblems -Manifest $reg -LoadBehavior 3 -InstallDir '') -join ' ').Contains('has no InstallDir')
     Assert-SelfTestEqual 'no registration at all' $true ((Get-RegistrationProblems -Manifest '' -LoadBehavior $null -InstallDir $dir) -join ' ').Contains('nothing to load')
 
     Write-Host ''
@@ -969,8 +971,6 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'exiting 2, and saying why' '2|True' ('{0}|{1}' -f $r.ExitCode, ($r.Notes -join ' ').Contains('not since the install'))
     $f = $installedFacts.Clone(); $f.RanSinceInstall = $true
     Assert-SelfTestEqual 'the same state written after it is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
-    $f = $installedFacts.Clone(); $f.RanSinceInstall = $null
-    Assert-SelfTestEqual 'without an install record the state alone decides: READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.ForbidReady = $true
     $r = Get-AddInVerdict ([pscustomobject]$f)
     Assert-SelfTestEqual '-Phase Install never says READY, even over a valid state an earlier run left' $VerdictNeverRan $r.Verdict
@@ -980,6 +980,8 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual '-Phase Install with anything wrong is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f = $installedFacts.Clone(); $f.InstallRecordProblem = 'the install record is unreadable'
     Assert-SelfTestEqual 'an unreadable install record is BROKEN' $VerdictBroken (Get-AddInVerdict ([pscustomobject]$f)).Verdict
+    $InstallRecordPath = Join-Path $env:TEMP 'outlookai-selftest-no-such-record.json'
+    Assert-SelfTestEqual 'and so is one that is not there' $true ([string](Read-InstallRecord).Problem).Contains('no install record')
     # The add-in started, so Mcp\LastReconcileUtc is there, and its reconcile stopped halfway, so Initialized is there
     # and Tuning\LastReconcileUtc is not.
     $noReconcile = $good.Clone(); $noReconcile.Remove('LastReconcileUtc')
@@ -999,8 +1001,6 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     Assert-SelfTestEqual 'neither marker since the install is still NEVER-RAN' $VerdictNeverRan (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
     Assert-SelfTestEqual 'both markers since the install is READY' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
-    $f.RanSinceInstall = $null
-    Assert-SelfTestEqual 'without an install record the second marker is not read' $VerdictReady (Get-AddInVerdict ([pscustomobject]$f)).Verdict
     # Five values that Windows refused, and a reconcile that finished: a note, no problem.
     $f = $installedFacts.Clone(); $f.Tuning = (Get-TuningView $na); $f.TuningDesiredCount = 13
     $f.TuningUnapplied = @(($five -split ';')); $f.StartedSinceInstall = $true; $f.RanSinceInstall = $true
@@ -1588,7 +1588,7 @@ function Invoke-FirstRunPhase {
     Say '== First run: Outlook started once, NOT elevated, headless, in a watchdogged child job =='
     $windowsBefore = Get-SessionWindows
     $startedUtc = [DateTime]::UtcNow
-    $job = Start-Job -ScriptBlock $FirstRunJob -ArgumentList $startedUtc.Ticks, $FirstRunTimeoutSeconds, $TuningKey, $McpKey, $AddinName, ${function:Get-ProcessElevation}.ToString()
+    $job = Start-Job -ScriptBlock $FirstRunJob -ArgumentList $startedUtc.Ticks, $FirstRunTimeoutSeconds, $TuningKey, $McpKey, $AddinName, ${function:Get-ProcessElevation}.ToString(), ${function:Test-ReconcileFresh}.ToString()
     $done = Wait-Job -Job $job -Timeout ($FirstRunTimeoutSeconds + 120)
     $first = $null
     if ($done) {
@@ -1675,24 +1675,20 @@ if ($mode.Mode -eq 'DryRun') {
 # A job, so that a dialog becomes a timeout that is reported and not a hang of this script. It lets go of everything
 # it holds and never quits Outlook. It reads the token of the OUTLOOK.EXE it started while it still holds a
 # reference, because afterwards Outlook may have closed by itself. A job cannot see this script's functions, so it
-# gets Get-ProcessElevation as text.
+# gets Get-ProcessElevation and Test-ReconcileFresh as text.
 $FirstRunJob = {
-    param([long] $StartedTicks, [int] $TimeoutSeconds, [string] $TuningKey, [string] $McpKey, [string] $AddinName, [string] $ElevationText)
+    param([long] $StartedTicks, [int] $TimeoutSeconds, [string] $TuningKey, [string] $McpKey, [string] $AddinName, [string] $ElevationText, [string] $FreshText)
     $ErrorActionPreference = 'Stop'
     $started = New-Object DateTime($StartedTicks, [DateTimeKind]::Utc)
     $r = [ordered]@{ ComSeconds = $null; MapiInit = $null; TuningAfterSeconds = $null; McpAfterSeconds = $null; Connect = $null; RestartNeeded = $null; AutomationAnswered = $false; Error = $null; OutlookElevation = @(); TokenError = $null }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $app = $null; $ns = $null; $addins = $null; $addin = $null; $obj = $null
+    $testFresh = [scriptblock]::Create($FreshText)
     function Get-Fresh([string] $key) {
         $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key, $false)
         if ($null -eq $k) { return $false }
-        try {
-            $s = $k.GetValue('LastReconcileUtc') -as [string]
-            if (-not $s) { return $false }
-            $t = [DateTime]::MinValue
-            if (-not [DateTime]::TryParse($s, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$t)) { return $false }
-            return ($t.ToUniversalTime() -ge $started.AddSeconds(-1))
-        }
+        # ps51-native-stderr-ok: a script block made from Test-ReconcileFresh's text, not a program
+        try { return (& $testFresh ([string]$k.GetValue('LastReconcileUtc')) $started).Fresh }
         finally { $k.Close() }
     }
     try {
@@ -1793,9 +1789,6 @@ Say ''
 Say '== Verify =='
 $installRecord = Read-InstallRecord
 $facts = Get-AddInFacts -RequireFresh $false -StartedUtc ([DateTime]::MinValue) -Payload $payload -InstallRecord $installRecord.Record -InstallRecordProblem $installRecord.Problem
-if (-not $installRecord.Record -and -not $installRecord.Problem) {
-    $facts.Notes += "no install record at $InstallRecordPath, so whether the installed build has run since it was installed is not asked."
-}
 $ix = Get-InteractionFacts
 Say ("  index exclusion now: PreventIndexingOutlook={0} mapi rules=[{1}]  (read only; the add-in writes neither)" -f $ix.PreventIndexingOutlook, ($ix.MapiRules -join '; '))
 if ($WithOutlook) {
