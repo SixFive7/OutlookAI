@@ -394,6 +394,15 @@ namespace OutlookAI.Core.AddIn
                 || (State == SignatureRoamingState.Evident && EvidentAccounts.Any(a => ProfileAccountEntries.AddressEquals(a, account)));
         }
 
+        /// <summary>
+        /// Whether an account's default signatures may be kept in its mailbox, where a default written on this PC could be overruled
+        /// or taken over: manage_signature changes none of them, and list_signatures says so.
+        /// </summary>
+        public bool KeepsDefaultsOf(ProfileAccountEntry account)
+        {
+            return account.AccountKind == MailAccountKind.Exchange && MayRoamFor(account.Address);
+        }
+
         /// <summary>The keys under HKCU that can have the switch, the one that decides first.</summary>
         public static IReadOnlyList<string> SwitchKeyPaths()
         {

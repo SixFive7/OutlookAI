@@ -131,7 +131,7 @@ namespace OutlookAI.Core.Services
                     + "default, as Outlook's own Signatures dialog does not";
             }
 
-            if (entry.AccountKind == MailAccountKind.Exchange && environment.Roaming.MayRoamFor(entry.Address))
+            if (environment.Roaming.KeepsDefaultsOf(entry))
             {
                 return "an Exchange account whose signatures may roam (" + environment.Roaming.Reason + "): change its defaults in Outlook";
             }

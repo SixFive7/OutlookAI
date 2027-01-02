@@ -153,7 +153,7 @@ namespace OutlookAI.Core.Services
                     + "tools' signature parameter. Nothing was written. Ask your administrator if a signature or a default has to change.");
             }
 
-            ValidateShape(action, request);
+            SignatureDefaultFor? wantedDefault = ValidateShape(action, request);
             IReadOnlyList<string> existing = SignatureFiles.Existing(root, name);
             string? scopeAccount = SignatureRoaming.AccountSuffixOf(name);
             bool managedInMailbox = scopeAccount != null && roaming.MayRoamFor(scopeAccount);
@@ -203,10 +203,9 @@ namespace OutlookAI.Core.Services
 
             // The default this call sets or clears, decided before anything is written.
             SignatureDefaultTarget? target = null;
-            if (request.DefaultForAccount != null || request.DefaultForProfile != null || request.DefaultForScope != null
-                || action == "set_default" || action == "clear_default")
+            if (wantedDefault != null)
             {
-                target = defaults.ResolveTarget(request, action, name, roaming, scopeAccount);
+                target = defaults.ResolveTarget(wantedDefault, action, name, roaming, scopeAccount);
             }
 
             SignatureContentPlan? plan = action == "create" || action == "update"
@@ -412,7 +411,8 @@ namespace OutlookAI.Core.Services
             return trimmed;
         }
 
-        private static void ValidateShape(string action, ManageSignatureRequest request)
+        /// <summary>Whether the request holds together, whatever is on this PC. Returns the default it asks for, null for none.</summary>
+        private static SignatureDefaultFor? ValidateShape(string action, ManageSignatureRequest request)
         {
             bool hasText = !string.IsNullOrWhiteSpace(request.BodyText);
             bool hasHtml = !string.IsNullOrWhiteSpace(request.BodyHtml);
@@ -469,11 +469,7 @@ namespace OutlookAI.Core.Services
                     break;
             }
 
-            if (defaults || action == "set_default" || action == "clear_default")
-            {
-                ValidateDefaultShape(request);
-            }
-
+            SignatureDefaultFor? wanted = defaults || action == "set_default" || action == "clear_default" ? SignatureDefaultFor.Of(request) : null;
             CheckCap(request.BodyText, "body_text");
             CheckCap(request.BodyHtml, "body_html");
             CheckCap(request.BodyRtf, "body_rtf");
@@ -497,39 +493,8 @@ namespace OutlookAI.Core.Services
                 CheckCap(edit.Find, "replace.find");
                 CheckCap(edit.Replace, "replace.replace");
             }
-        }
 
-        /// <summary>
-        /// The shape of default_for: all three parts and a known scope. It is checked before anything is read, so that
-        /// a wrong request is refused the same on every PC. Whether the profile and the account exist is for
-        /// <see cref="SignatureDefaults.ResolveTarget"/>.
-        /// </summary>
-        private static void ValidateDefaultShape(ManageSignatureRequest request)
-        {
-            string? scope = string.IsNullOrWhiteSpace(request.DefaultForScope) ? null : request.DefaultForScope!.Trim().ToLowerInvariant();
-            if (scope != null && scope != "new" && scope != "reply" && scope != "both")
-            {
-                throw new ArgumentException("default_for.scope must be 'new', 'reply' or 'both'. Nothing was written.");
-            }
-
-            if (string.IsNullOrWhiteSpace(request.DefaultForProfile))
-            {
-                throw new ArgumentException(
-                    "default_for.profile is required: a default belongs to one Outlook profile, and OutlookAI never guesses which. "
-                    + "list_signatures lists the profiles. Nothing was written.");
-            }
-
-            if (string.IsNullOrWhiteSpace(request.DefaultForAccount))
-            {
-                throw new ArgumentException(
-                    "default_for.account is required: the address of the account whose default changes (list_signatures lists "
-                    + "each profile's accounts). Nothing was written.");
-            }
-
-            if (scope == null)
-            {
-                throw new ArgumentException("default_for.scope is required: 'new', 'reply' or 'both'. Nothing was written.");
-            }
+            return wanted;
         }
 
         private static void CheckCap(string? value, string field)

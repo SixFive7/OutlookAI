@@ -36,6 +36,40 @@ namespace OutlookAI.Core.Services
         public string? Now { get; }
     }
 
+    /// <summary>What default_for names, checked: the profile, the account's address, and new | reply | both.</summary>
+    internal sealed record SignatureDefaultFor(string Profile, string Account, string Scope)
+    {
+        /// <summary>
+        /// The three parts of a request, all there and with a known scope. It is checked before anything is read, so that a
+        /// wrong request is refused the same on every PC. Whether the profile and the account exist is for
+        /// <see cref="SignatureDefaults.ResolveTarget"/>.
+        /// </summary>
+        public static SignatureDefaultFor Of(ManageSignatureRequest request)
+        {
+            string? profile = Part(request.DefaultForProfile);
+            string? account = Part(request.DefaultForAccount);
+            string? scope = Part(request.DefaultForScope)?.ToLowerInvariant();
+            if (scope != null && scope != "new" && scope != "reply" && scope != "both")
+            {
+                throw new ArgumentException("default_for.scope must be 'new', 'reply' or 'both'. Nothing was written.");
+            }
+
+            return new SignatureDefaultFor(
+                profile ?? throw new ArgumentException(
+                    "default_for.profile is required: a default belongs to one Outlook profile, and OutlookAI never guesses which. "
+                    + "list_signatures lists the profiles. Nothing was written."),
+                account ?? throw new ArgumentException(
+                    "default_for.account is required: the address of the account whose default changes (list_signatures lists "
+                    + "each profile's accounts). Nothing was written."),
+                scope ?? throw new ArgumentException("default_for.scope is required: 'new', 'reply' or 'both'. Nothing was written."));
+        }
+
+        private static string? Part(string? value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+    }
+
     /// <summary>The one account whose default a call sets or clears, and which of its two.</summary>
     internal sealed class SignatureDefaultTarget
     {
@@ -154,29 +188,25 @@ namespace OutlookAI.Core.Services
         /// clear that does not stand there.
         /// </summary>
         internal SignatureDefaultTarget ResolveTarget(
-            ManageSignatureRequest request,
+            SignatureDefaultFor wanted,
             string action,
             string name,
             SignatureRoaming roaming,
             string? scopeAccount)
         {
-            string? account = string.IsNullOrWhiteSpace(request.DefaultForAccount) ? null : request.DefaultForAccount!.Trim();
-            string? profile = string.IsNullOrWhiteSpace(request.DefaultForProfile) ? null : request.DefaultForProfile!.Trim();
-            string? scope = string.IsNullOrWhiteSpace(request.DefaultForScope) ? null : request.DefaultForScope!.Trim().ToLowerInvariant();
             IReadOnlyList<ProfileAccountEntry> rows = ReadAccounts();
             IReadOnlyList<string> profiles = KnownProfiles(rows);
 
-            // ValidateDefaultShape made sure of all three parts.
-            string? recordedProfile = profiles.FirstOrDefault(p => ProfileAccountEntries.ProfileEquals(p, profile));
+            string? recordedProfile = profiles.FirstOrDefault(p => ProfileAccountEntries.ProfileEquals(p, wanted.Profile));
             if (recordedProfile == null)
             {
                 throw new ArgumentException(
-                    "Outlook profile '" + profile + "' does not exist. Profiles on this computer: " + Describe(profiles) + ". Nothing was written.");
+                    "Outlook profile '" + wanted.Profile + "' does not exist. Profiles on this computer: " + Describe(profiles) + ". Nothing was written.");
             }
 
-            ProfileAccountEntry row = SelectDefaultTarget(rows, recordedProfile, account!);
+            ProfileAccountEntry row = SelectDefaultTarget(rows, recordedProfile, wanted.Account);
 
-            if (row.AccountKind == MailAccountKind.Exchange && roaming.MayRoamFor(row.Address))
+            if (roaming.KeepsDefaultsOf(row))
             {
                 throw new SignatureRefusedException("account_may_roam",
                     row.Address + " is an Exchange account, and on this Outlook its signatures and defaults may be kept in its "
@@ -195,7 +225,7 @@ namespace OutlookAI.Core.Services
 
             if (action == "clear_default")
             {
-                foreach (bool reply in ScopesOf(scope!))
+                foreach (bool reply in ScopesOf(wanted.Scope))
                 {
                     string? current = reply ? row.ReplyForwardSignature : row.NewSignature;
                     if (!string.Equals(current, name, StringComparison.OrdinalIgnoreCase))
@@ -208,7 +238,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            return new SignatureDefaultTarget(row, scope!);
+            return new SignatureDefaultTarget(row, wanted.Scope);
         }
 
         private static IEnumerable<bool> ScopesOf(string scope)

@@ -1308,6 +1308,40 @@ public sealed class SignatureManagerTests : IDisposable
         Assert.Equal("managed_in_mailbox", copy.Reason);
     }
 
+    /// <summary>list_signatures says of each account whether its defaults can be changed, and manage_signature does as it says.</summary>
+    [Theory]
+    [InlineData("nothing", true, true)]
+    [InlineData("signatures disabled", false, false)]
+    [InlineData("a default named", false, false)]
+    [InlineData("Microsoft 365", true, false)]
+    public void TheListing_SaysOfEachAccount_WhatSettingItsDefaultDoes(string setting, bool pop, bool exchange)
+    {
+        SeedSignature("S", withResources: false);
+        foreach ((MailAccountKind kind, bool editable) in new[] { (MailAccountKind.Pop3, pop), (MailAccountKind.Exchange, exchange) })
+        {
+            FakeSignatureSettings settings = setting switch
+            {
+                "signatures disabled" => new FakeSignatureSettings().Policy(SignaturePolicySource.GroupPolicy, disable: true),
+                "a default named" => new FakeSignatureSettings().Policy(SignaturePolicySource.Preference, newMessage: "Corporate"),
+                "Microsoft 365" => new FakeSignatureSettings().Microsoft365(),
+                _ => new FakeSignatureSettings().Ltsc2024(),
+            };
+            FakeDefaultsStore store = new FakeDefaultsStore().Account(Profile, "k", "jan@example.com", kind: kind);
+
+            SignatureEnvironment environment = SignatureEnvironment.Read(store.With(settings), _folder.Root, Dir);
+            SignatureAccountView listed = Assert.Single(Assert.Single(SignatureListing.Build(environment, Profile, null, null).Profiles).Accounts);
+            Exception? refusal = Record.Exception(() => Manage(SetDefault("S", Profile, "jan@example.com"), store, settings: settings));
+
+            Assert.Equal((editable, editable), (listed.DefaultsEditable, listed.DefaultsLocked == null));
+            Assert.Equal(editable, refusal == null);
+            Assert.Equal(editable ? 1 : 0, store.Writes.Count);
+            if (!editable)
+            {
+                Assert.IsType<SignatureRefusedException>(refusal);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ validation matrix
 
     [Theory]
