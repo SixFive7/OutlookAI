@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Diagnostics;
+using OutlookAI.Core.IndexSearch;
 using OutlookAI.Core.SearchCheck;
 using OutlookAI.Core.Services;
 using Xunit;
@@ -243,33 +244,17 @@ public sealed class LiveMailServiceTests
         ReadOutcome? bigRead = null;
         foreach (string store in Indexed)
         {
-            List<HitSummary> candidates;
-            try
+            // A search gives its hits by date, so the index says when the biggest mails arrived and each is searched for by that.
+            IEnumerable<HitSummary> candidates = ArrivalsOfTheBiggestMails(store).SelectMany(arrived => Service.SearchWhenReady(new SearchRequest
             {
-                candidates = Service.SearchWhenReady(new SearchRequest
-                {
-                    IndexOnly = true,
-                    StoreId = LiveIds.StoreId(Service, store),
-                    IncludeAttachmentHits = false,
-                    OrderBySizeDescending = true,
-                    HasAttachments = false,
-                    Top = 15,
-                }).Hits.ToList();
-            }
-            catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
-            {
-                // A provider that cannot order by size fails here. Then the newest mails are taken, and filtered by
-                // size.
-                _output.WriteLine($"size ordering failed ({ex.GetType().Name}); falling back to client-side size filter");
-                candidates = Service.SearchWhenReady(new SearchRequest
-                {
-                    IndexOnly = true,
-                    StoreId = LiveIds.StoreId(Service, store),
-                    IncludeAttachmentHits = false,
-                    HasAttachments = false,
-                    Top = 100,
-                }).Hits.Where(h => (h.SizeBytes ?? 0) > 100_000).ToList();
-            }
+                IndexOnly = true,
+                StoreId = LiveIds.StoreId(Service, store),
+                IncludeAttachmentHits = false,
+                HasAttachments = false,
+                AfterUtc = arrived.AddSeconds(-1),
+                BeforeUtc = arrived.AddSeconds(2),
+                Top = 15,
+            }).Hits);
 
             foreach (HitSummary hit in candidates.Where(h => (h.SizeBytes ?? 0) > 100_000).Take(6))
             {
@@ -293,6 +278,17 @@ public sealed class LiveMailServiceTests
         Assert.Equal(cap, bigRead.Body.Length);
         Assert.True(bigRead.BodyTotalChars > 100_000);
         _output.WriteLine($"truncation verified: total={bigRead.BodyTotalChars} returned={bigRead.Body.Length} truncated={bigRead.BodyTruncated}");
+    }
+
+    private static List<DateTime> ArrivalsOfTheBiggestMails(string store)
+    {
+        IIndexClient index = IndexClientFactory.CreateAuto(out _);
+        string scope = LiveIndexScopes.Require(new IndexSearchService(index), store).StorePrefix.Replace("'", "''", StringComparison.Ordinal);
+        return index.ExecuteRows(
+                "SELECT TOP 15 System.Message.DateReceived FROM SystemIndex WHERE SCOPE='" + scope
+                + "' AND System.Kind='email' AND System.Message.HasAttachments=FALSE ORDER BY System.Size DESC", 15)
+            .Select(row => row["System.Message.DateReceived"]).OfType<DateTime>()
+            .Select(moment => DateTime.SpecifyKind(moment, DateTimeKind.Utc)).ToList();
     }
 
     [Fact]

@@ -50,26 +50,7 @@ public sealed class WsSqlBuilderPhase2Tests
     }
 
     [Fact]
-    public void OrderBySizeDescending_ChangesOnlyTheOrderClause()
-    {
-        string sql = WsSqlBuilder.Build(new IndexQuery
-        {
-            Scope = SyntheticScope,
-            Kinds = KindFilter.MailKindOnly,
-            OrderBy = IndexOrder.SizeDescending,
-            Top = 25,
-        });
-
-        Assert.EndsWith("ORDER BY System.Size DESC", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ORDER BY System.Message.DateReceived", sql, StringComparison.Ordinal);
-        foreach (string forbidden in WsSqlBuilder.ForbiddenSelectColumns)
-        {
-            Assert.DoesNotContain(forbidden, sql, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    [Fact]
-    public void DefaultOrder_RemainsDateReceivedDescending()
+    public void TheOrder_IsNewestFirst()
     {
         string sql = WsSqlBuilder.Build(new IndexQuery { Kinds = KindFilter.MailKindOnly });
         Assert.EndsWith("ORDER BY System.Message.DateReceived DESC", sql, StringComparison.Ordinal);

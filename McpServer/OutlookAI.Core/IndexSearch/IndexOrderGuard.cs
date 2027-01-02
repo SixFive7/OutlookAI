@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.IndexSearch
 {
     /// <summary>
-    /// Keeps rows without a date (or a size, when that is the order) from taking the places of rows that have one.
+    /// Keeps rows without a date from taking the places of rows that have one.
     /// <para>
     /// A search asks for <c>SELECT TOP n ... ORDER BY System.Message.DateReceived DESC</c>, and its rows include contacts and other items
     /// without a date of arrival. Were those put first, they could fill the n, and the mail behind them would be missing without a sign.
@@ -21,30 +21,11 @@ namespace OutlookAI.Core.IndexSearch
     /// </summary>
     public static class IndexOrderGuard
     {
-        /// <summary>Whether <paramref name="hit"/> has a value in the column <paramref name="order"/> sorts by.</summary>
-        public static bool HasOrderKey(IndexHit hit, IndexOrder order)
-        {
-            if (hit == null)
-            {
-                throw new ArgumentNullException(nameof(hit));
-            }
-
-            switch (order)
-            {
-                case IndexOrder.SizeDescending:
-                    return hit.SizeBytes.HasValue;
-                case IndexOrder.DateReceivedDescending:
-                    return hit.DateReceivedUtc.HasValue;
-                default:
-                    throw new ArgumentException("Unknown IndexOrder value.", nameof(order));
-            }
-        }
-
         /// <summary>
-        /// Whether a row has no value to sort by. Asked of every row the statement gave, because a row that is left out afterwards took a
+        /// Whether a row has no date to sort by. Asked of every row the statement gave, because a row that is left out afterwards took a
         /// place in it too.
         /// </summary>
-        public static bool AnyRowMissingOrderKey(IReadOnlyList<IndexHit> rows, IndexOrder order)
+        public static bool AnyRowMissingOrderKey(IReadOnlyList<IndexHit> rows)
         {
             if (rows == null)
             {
@@ -53,7 +34,7 @@ namespace OutlookAI.Core.IndexSearch
 
             for (int i = 0; i < rows.Count; i++)
             {
-                if (!HasOrderKey(rows[i], order))
+                if (!rows[i].DateReceivedUtc.HasValue)
                 {
                     return true;
                 }
@@ -64,7 +45,7 @@ namespace OutlookAI.Core.IndexSearch
 
         /// <summary>
         /// Whether the statement has to be run again for rows that others may have kept out. A statement that gave fewer rows than
-        /// <paramref name="sqlTop"/> gave all there are. And when none of its rows lacks the value, none took a place.
+        /// <paramref name="sqlTop"/> gave all there are. And when none of its rows lacks the date, none took a place.
         /// </summary>
         public static bool NeedsOrderKeyRefetch(int rowsReturned, int sqlTop, bool anyRowMissingOrderKey)
         {
@@ -102,10 +83,10 @@ namespace OutlookAI.Core.IndexSearch
         }
 
         /// <summary>
-        /// <paramref name="hits"/> with those that have a value to sort by first, highest first, and then the others. Equal ones, and those
-        /// without a value, stay in the order they came in.
+        /// <paramref name="hits"/> with those that have a date first, newest first, and then the others. Equal ones, and those without a
+        /// date, stay in the order they came in.
         /// </summary>
-        public static IReadOnlyList<IndexHit> RankableFirst(IReadOnlyList<IndexHit> hits, IndexOrder order)
+        public static IReadOnlyList<IndexHit> RankableFirst(IReadOnlyList<IndexHit> hits)
         {
             if (hits == null)
             {
@@ -116,7 +97,7 @@ namespace OutlookAI.Core.IndexSearch
             List<IndexHit> unranked = new List<IndexHit>();
             for (int i = 0; i < hits.Count; i++)
             {
-                if (HasOrderKey(hits[i], order))
+                if (hits[i].DateReceivedUtc.HasValue)
                 {
                     ranked.Add(i);
                 }
@@ -128,7 +109,7 @@ namespace OutlookAI.Core.IndexSearch
 
             ranked.Sort((left, right) =>
             {
-                int byKey = CompareKeyDescending(hits[left], hits[right], order);
+                int byKey = DateTime.Compare(hits[right].DateReceivedUtc!.Value, hits[left].DateReceivedUtc!.Value);
                 return byKey != 0 ? byKey : left.CompareTo(right);
             });
 
@@ -157,19 +138,6 @@ namespace OutlookAI.Core.IndexSearch
                 {
                     target.Add(hit);
                 }
-            }
-        }
-
-        private static int CompareKeyDescending(IndexHit left, IndexHit right, IndexOrder order)
-        {
-            switch (order)
-            {
-                case IndexOrder.SizeDescending:
-                    return right.SizeBytes!.Value.CompareTo(left.SizeBytes!.Value);
-                case IndexOrder.DateReceivedDescending:
-                    return DateTime.Compare(right.DateReceivedUtc!.Value, left.DateReceivedUtc!.Value);
-                default:
-                    throw new ArgumentException("Unknown IndexOrder value.", nameof(order));
             }
         }
     }

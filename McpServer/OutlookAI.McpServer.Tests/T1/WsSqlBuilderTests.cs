@@ -401,13 +401,11 @@ public sealed class WsSqlBuilderTests
     }
 
     [Fact]
-    public void SearchInValues_WireNames_RoundTrip()
+    public void SearchInValues_EveryWireNameIsItsOwnPlaceToLook()
     {
         Assert.Equal(new[] { "everywhere", "subject", "body" }, SearchInValues.WireNames);
-        foreach (string wireName in SearchInValues.WireNames)
-        {
-            Assert.Equal(wireName, SearchInValues.ToWireName(SearchInValues.Parse(wireName)));
-        }
+        Assert.Equal(
+            new[] { SearchIn.Everywhere, SearchIn.SubjectOnly, SearchIn.BodyOnly }, SearchInValues.WireNames.Select(SearchInValues.Parse));
     }
 
     [Fact]
@@ -497,7 +495,7 @@ public sealed class WsSqlBuilderTests
         string sql = WsSqlBuilder.Build(BaseQuery());
         string selectList = sql.Substring(0, sql.IndexOf(" FROM SystemIndex", StringComparison.Ordinal));
 
-        foreach (string forbidden in WsSqlBuilder.ForbiddenSelectColumns)
+        foreach (string forbidden in new[] { "System.Message.MessageId", "System.Search.Contents", "System.Search.EntryID" })
         {
             Assert.DoesNotContain(forbidden, selectList, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(forbidden, WsSqlBuilder.SelectColumns, StringComparer.OrdinalIgnoreCase);

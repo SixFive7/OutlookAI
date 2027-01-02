@@ -104,9 +104,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public bool IncludeAttachmentHits { get; set; } = true;
 
-        /// <summary>Order results by size instead of date (big-mail discovery; index path only).</summary>
-        public bool OrderBySizeDescending { get; set; }
-
         /// <summary>Maximum hits returned (compact payloads - T1-pinned caps in <see cref="MailService"/>).</summary>
         public int Top { get; set; } = MailService.SearchTopDefault;
 

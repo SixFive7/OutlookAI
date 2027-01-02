@@ -61,17 +61,6 @@ namespace OutlookAI.Core.IndexSearch
             "System.Message.ConversationID",
         };
 
-        /// <summary>
-        /// Columns no statement may select: MessageId breaks a combined query, Contents can only be asked, and Search.EntryID is a number of
-        /// the index's own that is used again, not the MAPI id.
-        /// </summary>
-        public static readonly IReadOnlyList<string> ForbiddenSelectColumns = new[]
-        {
-            "System.Message.MessageId",
-            "System.Search.Contents",
-            "System.Search.EntryID",
-        };
-
         /// <summary>The most rows a statement asks for.</summary>
         public const int MaxTop = 5000;
 
@@ -128,35 +117,19 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>When a mail arrived: what the newest first and the dates of a search go by.</summary>
         private const string DateReceivedColumn = "System.Message.DateReceived";
 
-        /// <summary>The size: what <see cref="IndexOrder.SizeDescending"/> sorts by.</summary>
-        private const string SizeColumn = "System.Size";
-
         /// <summary>
         /// The date of <see cref="BuildOrderKeyPresence"/>: 1601-01-01 UTC, the lowest a MAPI date can hold. So it leaves out the rows without
         /// a date and no other, also not a damaged mail whose date is zero.
         /// </summary>
         public static readonly DateTime OrderKeyFloorUtc = new DateTime(1601, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        /// <summary>Builds the search statement for <paramref name="query"/>.</summary>
-        public static string Build(IndexQuery query)
-        {
-            return Build(query, null);
-        }
-
         /// <summary>
         /// Builds the search statement, with another <c>TOP</c> than <see cref="IndexQuery.Top"/> when <paramref name="topOverride"/> is given:
         /// some rows fall away afterwards, so a statement asks for more than the caller wants (<see cref="IndexRowFilter.ComputeSqlTop"/>).
+        /// With <paramref name="requireOrderKeyPresent"/> it asks only for rows that have a date to sort by. That leaves rows out, so it is for
+        /// the second statement of <see cref="IndexOrderGuard"/> alone, never for the one that answers a search.
         /// </summary>
-        public static string Build(IndexQuery query, int? topOverride)
-        {
-            return Build(query, topOverride, false);
-        }
-
-        /// <summary>
-        /// The same, and with <paramref name="requireOrderKeyPresent"/> only for rows that have a value to sort by. That leaves rows out, so
-        /// it is for the second statement of <see cref="IndexOrderGuard"/> alone, never for the one that answers a search.
-        /// </summary>
-        public static string Build(IndexQuery query, int? topOverride, bool requireOrderKeyPresent)
+        public static string Build(IndexQuery query, int? topOverride = null, bool requireOrderKeyPresent = false)
         {
             Condition all = ConditionsOf(query, requireOrderKeyPresent);
             if (!Fits(all, requireOrderKeyPresent))
@@ -190,9 +163,7 @@ namespace OutlookAI.Core.IndexSearch
             }
 
             sql.Append(all.Sql);
-            sql.Append(query.OrderBy == IndexOrder.SizeDescending
-                ? " ORDER BY " + SizeColumn + " DESC"
-                : " ORDER BY " + DateReceivedColumn + " DESC");
+            sql.Append(" ORDER BY " + DateReceivedColumn + " DESC");
             return sql.ToString();
         }
 
@@ -286,7 +257,7 @@ namespace OutlookAI.Core.IndexSearch
 
             if (requireOrderKeyPresent)
             {
-                where.Add(new Condition(BuildOrderKeyPresence(query.OrderBy)));
+                where.Add(new Condition(BuildOrderKeyPresence()));
             }
 
             if (query.IsRead.HasValue)
@@ -305,30 +276,17 @@ namespace OutlookAI.Core.IndexSearch
                     + ValidateConversationId(query.ConversationIdEquals).Replace("'", "''") + "'"));
             }
 
-            if (where.Count == 0)
-            {
-                // An empty WHERE is no statement. It does not happen: a query without a scope always asks for the kinds.
-                throw new ArgumentException("A search statement needs at least one predicate.", nameof(query));
-            }
-
+            // Never an empty WHERE, which is no statement: a query without a scope always asks for the kinds.
             return Condition.Of(where, " AND ");
         }
 
         /// <summary>
-        /// The condition that a row has a value to sort by. A row without one fails any comparison, and the date
-        /// (<see cref="OrderKeyFloorUtc"/>) and the size 0 are below every value there is, so no other row is left out.
+        /// The condition that a row has a date to sort by. A row without one fails any comparison, and
+        /// <see cref="OrderKeyFloorUtc"/> is below every date there is, so no other row is left out.
         /// </summary>
-        public static string BuildOrderKeyPresence(IndexOrder order)
+        public static string BuildOrderKeyPresence()
         {
-            switch (order)
-            {
-                case IndexOrder.SizeDescending:
-                    return SizeColumn + " >= 0";
-                case IndexOrder.DateReceivedDescending:
-                    return DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(OrderKeyFloorUtc) + "'";
-                default:
-                    throw new ArgumentException("Unknown IndexOrder value.", nameof(order));
-            }
+            return DateReceivedColumn + " >= '" + DaslDateLiteral.FormatUtc(OrderKeyFloorUtc) + "'";
         }
 
         private static string ValidateConversationId(string conversationId)

@@ -64,7 +64,7 @@ namespace OutlookAI.Core.IndexSearch
         public const string FolderKind = "folder";
 
         /// <summary>Whether <c>email</c> is among the kinds, in any case.</summary>
-        public static bool HasEmailKind(IReadOnlyList<string>? kinds)
+        internal static bool HasEmailKind(IReadOnlyList<string>? kinds)
         {
             return HasKind(kinds, EmailKind);
         }

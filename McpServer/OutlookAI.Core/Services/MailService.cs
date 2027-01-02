@@ -636,7 +636,6 @@ namespace OutlookAI.Core.Services
                 ReceivedBeforeUtc = request.BeforeUtc,
                 IsRead = request.UnreadOnly == true ? false : (bool?)null,
                 HasAttachments = request.HasAttachments,
-                OrderBy = request.OrderBySizeDescending ? IndexOrder.SizeDescending : IndexOrder.DateReceivedDescending,
                 // Over-fetch by ONE row: a full page then means "more matches EXIST",
                 // making the truncated flag definite.
                 Top = top + 1,
@@ -695,7 +694,7 @@ namespace OutlookAI.Core.Services
                 advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments, proven.AttachmentsPassedOver, proven.AttachmentsSoon));
             }
 
-            SortForOrder(summaries, request.OrderBySizeDescending);
+            SortNewestFirst(summaries);
             if (summaries.Count > top)
             {
                 summaries.RemoveRange(top, summaries.Count - top);
@@ -1188,7 +1187,7 @@ namespace OutlookAI.Core.Services
             info.ElapsedMs = stopwatch.ElapsedMilliseconds;
             ApplySweepCounters(info, sweepResult);
 
-            check.Read = NewMailOf(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
+            check.Read = NewMailRead.Of(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
             check.DraftsNotRead.UnionWith(sweepResult.DraftsNotRead);
 
             // What the sweep ACTUALLY looked back to, now that the stores it visited are
@@ -1317,44 +1316,16 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Puts the MERGED hit list into the order the caller asked for.
-        /// <para>
-        /// The index tier asks the provider for an ORDER BY, but that only decides which
-        /// rows come back - the list the caller receives is index hits plus freshness-sweep
-        /// hits, re-sorted after the merge. That
-        /// re-sort was unconditionally by date, so a size-ordered search was silently
-        /// reordered one layer above the query that honoured it and the caller's ordering
-        /// survived only as far as the SQL.
-        /// </para>
-        /// <para>
-        /// An unknown key sorts LAST in both orders: a hit whose size the provider never
-        /// reported is not a zero-byte mail, and treating it as one would put it at the top
-        /// of an ascending comparison and the bottom of a descending one for no reason.
-        /// Size ties fall back to date because <see cref="List{T}.Sort(Comparison{T})"/> is
-        /// not stable, and two equally large mails should not swap places between runs.
-        /// </para>
-        /// <para>Pure, and public so T1 pins the ordering without a mailbox.</para>
+        /// Puts the hits of the index and those of the new mail into one order: the newest first, and last what has no date.
         /// </summary>
-        public static void SortForOrder(List<HitSummary> summaries, bool bySizeDescending)
+        public static void SortNewestFirst(List<HitSummary> summaries)
         {
             if (summaries == null)
             {
                 throw new ArgumentNullException(nameof(summaries));
             }
 
-            if (!bySizeDescending)
-            {
-                summaries.Sort((a, b) => DateTime.Compare(b.ReceivedUtc ?? DateTime.MinValue, a.ReceivedUtc ?? DateTime.MinValue));
-                return;
-            }
-
-            summaries.Sort((a, b) =>
-            {
-                int bySize = (b.SizeBytes ?? -1L).CompareTo(a.SizeBytes ?? -1L);
-                return bySize != 0
-                    ? bySize
-                    : DateTime.Compare(b.ReceivedUtc ?? DateTime.MinValue, a.ReceivedUtc ?? DateTime.MinValue);
-            });
+            summaries.Sort((a, b) => DateTime.Compare(b.ReceivedUtc ?? DateTime.MinValue, a.ReceivedUtc ?? DateTime.MinValue));
         }
 
         /// <summary>

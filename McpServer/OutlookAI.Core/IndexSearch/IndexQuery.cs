@@ -75,22 +75,6 @@ namespace OutlookAI.Core.IndexSearch
                         nameof(value));
             }
         }
-
-        /// <summary>The value for a scope: the other way round from <see cref="Parse"/>.</summary>
-        public static string ToWireName(SearchIn scope)
-        {
-            switch (scope)
-            {
-                case SearchIn.Everywhere:
-                    return EverywhereName;
-                case SearchIn.SubjectOnly:
-                    return SubjectName;
-                case SearchIn.BodyOnly:
-                    return BodyName;
-                default:
-                    throw new ArgumentException("Unknown SearchIn value.", nameof(scope));
-            }
-        }
     }
 
     /// <summary>
@@ -116,17 +100,7 @@ namespace OutlookAI.Core.IndexSearch
         MailKindOnly = 2,
     }
 
-    /// <summary>In which order the hits come.</summary>
-    public enum IndexOrder
-    {
-        /// <summary>The newest first, by System.Message.DateReceived: the default.</summary>
-        DateReceivedDescending = 0,
-
-        /// <summary>The biggest first, by System.Size.</summary>
-        SizeDescending = 1,
-    }
-
-    /// <summary>One search of the index, which <see cref="WsSqlBuilder"/> writes as Windows Search SQL.</summary>
+    /// <summary>One search of the index, which <see cref="WsSqlBuilder"/> writes as Windows Search SQL. Its hits come newest first.</summary>
     public sealed class IndexQuery
     {
         /// <summary>
@@ -203,8 +177,6 @@ namespace OutlookAI.Core.IndexSearch
         /// <see cref="Scope"/> wherever the store is known.
         /// </summary>
         public string? ConversationIdEquals { get; set; }
-
-        public IndexOrder OrderBy { get; set; } = IndexOrder.DateReceivedDescending;
 
         /// <summary>The most hits wanted, up to <see cref="WsSqlBuilder.MaxTop"/>.</summary>
         public int Top { get; set; } = 25;

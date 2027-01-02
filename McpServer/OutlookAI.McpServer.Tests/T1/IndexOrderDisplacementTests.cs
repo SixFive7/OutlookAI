@@ -38,8 +38,7 @@ public sealed class IndexOrderDisplacementTests
         // FILETIME can hold, so no row that has a date is left out.
         Assert.Equal(
             "System.Message.DateReceived >= '1601-01-01 00:00:00'",
-            WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending));
-        Assert.Equal("System.Size >= 0", WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.SizeDescending));
+            WsSqlBuilder.BuildOrderKeyPresence());
         Assert.Equal(new DateTime(1601, 01, 01, 00, 00, 00, DateTimeKind.Utc), WsSqlBuilder.OrderKeyFloorUtc);
     }
 
@@ -55,27 +54,19 @@ public sealed class IndexOrderDisplacementTests
         // It narrows the answer, so only the second statement has it. In the search itself it would leave out every row without a
         // date.
         Assert.DoesNotContain("1601-01-01", search, StringComparison.Ordinal);
-        Assert.Contains(WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending), refetch, StringComparison.Ordinal);
+        Assert.Contains(WsSqlBuilder.BuildOrderKeyPresence(), refetch, StringComparison.Ordinal);
         Assert.Equal(search.Replace(
             " ORDER BY",
-            " AND " + WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending) + " ORDER BY",
+            " AND " + WsSqlBuilder.BuildOrderKeyPresence() + " ORDER BY",
             StringComparison.Ordinal),
             refetch);
     }
 
     [Fact]
-    public void HasOrderKey_ReadsTheColumnTheOrderingActuallyRanksBy()
+    public void AnyRowMissingOrderKey_ReadsTheDateOfEveryRow()
     {
-        IndexHit dated = Row("a", Noon, 100);
-        IndexHit undated = Row("b", null, 100);
-        IndexHit sizeless = Row("c", Noon, null);
-
-        Assert.True(IndexOrderGuard.HasOrderKey(dated, IndexOrder.DateReceivedDescending));
-        Assert.False(IndexOrderGuard.HasOrderKey(undated, IndexOrder.DateReceivedDescending));
-
-        // Sorted by size another column counts, so a row can have its place in one order and not in the other.
-        Assert.True(IndexOrderGuard.HasOrderKey(undated, IndexOrder.SizeDescending));
-        Assert.False(IndexOrderGuard.HasOrderKey(sizeless, IndexOrder.SizeDescending));
+        Assert.False(IndexOrderGuard.AnyRowMissingOrderKey(new[] { Row("a", Noon, 100), Row("c", Noon, null) }));
+        Assert.True(IndexOrderGuard.AnyRowMissingOrderKey(new[] { Row("a", Noon, 100), Row("b", null, 100) }));
     }
 
     [Theory]
@@ -102,23 +93,11 @@ public sealed class IndexOrderDisplacementTests
         IndexHit undatedSecond = Row("undated-2", null, 10);
 
         IReadOnlyList<IndexHit> ordered = IndexOrderGuard.RankableFirst(
-            new[] { undatedFirst, tieA, undatedSecond, newest, tieB }, IndexOrder.DateReceivedDescending);
+            new[] { undatedFirst, tieA, undatedSecond, newest, tieB });
 
         Assert.Equal(
             new[] { "newest", "tie-a", "tie-b", "undated-1", "undated-2" },
             ordered.Select(Name).ToArray());
-    }
-
-    [Fact]
-    public void RankableFirst_RanksBySizeWhenThatIsTheOrdering()
-    {
-        IndexHit big = Row("big", null, 900);
-        IndexHit small = Row("small", Noon, 10);
-        IndexHit sizeless = Row("sizeless", Noon, null);
-
-        Assert.Equal(
-            new[] { "big", "small", "sizeless" },
-            IndexOrderGuard.RankableFirst(new[] { sizeless, small, big }, IndexOrder.SizeDescending).Select(Name).ToArray());
     }
 
     [Fact]
@@ -226,7 +205,7 @@ public sealed class IndexOrderDisplacementTests
     private static bool IsRefetch(string sql)
     {
         return sql.Contains(
-            WsSqlBuilder.BuildOrderKeyPresence(IndexOrder.DateReceivedDescending), StringComparison.Ordinal);
+            WsSqlBuilder.BuildOrderKeyPresence(), StringComparison.Ordinal);
     }
 
     private static string Name(IndexHit hit)

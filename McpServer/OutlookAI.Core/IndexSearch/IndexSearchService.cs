@@ -266,9 +266,9 @@ namespace OutlookAI.Core.IndexSearch
             bool refetchFailed = false;
 
             if (IndexOrderGuard.NeedsOrderKeyRefetch(
-                rows.Count, sqlTop, IndexOrderGuard.AnyRowMissingOrderKey(mapped, query.OrderBy)))
+                rows.Count, sqlTop, IndexOrderGuard.AnyRowMissingOrderKey(mapped)))
             {
-                // Rows without a value to sort by are in a full statement, so others may be missing from it: they
+                // Rows without a date to sort by are in a full statement, so others may be missing from it: they
                 // are asked for by themselves, and added.
                 try
                 {
@@ -291,7 +291,7 @@ namespace OutlookAI.Core.IndexSearch
             candidates = AttachmentRows.OneEach(candidates);
 
             // Sorted before the cut: in the order the rows came, some without a date could push out mail.
-            IReadOnlyList<IndexHit> ordered = IndexOrderGuard.RankableFirst(candidates, query.OrderBy);
+            IReadOnlyList<IndexHit> ordered = IndexOrderGuard.RankableFirst(candidates);
             stopwatch.Stop();
 
             List<IndexHit> hits = new List<IndexHit>(Math.Min(ordered.Count, query.Top));
@@ -455,21 +455,17 @@ namespace OutlookAI.Core.IndexSearch
                 row.TryGetValue("System.Subject", out object? subject);
                 row.TryGetValue("System.Size", out object? size);
                 row.TryGetValue("System.ItemUrl", out object? url);
+                row.TryGetValue("System.Message.DateReceived", out object? received);
+                row.TryGetValue("System.DateModified", out object? changed);
                 found.Add(new IndexFolderRow(
                     subject as string,
                     size == null ? (long?)null : Convert.ToInt64(size, CultureInfo.InvariantCulture),
-                    UtcOf(row, "System.Message.DateReceived"),
-                    UtcOf(row, "System.DateModified"),
+                    IndexRowMapper.AsUtcDateTime(received),
+                    IndexRowMapper.AsUtcDateTime(changed),
                     url as string));
             }
 
             return found;
-        }
-
-        /// <summary>A date column of a row, which Windows Search gives in UTC without saying so; null when it is empty.</summary>
-        private static DateTime? UtcOf(IReadOnlyDictionary<string, object?> row, string column)
-        {
-            return row.TryGetValue(column, out object? value) && value is DateTime moment ? DateTime.SpecifyKind(moment, DateTimeKind.Utc) : (DateTime?)null;
         }
 
         /// <summary>

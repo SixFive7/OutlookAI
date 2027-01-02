@@ -18,25 +18,7 @@ public sealed class MergedResultOrderTests
     private static readonly DateTime Noon = new DateTime(2026, 08, 18, 12, 00, 00, DateTimeKind.Utc);
 
     [Fact]
-    public void ASizeOrderedSearch_IsNotReSortedByDate()
-    {
-        // The biggest mail is the oldest one here, so a list that comes back newest first is not in the order asked for.
-        List<HitSummary> summaries = new List<HitSummary>
-        {
-            Hit("newest-and-smallest", Noon, 1_000),
-            Hit("middle", Noon.AddHours(-1), 50_000),
-            Hit("oldest-and-biggest", Noon.AddDays(-30), 9_000_000),
-        };
-
-        MailService.SortForOrder(summaries, bySizeDescending: true);
-
-        Assert.Equal(
-            new[] { "oldest-and-biggest", "middle", "newest-and-smallest" },
-            summaries.Select(h => h.Id).ToArray());
-    }
-
-    [Fact]
-    public void ADateOrderedSearch_IsUnchanged()
+    public void TheNewestComesFirst()
     {
         List<HitSummary> summaries = new List<HitSummary>
         {
@@ -45,45 +27,13 @@ public sealed class MergedResultOrderTests
             Hit("middle", Noon.AddHours(-1), 500),
         };
 
-        MailService.SortForOrder(summaries, bySizeDescending: false);
+        MailService.SortNewestFirst(summaries);
 
         Assert.Equal(new[] { "newest", "middle", "older" }, summaries.Select(h => h.Id).ToArray());
     }
 
     [Fact]
-    public void AHitWithNoSize_SortsLastRatherThanFirst()
-    {
-        // A new mail can come without a size. That is not a mail of zero bytes, so it sorts last.
-        List<HitSummary> summaries = new List<HitSummary>
-        {
-            Hit("unmeasured", Noon, null),
-            Hit("small", Noon.AddHours(-1), 10),
-            Hit("big", Noon.AddHours(-2), 90_000),
-        };
-
-        MailService.SortForOrder(summaries, bySizeDescending: true);
-
-        Assert.Equal(new[] { "big", "small", "unmeasured" }, summaries.Select(h => h.Id).ToArray());
-    }
-
-    [Fact]
-    public void EquallyLargeHits_FallBackToDate()
-    {
-        // List.Sort is not stable, so without this two mails of one size could change places between two runs of a
-        // search.
-        List<HitSummary> summaries = new List<HitSummary>
-        {
-            Hit("older-tie", Noon.AddDays(-1), 42_000),
-            Hit("newer-tie", Noon, 42_000),
-        };
-
-        MailService.SortForOrder(summaries, bySizeDescending: true);
-
-        Assert.Equal(new[] { "newer-tie", "older-tie" }, summaries.Select(h => h.Id).ToArray());
-    }
-
-    [Fact]
-    public void AHitWithNoDate_SortsLastOnTheDatePath()
+    public void AHitWithNoDate_ComesLast()
     {
         List<HitSummary> summaries = new List<HitSummary>
         {
@@ -91,7 +41,7 @@ public sealed class MergedResultOrderTests
             Hit("dated", Noon.AddYears(-5), 10),
         };
 
-        MailService.SortForOrder(summaries, bySizeDescending: false);
+        MailService.SortNewestFirst(summaries);
 
         Assert.Equal(new[] { "dated", "undated" }, summaries.Select(h => h.Id).ToArray());
     }
