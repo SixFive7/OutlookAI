@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using OutlookAI.Core.Com;
 using OutlookAI.RemediationTools;
 using Xunit;
 
@@ -13,17 +14,26 @@ namespace OutlookAI.McpServer.Tests.T1;
 public sealed class CorpusStoreReadingTests : IDisposable
 {
     private const string CorpusId = "vm1";
-    private const int DraftsId = 16;
+    private const int OutboxId = 4;
     private const int InboxId = 6;
     private const int DeletedItemsId = 3;
     private static readonly DateTime Anchor = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly CorpusPlan Plan = new(new CorpusPlanOptions(CorpusId, 4242, Anchor));
     private static readonly string Created = CorpusManifest.CreatedFolderPrefix + "one";
 
-    private readonly StandInStore _store = new("corpus");
+    private readonly StandInStore _store = new("corpus") { ExchangeStoreType = StoreTypes.NotExchange };
     private readonly TempFolder _disk = new();
 
+    /// <summary>A data file that says it has an Inbox and Deleted Items, and no other default folder.</summary>
+    public CorpusStoreReadingTests() => TheStoreSaysItHas(SpecialFolders.FolderIpmInboxValid | SpecialFolders.FolderIpmWastebasketValid);
+
     public void Dispose() => _disk.Dispose();
+
+    private void TheStoreSaysItHas(int folders) => _store.PropertyAccessor.All[SpecialFolders.ValidFolderMaskSchema] = folders;
+
+    /// <summary>The store says that it has an Outbox, and does not open it.</summary>
+    private void TheOutboxDoesNotOpen() => TheStoreSaysItHas(
+        SpecialFolders.FolderIpmInboxValid | SpecialFolders.FolderIpmWastebasketValid | SpecialFolders.FolderIpmOutboxValid);
 
     private static CorpusManifest Manifest(params StandInFolder[] created)
     {
@@ -68,7 +78,7 @@ public sealed class CorpusStoreReadingTests : IDisposable
         _store.Inbox.Put(Plan.BuildSubject(1), "IPM.Note");
         StandInFolder recorded = _store.Root.Add(Created, 0);
         CorpusManifest manifest = Manifest(recorded);
-        _store.DoNotOpen.Add(DraftsId);
+        TheOutboxDoesNotOpen();
         _store.DeletedItems.TableFailures = 1;
         _store.Inbox.FoldersFail = true;
         recorded.TableFailures = 1;
@@ -76,7 +86,7 @@ public sealed class CorpusStoreReadingTests : IDisposable
         ComCorpusMailbox.ScanResult scan = Scan(manifest);
 
         Assert.Single(scan.Items);
-        Assert.Contains(scan.Unread, line => line.StartsWith(CorpusPlan.DefaultFolderLabel(DraftsId), StringComparison.Ordinal));
+        Assert.Contains(scan.Unread, line => line.StartsWith(CorpusPlan.DefaultFolderLabel(OutboxId), StringComparison.Ordinal));
         Assert.Contains(scan.Unread, line => line.StartsWith(CorpusPlan.DefaultFolderLabel(DeletedItemsId), StringComparison.Ordinal));
         Assert.Contains(scan.Unread, line => line.Contains("below " + CorpusPlan.DefaultFolderLabel(InboxId), StringComparison.Ordinal));
         Assert.Equal(4, scan.Unread.Count);
@@ -101,11 +111,11 @@ public sealed class CorpusStoreReadingTests : IDisposable
         File.WriteAllText(path, "the old one");
         _store.Inbox.Put(Plan.BuildSubject(1), "IPM.Note");
 
-        _store.DoNotOpen.Add(DraftsId);
+        TheOutboxDoesNotOpen();
         Assert.False(CorpusCommands.WriteReindexed(path, Manifest().Header, Scan()));
         Assert.Equal("the old one", File.ReadAllText(path));
 
-        _store.DoNotOpen.Clear();
+        TheStoreSaysItHas(SpecialFolders.FolderIpmInboxValid | SpecialFolders.FolderIpmWastebasketValid);
         Assert.True(CorpusCommands.WriteReindexed(path, Manifest().Header, Scan()));
         Assert.Single(CorpusManifest.Parse(File.ReadAllLines(path)).Items);
         Assert.Equal(new[] { path }, Directory.GetFiles(_disk));
@@ -142,7 +152,7 @@ public sealed class CorpusStoreReadingTests : IDisposable
     [Fact]
     public void AStoreThatDidNotRead_IsNotClean()
     {
-        _store.DoNotOpen.Add(DraftsId);
+        _store.DeletedItems.TableFailures = 1;
 
         Assert.False(SweepResidue().Clean);
     }
