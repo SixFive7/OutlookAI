@@ -40,9 +40,9 @@ using OutlookAI.RemediationTools;
 ///       senders, recipients, attachments, conversations and subfolders, each proved by a probe
 ///       before the build and read back after it. Its item count is fixed by the kind, and
 ///       --store is required even by corpus-plan, because the population is addressed to the
-///       store's owner. --undated-contacts gives the hub or bystander its undated CONTACTS (the
-///       indexed guest's populations, Q98 (f)); it is part of the shape key, so every verb that
-///       reads such a manifest needs it as well.
+///       store's owner. --all-kinds gives the hub or bystander its appointments, contacts and tasks
+///       (the indexed guest's populations); it is part of the shape key, so every verb that reads
+///       such a manifest needs it as well.
 ///
 ///   corpus-census   --store ... --allow-store ... --corpus-id ... --count N [--manifest ...]
 ///       READ-ONLY. Says whether the corpus in the store is the corpus the plan describes:
@@ -163,11 +163,9 @@ internal static class Program
         Console.WriteLine("Fixture:  --population hub|bystander|identity   a curated test-guest population, not the corpus:");
         Console.WriteLine("          its count is fixed (--count optional), --store is required even by corpus-plan,");
         Console.WriteLine("          and every verb that reads its manifest needs the same --population");
-        Console.WriteLine("          [--undated-contacts]  the hub or bystander WITH its undated contacts - the indexed guest's");
-        Console.WriteLine("          populations (Q98 f); part of the shape, so every verb on such a manifest needs it too");
         Console.WriteLine("          [--all-kinds]  the hub or bystander WITH appointments, contacts and tasks - the indexed guest's");
         Console.WriteLine("          populations since D62 (b): contacts undated in the index, appointments and tasks dated at");
-        Console.WriteLine("          planned instants older than every mail item; part of the shape, exclusive with --undated-contacts");
+        Console.WriteLine("          planned instants older than every mail item; part of the shape, so every verb on such a manifest needs it too");
         Console.WriteLine("Indexed:  corpus-indexed --population ... [--manifest <path>] [--wait-seconds <n>]   (read-only, no Outlook)");
         Console.WriteLine("Verify:   --count <n> --manifest <path> [--window <days> (repeatable)]   (pure - no Outlook)");
         Console.WriteLine("Stale:    rebuild - corpus-teardown --execute (or delete the .pst), then corpus-build");

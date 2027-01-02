@@ -145,13 +145,12 @@ public sealed class LatencyTargetTests
     private static readonly DateTime Anchor = new(2026, 9, 24, 9, 0, 0, DateTimeKind.Utc);
 
     private static string[] HubManifest(
-        string store = "tier@vm.invalid", CorpusPopulationKind kind = CorpusPopulationKind.Hub, string? shapeKey = null, bool contacts = false, bool allKinds = false)
+        string store = "tier@vm.invalid", CorpusPopulationKind kind = CorpusPopulationKind.Hub, string? shapeKey = null, bool allKinds = false)
     {
         var options = new CorpusPlanOptions("hub-indexed", 8181, Anchor)
         {
             Population = kind,
             Owner = CorpusMailboxOwner.ForStore(store),
-            IncludeUndatedContacts = contacts,
             IncludeAllKinds = allKinds,
         };
         var header = new CorpusManifestHeader(
@@ -185,34 +184,14 @@ public sealed class LatencyTargetTests
     }
 
     [Fact]
-    public void TheIndexedGuestsHubManifest_WithItsUndatedContacts_ReadsBackTheSameNewestDatedItem()
-    {
-        // The contacts have no date, so they do not move the newest dated item.
-        string[] withContacts = HubManifest(contacts: true);
-        Assert.True(CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(CorpusManifest.Parse(withContacts).Header.ShapeKey));
-        Assert.False(CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(CorpusManifest.Parse(HubManifest()).Header.ShapeKey));
-
-        HubPopulationFact fact = LiveHubPopulationFreshness.Read(withContacts);
-        Assert.Equal("hub-indexed", fact.CorpusId);
-        Assert.Equal(Anchor, fact.AnchorUtc);
-        Assert.Equal(Anchor.AddMinutes(-1), fact.NewestDatedUtc);
-        Assert.Equal(LiveHubPopulationFreshness.Read(HubManifest()).NewestDatedUtc, fact.NewestDatedUtc);
-
-        // The key is compared: a manifest with a key that the generator would not give is another population.
-        string without = new CorpusPlanOptions("hub-indexed", 8181, Anchor)
-        {
-            Population = CorpusPopulationKind.Hub,
-            Owner = CorpusMailboxOwner.ForStore("tier@vm.invalid"),
-        }.ShapeKey;
-        Assert.Throws<InvalidOperationException>(
-            () => LiveHubPopulationFreshness.Read(HubManifest(shapeKey: without + "|u:contactz")));
-    }
-
-    [Fact]
     public void AManifestThatIsNotAHubPopulationThisGeneratorWouldReproduce_IsRefused()
     {
         Assert.Throws<InvalidOperationException>(() => LiveHubPopulationFreshness.Read(HubManifest(kind: CorpusPopulationKind.Bystander)));
         Assert.Throws<InvalidOperationException>(() => LiveHubPopulationFreshness.Read(HubManifest(shapeKey: "v1|hub-indexed|8181|old")));
+
+        // A key that ends in a set of items this generator does not build: compared, not ignored.
+        string plain = CorpusManifest.Parse(HubManifest()).Header.ShapeKey;
+        Assert.Throws<InvalidOperationException>(() => LiveHubPopulationFreshness.Read(HubManifest(shapeKey: plain + "|u:contacts")));
 
         // The manifest of the large test corpus, pointed at by mistake.
         var corpus = new CorpusPlanOptions("vm-indexed", 7777, Anchor);

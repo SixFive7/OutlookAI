@@ -181,7 +181,6 @@ public sealed class FrozenGuestClockTests
         {
             Population = CorpusPopulationKind.Hub,
             Owner = CorpusMailboxOwner.ForStore(hub["store"]!.GetValue<string>()),
-            IncludeUndatedContacts = hub["includeUndatedContacts"]!.GetValue<bool>(),
             IncludeAllKinds = hub["includeAllKinds"]!.GetValue<bool>(),
         };
 

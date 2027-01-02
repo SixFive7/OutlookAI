@@ -80,20 +80,12 @@ public sealed class CorpusOptions
     public int WaitSeconds { get; private set; }
 
     /// <summary>
-    /// <c>--undated-contacts</c>: the hub or bystander population with its undated CONTACTS - the
-    /// indexed guest's populations since 2026-10-03 (Q98 (f); <see cref="CorpusPlanOptions.IncludeUndatedContacts"/>).
-    /// Part of the shape key, so every verb that reads such a population's manifest - teardown,
-    /// census, reindex, the index wait - needs it too, and a verb without it is refused as another
-    /// population. Needs <c>--population hub</c> or <c>bystander</c>.
-    /// </summary>
-    public bool UndatedContacts { get; private set; }
-
-    /// <summary>
     /// <c>--all-kinds</c>: the hub or bystander population with ALL THREE non-mail kinds the indexed guest's
     /// way - decided 2026-10-03 (D62 (b); <see cref="CorpusPlanOptions.IncludeAllKinds"/>): the contacts
     /// undated in the index, the appointments and tasks dated at planned instants older than every mail
-    /// item. Part of the shape key like <c>--undated-contacts</c>, and exclusive with it. Needs
-    /// <c>--population hub</c> or <c>bystander</c>.
+    /// item. Part of the shape key, so every verb that reads such a population's manifest - teardown,
+    /// census, reindex, the index wait - needs it too, and a verb without it is refused as another
+    /// population. Needs <c>--population hub</c> or <c>bystander</c>.
     /// </summary>
     public bool AllKinds { get; private set; }
 
@@ -156,11 +148,10 @@ public sealed class CorpusOptions
 
         if (Population == null)
         {
-            if (UndatedContacts || AllKinds)
+            if (AllKinds)
             {
                 throw new ArgumentException(
-                    (AllKinds ? "--all-kinds" : "--undated-contacts")
-                    + " needs --population hub or bystander: the measurement corpus carries no undated item.");
+                    "--all-kinds needs --population hub or bystander: the measurement corpus carries no undated item.");
             }
 
             return new CorpusPlanOptions(CorpusId!, Seed, AnchorUtc.Value);
@@ -178,7 +169,6 @@ public sealed class CorpusOptions
         {
             Population = Population,
             Owner = CorpusMailboxOwner.ForStore(Store!),
-            IncludeUndatedContacts = UndatedContacts,
             IncludeAllKinds = AllKinds,
         };
     }
@@ -189,9 +179,6 @@ public sealed class CorpusOptions
         {
             case "allow-undated":
                 AllowUndated = true;
-                break;
-            case "undated-contacts":
-                UndatedContacts = true;
                 break;
             case "all-kinds":
                 AllKinds = true;
@@ -457,8 +444,6 @@ public static class CorpusCommands
                             + CorpusManifest.FormatUtc(Enumerable.Range(1, plan.FixedItemCount ?? 0)
                                 .Select(o => population.PlannedDeliveryUtc(o)).Where(d => d != null).Max()!.Value)
                             + " back (D62 (b), the indexed guest)"
-                        : population.UndatedCriterion == CorpusUndatedCriterion.IndexHoldsNoDate
-                        ? " - dated in the store, UNDATED in the index (Q98 (f)), for LiveOrderKeyCollationTests on the indexed guest"
                         : " - no delivery time, for LiveOrderKeyCollationTests")));
         if (population.SubjectOnlyProbe != null)
         {
@@ -546,17 +531,10 @@ public static class CorpusCommands
         DateTime? plannedDelivery = criterion == CorpusUndatedCriterion.IndexDatesAsPlanned
             ? DateTime.SpecifyKind(plan.Options.AnchorUtc, DateTimeKind.Utc).AddSeconds(-(plan.Population!.OldestDatedAgeSeconds + 86_400L))
             : null;
-        // Undated in the INDEX (the indexed guest's contacts, Q98 (f)): the probe writes its item exactly
-        // as the build will - without trying to remove the delivery time a PST will not give up.
-        if (criterion == CorpusUndatedCriterion.IndexHoldsNoDate)
-        {
-            output.WriteLine("  undated in the INDEX, not the store (Q98 (f)): no delivery-time removal is attempted, and the store's "
-                + "date is reported, not judged - corpus-indexed checks the index");
-        }
 
         // All three kinds the indexed guest's way (D62 (b)): the appointment and the task are given a delivery
         // time the way the build gives each one its planned instant - the youngest instant the plan uses - and
-        // must read it back; the contact is written as under IndexHoldsNoDate.
+        // must read it back; the contact keeps the delivery time a PST gives it and Outlook will not remove.
         if (plannedDelivery != null)
         {
             output.WriteLine("  held to the INDEX kind by kind (D62 (b)): the appointment and the task are DATED "

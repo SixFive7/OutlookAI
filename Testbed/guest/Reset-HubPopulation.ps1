@@ -16,8 +16,7 @@
     factory; OUTLOOK.EXE left 2 s after the Quit), the tier profile's Outlook started NOT elevated,
     and the margin, opt-in and filter printed.
     OAI-INDEXED (section 4.2c), this version: -SelfTest (99 assertions, 0 failures), the dry run and
-    -Execute at -RunLevel Limited - the hub's undated contacts kept with --undated-contacts on every
-    verb (Q98 (f)), both Outlooks started directly and NOT elevated, the INDEX WAIT run for the first
+    -Execute at -RunLevel Limited, both Outlooks started directly and NOT elevated, the INDEX WAIT run for the first
     time (68 of 68 in the index at its first ask, the 12 contacts with no received date), 110 minutes
     of margin.
     What has NOT run anywhere: -SkipRebuild, a first build from -Seed or from hub-history\, and every
@@ -53,11 +52,9 @@
     indexedStoreDisplayNames names the hub. The seed comes from the manifest's own header line,
     and so does the anchor the old population is torn down by - teardown refuses any other,
     because the anchor is part of the shape key. So does which non-mail kinds the hub carries - the
-    key ends '|u:all-kinds' (D62 (b)) or '|u:contacts' (Q98 (f)) - and the TEARDOWN gets the matching
-    --all-kinds or --undated-contacts. The BUILD follows the decision, not the old manifest (D129,
-    2026-10-03): a hub that is INDEXED here is built with all three kinds (--all-kinds, D62 (b)), one
-    that is not with none - so an indexed hub still carrying the contacts-only population is moved to
-    the decided one by its next rebuild, and the run says so.
+    key ends '|u:all-kinds' when it carries them, and the TEARDOWN then gets --all-kinds. The BUILD
+    does not follow the old manifest: a hub that is INDEXED here is built with all three kinds
+    (--all-kinds), one that is not with none, and the run says so when that is a change.
     Nothing is typed on a normal run but -Execute.
 
     ON THE INDEXED GUEST IT RUNS NOT ELEVATED - Register-InteractiveTask.ps1 -RunLevel Limited - and
@@ -250,11 +247,6 @@ $script:LockViolationHResult = -2147024863
 # What a hub population's shape key carries (CorpusPopulation.ShapeKeySuffixFor): '|p:hub:v<N>|o:...'.
 $script:HubShapeMarker = '|p:hub:v'
 
-# What it ends with when the hub carries undated CONTACTS - the indexed guest's hub from Q98 (f) until
-# D62 (b), 2026-10-03 (CorpusPlanOptions.UndatedContactsShapeKeyMarker). Part of the shape key, so the
-# teardown of such a hub needs --undated-contacts.
-$script:UndatedContactsMarker = '|u:contacts'
-
 # What it ends with when the hub carries ALL THREE non-mail kinds the indexed guest's way - D62 (b),
 # 2026-10-03 (CorpusPlanOptions.AllKindsShapeKeyMarker): every verb on such a hub needs --all-kinds.
 $script:AllKindsMarker = '|u:all-kinds'
@@ -420,7 +412,9 @@ function Read-HubManifestHeader {
             $problems.Add('its shape key is not a HUB population''s - another population''s manifest, or the measurement corpus''s.')
         }
         elseif ($shapeKey.EndsWith($script:AllKindsMarker, [System.StringComparison]::Ordinal)) { $kinds = 'all-kinds' }
-        elseif ($shapeKey.EndsWith($script:UndatedContactsMarker, [System.StringComparison]::Ordinal)) { $kinds = 'contacts' }
+        elseif ($shapeKey -cmatch '\|u:[^|]*$') {
+            $problems.Add("its shape key ends '$($Matches[0])', a set of non-mail items this script does not know, so it cannot tear that population down.")
+        }
         $store = Get-JsonField $parsed 'StoreDisplayName'
         if (-not ($store -is [string]) -or $store.Length -eq 0) { $problems.Add('it names no store.'); $store = $null }
     }
@@ -530,7 +524,7 @@ function Resolve-HubResetPlan {
     # The old population and the decided one disagreeing is worth a line, never a refusal: the teardown
     # takes the old one by its own shape, and the build makes the decided one.
     if ($problems.Count -eq 0 -and $null -ne $seedValue -and $null -ne $priorKinds -and $priorKinds -cne $buildKinds) {
-        $was = switch ($priorKinds) { 'all-kinds' { 'all three non-mail kinds (--all-kinds)' } 'contacts' { 'undated contacts only (--undated-contacts)' } default { 'no non-mail item' } }
+        $was = switch ($priorKinds) { 'all-kinds' { 'all three non-mail kinds (--all-kinds)' } default { 'no non-mail item' } }
         $will = if ($buildKinds -ceq 'all-kinds') {
             'appointments, contacts and tasks (--all-kinds), as decided for a hub that is INDEXED here (D62 (b))'
         }
@@ -561,8 +555,8 @@ function Resolve-HubResetPlan {
 
 <#
     One corpus verb's arguments for this population. NEVER the write flag: the call site that
-    means it appends it, where it can be read. -UndatedKinds 'all-kinds' adds --all-kinds and
-    'contacts' --undated-contacts, which every verb on such a hub needs: they are part of the shape key.
+    means it appends it, where it can be read. -UndatedKinds 'all-kinds' adds --all-kinds, which every
+    verb on such a hub needs: it is part of the shape key.
 #>
 function Get-HubToolArgument {
     param([string] $Verb, [string] $Store, [string] $CorpusId, [long] $SeedValue, [string] $Anchor, [string] $ManifestPath, [int] $WaitSeconds = -1, [string] $UndatedKinds = '')
@@ -571,9 +565,8 @@ function Get-HubToolArgument {
     $arguments += @('--corpus-id', $CorpusId, '--seed', $SeedValue.ToString($script:Invariant), '--anchor', $Anchor)
     switch -CaseSensitive ($UndatedKinds) {
         'all-kinds' { $arguments += '--all-kinds' }
-        'contacts' { $arguments += '--undated-contacts' }
         '' { }
-        default { throw "Unknown undated kinds '$UndatedKinds' - expected 'all-kinds', 'contacts' or none." }
+        default { throw "Unknown undated kinds '$UndatedKinds' - expected 'all-kinds' or none." }
     }
     if ($Verb -cne 'corpus-plan') { $arguments += @('--manifest', $ManifestPath) }
     if ($WaitSeconds -ge 0) { $arguments += @('--wait-seconds', $WaitSeconds.ToString($script:Invariant)) }
@@ -768,15 +761,12 @@ function Invoke-SelfTest {
     Test-Says 'an anchor that is not UTC is refused' (Read-HubManifestHeader (New-HeaderLine -Anchor '2026-09-24T10:00:00+02:00')).Problems 'not a UTC instant'
     Test-Says 'a line that is not JSON is refused' (Read-HubManifestHeader '{ torn').Problems 'not JSON'
     Test-Says 'an empty file is refused' (Read-HubManifestHeader '').Problems 'no header line'
-    $contactsKey = 'v1|hub-indexed|8181|2026-09-24T08:00:00Z|s:x|p:hub:v2|o:Tier <tier@vm.invalid>|u:contacts'
-    $contactsHeader = Read-HubManifestHeader (New-HeaderLine -ShapeKey $contactsKey)
     $allKindsKey = 'v1|hub-indexed|8181|2026-09-24T08:00:00Z|s:x|p:hub:v2|o:Tier <tier@vm.invalid>|u:all-kinds'
     $allKindsHeader = Read-HubManifestHeader (New-HeaderLine -ShapeKey $allKindsKey)
     Assert-SelfTestEqual 'a hub without a kinds marker carries no non-mail item' '' $header.UndatedKinds
-    Assert-SelfTestEqual 'the contacts marker at the end of the key: the contacts-only hub (Q98 (f))' @('contacts', '0') @($contactsHeader.UndatedKinds, $contactsHeader.Problems.Count)
     Assert-SelfTestEqual 'the all-kinds marker at the end of the key: the indexed guest''s hub since D62 (b)' @('all-kinds', '0') @($allKindsHeader.UndatedKinds, $allKindsHeader.Problems.Count)
-    Assert-SelfTestEqual 'a marker anywhere else is not it' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:contacts|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
-    Assert-SelfTestEqual 'nor is the all-kinds one' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:all-kinds|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
+    Test-Says 'any other marker at the end of the key is refused: its items could not be torn down' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|p:hub:v2|o:Tier <tier@vm.invalid>|u:contacts')).Problems "ends '|u:contacts'"
+    Assert-SelfTestEqual 'a marker anywhere else is not it' '' (Read-HubManifestHeader (New-HeaderLine -ShapeKey 'v1|hub-indexed|8181|x|u:all-kinds|p:hub:v2|o:Tier <tier@vm.invalid>')).UndatedKinds
 
     Write-Host ''
     Write-Host '== the plan =='
@@ -808,22 +798,19 @@ function Invoke-SelfTest {
     # decision for a hub that is indexed here or not, and a change between the two is said.
     $withAllKinds = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $allKindsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
     Assert-SelfTestEqual 'an indexed hub built with all three kinds is torn down and rebuilt with them, and nothing is noted' @('True', 'all-kinds', 'all-kinds', '0') @($withAllKinds.Proceed, $withAllKinds.TeardownKinds, $withAllKinds.BuildKinds, @($withAllKinds.Notes).Count)
-    $withContacts = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $true -Header $contactsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Assert-SelfTestEqual 'an indexed hub still carrying the contacts-only population: torn down as it is, rebuilt with all three kinds' @('True', 'contacts', 'all-kinds') @($withContacts.Proceed, $withContacts.TeardownKinds, $withContacts.BuildKinds)
-    Test-Says 'and the run says it moved' $withContacts.Notes 'carried undated contacts only (--undated-contacts); it is rebuilt with appointments, contacts and tasks'
     Assert-SelfTestEqual 'an indexed hub built with NONE is rebuilt with all three kinds too' @('True', '', 'all-kinds') @($plan.Proceed, $plan.TeardownKinds, $plan.BuildKinds)
-    Test-Says 'and says so' $plan.Notes 'carried no non-mail item'
+    Test-Says 'and says so' $plan.Notes 'carried no non-mail item; it is rebuilt with appointments, contacts and tasks'
     $unindexedFact = Read-HubSettingsFact (New-Settings -Indexed @())
-    $strayContacts = Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $true -Header $contactsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
-    Assert-SelfTestEqual 'a hub with contacts where nothing is indexed: torn down as it is, rebuilt with none' @('True', 'contacts', '') @($strayContacts.Proceed, $strayContacts.TeardownKinds, $strayContacts.BuildKinds)
-    Test-Says 'and says nothing reads them there' $strayContacts.Notes 'NOT indexed here'
+    $strayKinds = Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $true -Header $allKindsHeader -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
+    Assert-SelfTestEqual 'a hub with all three kinds where nothing is indexed: torn down as it is, rebuilt with none' @('True', 'all-kinds', '') @($strayKinds.Proceed, $strayKinds.TeardownKinds, $strayKinds.BuildKinds)
+    Test-Says 'and says nothing reads them there' $strayKinds.Notes 'NOT indexed here'
     $plainUnindexed = Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $true -Header $header -HistorySeed $null -SeedText '' -SkipRebuild $false -NowUtc $now
     Assert-SelfTestEqual 'an unindexed hub without them: nothing noted' @('', '', '0') @($plainUnindexed.TeardownKinds, $plainUnindexed.BuildKinds, @($plainUnindexed.Notes).Count)
     Assert-SelfTestEqual 'a FIRST build follows the decision: all three kinds where the hub is indexed, and no teardown kinds' @('all-kinds', '') @($first.BuildKinds, $first.TeardownKinds)
     Assert-SelfTestEqual 'and none where it is not' '' (Resolve-HubResetPlan -SettingsFact $unindexedFact -ManifestExists $false -Header $null -HistorySeed $null -SeedText '8181' -SkipRebuild $false -NowUtc $now).BuildKinds
-    $fromContactsHistory = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed ([pscustomobject]@{ Name = 'hub-indexed.x.jsonl'; Seed = [long]8181; AnchorUtc = '2026-09-23T07:00:00Z'; UndatedKinds = 'contacts' }) -SeedText '' -SkipRebuild $false -NowUtc $now
-    Assert-SelfTestEqual 'a rebuild from history tears nothing down and builds the decided kinds' @('', 'all-kinds') @($fromContactsHistory.TeardownKinds, $fromContactsHistory.BuildKinds)
-    Test-Says 'and says what the torn-down population carried' $fromContactsHistory.Notes 'carried undated contacts only'
+    $fromHistory = Resolve-HubResetPlan -SettingsFact $fact -ManifestExists $false -Header $null -HistorySeed ([pscustomobject]@{ Name = 'hub-indexed.x.jsonl'; Seed = [long]8181; AnchorUtc = '2026-09-23T07:00:00Z'; UndatedKinds = '' }) -SeedText '' -SkipRebuild $false -NowUtc $now
+    Assert-SelfTestEqual 'a rebuild from history tears nothing down and builds the decided kinds' @('', 'all-kinds') @($fromHistory.TeardownKinds, $fromHistory.BuildKinds)
+    Test-Says 'and says what the torn-down population carried' $fromHistory.Notes 'carried no non-mail item'
 
     Write-Host ''
     Write-Host '== history =='
@@ -835,8 +822,8 @@ function Invoke-SelfTest {
     )
     Assert-SelfTestEqual 'the newest readable one of THIS population is chosen' @('hub-indexed.20260923T070000Z.jsonl', '8181') @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Name, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).Seed)
     Assert-SelfTestEqual 'none of it: nothing' $null (Select-NewestHistorySeed -CorpusId 'hub-other' -Entries $entries)
-    $contactsEntries = @([pscustomobject]@{ Name = 'hub-indexed.20260925T070000Z.jsonl'; HeaderLine = (New-HeaderLine -Anchor '2026-09-25T07:00:00Z' -ShapeKey $contactsKey) })
-    Assert-SelfTestEqual 'a torn-down manifest says which non-mail kinds its hub carried' @('', 'contacts') @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).UndatedKinds, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $contactsEntries).UndatedKinds)
+    $allKindsEntries = @([pscustomobject]@{ Name = 'hub-indexed.20260925T070000Z.jsonl'; HeaderLine = (New-HeaderLine -Anchor '2026-09-25T07:00:00Z' -ShapeKey $allKindsKey) })
+    Assert-SelfTestEqual 'a torn-down manifest says which non-mail kinds its hub carried' @('', 'all-kinds') @((Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $entries).UndatedKinds, (Select-NewestHistorySeed -CorpusId 'hub-indexed' -Entries $allKindsEntries).UndatedKinds)
     $historyName = Format-HubHistoryName -CorpusId 'hub-indexed' -AnchorText '2026-09-24T08:00:00Z'
     Assert-SelfTestEqual 'a torn-down manifest is kept as <id>.<anchor>.jsonl' 'hub-indexed.20260924T080000Z.jsonl' $historyName
     Assert-SelfTestEqual 'which Copy-FromGuest.ps1 never takes for a live manifest' $false ($historyName.StartsWith('corpus-', [System.StringComparison]::OrdinalIgnoreCase))
@@ -864,8 +851,8 @@ function Invoke-SelfTest {
     $spaced = Get-HubToolArgument -Verb 'corpus-plan' -Store 'Tier Hub' -CorpusId 'h' -SeedValue 1 -Anchor 'a' -ManifestPath 'm'
     Assert-SelfTestEqual 'a store name with a space is one argument' 3 @($spaced | Where-Object { $_ -ceq 'Tier Hub' -or $_ -ceq '--store' -or $_ -ceq 'h' }).Count
     Assert-SelfTestEqual 'and the list is exactly as long as its parts' 11 @($spaced).Count
-    Assert-SelfTestEqual 'a contacts-only hub: its teardown says so - it is part of the shape' @('corpus-teardown', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T08:00:00Z', '--undated-contacts', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'contacts')
-    Assert-SelfTestEqual 'an all-kinds hub: every verb says so' @('corpus-build', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
+    Assert-SelfTestEqual 'an all-kinds hub: its teardown says so - it is part of the shape' @('corpus-teardown', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T08:00:00Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-teardown' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T08:00:00Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
+    Assert-SelfTestEqual 'the build too' @('corpus-build', '--population', 'hub', '--store', 'tier@vm.invalid', '--allow-store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl') (Get-HubToolArgument -Verb 'corpus-build' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
     Assert-SelfTestEqual 'the plan sheet as well' @('corpus-plan', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds') (Get-HubToolArgument -Verb 'corpus-plan' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -UndatedKinds 'all-kinds')
     Assert-SelfTestEqual 'and the index wait' @('corpus-indexed', '--population', 'hub', '--store', 'tier@vm.invalid', '--corpus-id', 'hub-indexed', '--seed', '8181', '--anchor', '2026-09-24T09:15:42Z', '--all-kinds', '--manifest', 'C:\m\corpus-hub-indexed.jsonl', '--wait-seconds', '900') (Get-HubToolArgument -Verb 'corpus-indexed' -Store 'tier@vm.invalid' -CorpusId 'hub-indexed' -SeedValue 8181 -Anchor '2026-09-24T09:15:42Z' -ManifestPath 'C:\m\corpus-hub-indexed.jsonl' -WaitSeconds 900 -UndatedKinds 'all-kinds')
     $unknownKinds = $null
@@ -1286,7 +1273,7 @@ Write-LogLine "  hub         $($plan.Store)"
 Write-LogLine "  population  $($plan.CorpusId), manifest $($plan.ManifestPath) ($(if ($manifestExists) { 'present' } else { 'ABSENT' }))"
 if ($null -ne $header -and $header.Problems.Count -eq 0) { Write-LogLine "  built       against $($header.AnchorUtc), seed $($header.Seed)" }
 Write-LogLine "  index       $(if ($plan.Indexed) { 'the hub is indexed here - the run waits for the index to take the new population' } else { 'the hub is not indexed here - no index wait' })"
-$kindsText = @{ 'all-kinds' = 'appointments, contacts and tasks (--all-kinds, D62 (b))'; 'contacts' = 'undated contacts only (--undated-contacts, Q98 (f))'; '' = 'none - its dated items alone' }
+$kindsText = @{ 'all-kinds' = 'appointments, contacts and tasks (--all-kinds, D62 (b))'; '' = 'none - its dated items alone' }
 Write-LogLine "  undated     torn down as $($kindsText[[string]$plan.TeardownKinds]); built with $($kindsText[[string]$plan.BuildKinds])"
 $elevated = Test-CurrentProcessElevated
 Write-LogLine "  run level   $(if ($elevated) { 'ELEVATED' } else { 'NOT elevated' }) - the rebuild's Outlook starts at this level"

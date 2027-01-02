@@ -1040,7 +1040,7 @@ public static class ComCorpusMailbox
     /// </para>
     /// <para>
     /// <paramref name="removeDeliveryTime"/> false skips the removal altogether - for an item that must be
-    /// undated in the INDEX rather than the store (<see cref="CorpusUndatedCriterion.IndexHoldsNoDate"/>,
+    /// undated in the INDEX rather than the store (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>,
     /// the indexed guest's contacts): a PST refuses the removal for every kind, measured, and the index
     /// does not use a contact's delivery time, measured too (Q98 (f)).
     /// </para>
@@ -1267,7 +1267,7 @@ public static class ComCorpusMailbox
     /// <param name="removeDeliveryTime">
     /// Whether the write path removes the delivery time after the first save, as the build will -
     /// false for a population whose undated items must be undated in the INDEX
-    /// (<see cref="CorpusUndatedCriterion.IndexHoldsNoDate"/>), so the probe proves the write path the
+    /// (<see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>), so the probe proves the write path the
     /// build then uses.
     /// </param>
     /// <param name="plannedDeliveryUtc">

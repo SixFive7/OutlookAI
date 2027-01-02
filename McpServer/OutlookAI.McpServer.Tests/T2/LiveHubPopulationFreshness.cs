@@ -65,7 +65,6 @@ public static class LiveHubPopulationFreshness
         {
             Population = CorpusPopulationKind.Hub,
             Owner = CorpusMailboxOwner.ForStore(header.StoreDisplayName),
-            IncludeUndatedContacts = CorpusPlanOptions.ShapeKeyCarriesUndatedContacts(header.ShapeKey),
             IncludeAllKinds = CorpusPlanOptions.ShapeKeyCarriesAllKinds(header.ShapeKey),
         };
         if (!string.Equals(options.ShapeKey, header.ShapeKey, StringComparison.Ordinal))

@@ -122,10 +122,9 @@ public sealed class LiveOrderKeyCollationTests
     /// <summary>What these tests print when there was no undated row to measure with.</summary>
     private const string UndatedRemedy =
         "On the INDEXED test guest the hub and bystander populations carry appointments, contacts and tasks - four and "
-        + "fourteen of each - since 2026-10-03 (D62 (b), built with --all-kinds; before that, twelve and forty-two undated "
-        + "contacts with --undated-contacts): a contact saved into a PST is the one kind the index gives no "
+        + "fourteen of each, built with --all-kinds: a contact saved into a PST is the one kind the index gives no "
         + "System.Message.DateReceived, so the contacts are the undated rows here, and the appointments and tasks are "
-        + "dated by the plan, older than every mail item. None found means the populations were built without either "
+        + "dated by the plan, older than every mail item. None found means the populations were built without that "
         + "option, or the index dated the contacts after all - rebuild them with --all-kinds, and read corpus-indexed's "
         + "'with no received date' count (Docs/live-tier-on-the-vm.md section 3b). A store needs at least twelve such rows "
         + "before a widened search can be sized so they out-number its over-fetch (T2/OrderKeyContest).";

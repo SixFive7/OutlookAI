@@ -101,14 +101,14 @@ public sealed record CorpusEnrichmentReport(
 
     /// <summary>
     /// Where the plan's undated items must be undated (<see cref="CorpusPopulation.UndatedCriterion"/>).
-    /// Under <see cref="CorpusUndatedCriterion.IndexHoldsNoDate"/> a delivery time in the STORE is
+    /// Under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/> a contact's delivery time in the STORE is
     /// expected - a PST gives a contact one and Outlook will not remove it - so it is counted in
     /// <see cref="UndatedDatedInTheStore"/>, not as a fault, and the index is checked instead.
     /// </summary>
     public CorpusUndatedCriterion UndatedCriterion { get; init; }
 
     /// <summary>
-    /// Under <see cref="CorpusUndatedCriterion.IndexHoldsNoDate"/>: undated items the store gives a
+    /// Under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>: contacts the store gives a
     /// delivery time - every one, on a PST. An observation; <c>corpus-indexed</c> checks the index.
     /// </summary>
     public int UndatedDatedInTheStore { get; init; }
@@ -410,12 +410,8 @@ public static class CorpusEnrichmentCheck
             : report.UndatedCriterion == CorpusUndatedCriterion.IndexDatesAsPlanned
                 ? $" {report.UndatedPlanned.ToString(invariant)} of them non-mail kinds held to the INDEX (D62 (b)) - the right kind "
                     + $"of item; {report.UndatedDatedAsPlanned.ToString(invariant)} appointment(s) and task(s) carry their planned "
-                    + $"delivery time, and the store gives the {(report.UndatedPlanned - report.UndatedDatedAsPlanned - report.UndatedDeliveryMismatches).ToString(invariant)} "
+                    + $"delivery time, and the store gives the {report.UndatedDatedInTheStore.ToString(invariant)} "
                     + "contact(s) one Outlook will not remove, which the index does not use for a contact - corpus-indexed checks the index."
-            : report.UndatedCriterion == CorpusUndatedCriterion.IndexHoldsNoDate
-                ? $" {report.UndatedPlanned.ToString(invariant)} of them UNDATED IN THE INDEX - the right kind of item; the store gives "
-                    + $"{report.UndatedDatedInTheStore.ToString(invariant)} of them a delivery time Outlook will not remove, which the "
-                    + "index does not use for this kind (Q98 (f)) - corpus-indexed checks the index."
                 : $" {report.UndatedPlanned.ToString(invariant)} of them UNDATED - the right kind of item, with no delivery time.";
 
         return faults.Count == 0
@@ -689,7 +685,7 @@ public static class CorpusUndatedFidelity
     /// (<see cref="CorpusPopulation.UndatedCriterion"/>). Every criterion requires the kind's folder, the
     /// target store, the folder by EntryID, the tag and the class. Only
     /// <see cref="CorpusUndatedCriterion.StoreHoldsNoDate"/> also requires the store to hold no delivery
-    /// time: under <see cref="CorpusUndatedCriterion.IndexHoldsNoDate"/> - the indexed guest's contacts,
+    /// time: under <see cref="CorpusUndatedCriterion.IndexDatesAsPlanned"/>, for the indexed guest's contacts -
     /// Q98 (f) - a PST's delivery time is EXPECTED, nothing tries to remove it, and the index's own column
     /// is what <c>corpus-indexed</c> checks on every built item.
     /// </summary>
@@ -810,12 +806,7 @@ public static class CorpusUndatedFidelity
                 + "a contact (D62 (b)) - corpus-indexed checks both in the index on every built item.");
         }
 
-        return storeMustHoldNoDate
-            ? (true, "Undated probe verified for " + kinds
-                + ": each lands in its own folder of the target store, keeps its tag, and carries no delivery time.")
-            : (true, "Undated probe verified for " + kinds
-                + ": each lands in its own folder of the target store, keeps its tag and its class. The store gives it a "
-                + "delivery time, as a PST does and Outlook will not remove; what makes it UNDATED is the index, which gives "
-                + "this kind no received date (measured 2026-10-03, Q98 (f)) - corpus-indexed checks that on every built item.");
+        return (true, "Undated probe verified for " + kinds
+            + ": each lands in its own folder of the target store, keeps its tag, and carries no delivery time.");
     }
 }
