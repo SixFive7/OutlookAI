@@ -87,6 +87,16 @@ public sealed class InstallerSignatureTests : IDisposable
 
     // ================================================================== the call, on real files
 
+    /// <summary>
+    /// A file can carry more certificates than its signer's, the pinned one among them. So the one that is compared is the one the
+    /// signature was checked with, and nothing looks a certificate up in the file a second time.
+    /// </summary>
+    [Fact]
+    public void TheSignerComesFromTheCheckItself()
+    {
+        Assert.DoesNotContain("CreateFromSignedFile", SourceText.OfType("McpServer/OutlookAI.Core.AddIn/InstallerSignature"), StringComparison.Ordinal);
+    }
+
     /// <summary>A file that could hold a signature and has none: refused before any signer is read.</summary>
     [Fact]
     public void AFileWithNoSignature_IsRefused()
@@ -140,6 +150,8 @@ public sealed class InstallerSignatureTests : IDisposable
             signer = cert.Thumbprint;
         }
 
+        Assert.Equal(0, InstallerSignature.TrustRefusal(InstallerSignature.WinVerifyTrustFile(coreLibrary, out string checkedWith)).Length);
+        Assert.Equal(signer, checkedWith);
         Assert.Equal("", InstallerSignature.Refusal(coreLibrary, signer));
         Assert.Equal("", InstallerSignature.Refusal(coreLibrary, signer.ToLowerInvariant()));
     }

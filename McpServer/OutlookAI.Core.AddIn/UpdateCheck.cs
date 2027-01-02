@@ -16,9 +16,9 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// One look for a newer release: asks GitHub, downloads the installer, and hands it to the hidden Windows PowerShell that runs
-    /// it once Outlook has closed (<see cref="UpdateInstaller"/>). The add-in's <c>UpdateService</c> has the timer, the connection
-    /// and the line a person reads. It is here, and not there, so that the tests run it: an updater that stopped updating could not
-    /// be repaired by an update.
+    /// it once Outlook has closed, or at once where an earlier Outlook left it (<see cref="UpdateInstaller"/>). The add-in's
+    /// <c>UpdateService</c> has the timer, the connection and the line a person reads. It is here, and not there, so that the tests
+    /// run it: an updater that stopped updating could not be repaired by an update.
     /// <para>
     /// Every check goes through all of the decisions, also when GitHub answers that the release is still the one of the check
     /// before. So a download that failed is tried again, and a line that was true at the last check does not stay when it no longer
@@ -81,7 +81,7 @@ namespace OutlookAI.Core.AddIn
             public string? InstallerUrl { get; }
 
             /// <summary>
-            /// Why this release's installer is not used, or null. It is not asked for again while this Outlook runs: the same 48 MB
+            /// Why this release's installer is not used, or null. It is not downloaded again while this Outlook runs: the same 48 MB
             /// once more would change nothing.
             /// </summary>
             public string? Refusal { get; set; }
@@ -216,7 +216,11 @@ namespace OutlookAI.Core.AddIn
 
                     // The mark only together with a release that was read: with that of a garbled answer, every later check would hear
                     // "not modified" and know of none.
-                    _release = new Release(version, InstallerUrl(answer, "OutlookAI-" + tag + ".exe"));
+                    string? installerUrl = InstallerUrl(answer, "OutlookAI-" + tag + ".exe");
+                    // GitHub's answer also counts the downloads, so the same release often comes back under another mark. It is still the
+                    // one whose installer was refused.
+                    if (_release == null || _release.Version != version || _release.InstallerUrl != installerUrl)
+                        _release = new Release(version, installerUrl);
                     _etag = response.Headers.ETag;
                     return _release;
                 }
@@ -238,12 +242,22 @@ namespace OutlookAI.Core.AddIn
             if (ThreeParts(release.Version) <= ThreeParts(_loaded))
             {
                 Status = UpToDate;
+                // Version 3.1.0.325 leaves the installer that it updated itself with.
+                EarlierDownload(null);
+                return true;
+            }
+
+            // The hidden process starts no setup then, so each check would download the installer for nothing.
+            Version? installed = InstalledVersion();
+            if (installed == null)
+            {
+                Status = null;
+                LastError = "Windows' list of installed programs has no OutlookAI with a version, so there is nothing to update. Run the newest OutlookAI installer yourself.";
                 return true;
             }
 
             // Installed by hand, or by this updater beside an open Outlook: this one goes on with the version it has loaded.
-            Version? installed = InstalledVersion();
-            if (installed != null && installed >= release.Version)
+            if (installed >= release.Version)
             {
                 Status = RestartFor(installed);
                 return true;
@@ -357,16 +371,16 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The installer of this release that an earlier Outlook downloaded and that never ran, or null. Every other download that is
-        /// left there goes: each is 48 MB. One that runs cannot be deleted, and stays.
+        /// left there goes, and with null for the release every one: each is 48 MB. One that runs cannot be deleted, and stays.
         /// </summary>
-        private string? EarlierDownload(Version release)
+        private string? EarlierDownload(Version? release)
         {
             string? found = null;
             foreach (string file in Directory.GetFiles(_pc.Temp, "OutlookAI-*.exe"))
             {
                 if (!UpdateInstaller.IsName(Path.GetFileName(file)))
                     continue;
-                if (found == null && IsInstallerOf(file, release))
+                if (found == null && release != null && IsInstallerOf(file, release))
                     found = file;
                 else
                     Delete(file);

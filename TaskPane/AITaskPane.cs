@@ -248,7 +248,7 @@ namespace OutlookAI.TaskPane
         {
             var error = UpdateService.LastError;
             if (error != null)
-                MessageBox.Show(this, "The last update did not go through: " + error + "\n\nOutlookAI keeps looking for an update by itself, so you do not have to do anything.", "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, UpdateService.ErrorLead + error + "\n\nOutlookAI keeps looking for an update by itself, so you do not have to do anything.", "OutlookAI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         /// <param name="mail">The mail the window shows now.</param>

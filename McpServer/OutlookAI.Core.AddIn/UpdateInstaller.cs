@@ -10,8 +10,8 @@ using System.Text.RegularExpressions;
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The installer an update downloads into the user's temp folder: the name of its file, and the script that runs it once Outlook
-    /// has closed. <see cref="UpdateCheck"/> downloads the file, checks its signature and hands the script to a hidden Windows
+    /// The installer an update downloads into the user's temp folder: the name of its file, and the script that runs it, once Outlook
+    /// has closed or at once. <see cref="UpdateCheck"/> downloads the file, checks its signature and hands the script to a hidden Windows
     /// PowerShell, which outlives Outlook.
     /// </summary>
     public static class UpdateInstaller

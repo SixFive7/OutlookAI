@@ -13,8 +13,9 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Services
 {
     /// <summary>
-    /// Looks for a newer release on GitHub while Outlook runs, downloads its installer, and has it run once Outlook is closed. One
-    /// look is <see cref="UpdateCheck"/>'s; this has the timer, the connection and the line a person reads.
+    /// Looks for a newer release on GitHub while Outlook runs, downloads its installer, and has it run once Outlook is closed, or beside
+    /// it where an earlier Outlook left it. One look is <see cref="UpdateCheck"/>'s; this has the timer, the connection and the line a
+    /// person reads.
     /// </summary>
     internal static class UpdateService
     {
@@ -38,11 +39,11 @@ namespace OutlookAI.Services
         /// </summary>
         private static readonly Stopwatch _sinceStart = Stopwatch.StartNew();
 
-        /// <summary>No check has completed yet.</summary>
+        /// <summary>GitHub has not answered yet.</summary>
         private const long NeverChecked = -1;
 
         /// <summary>
-        /// When the last check completed, by <see cref="_sinceStart"/>. Through <see cref="Interlocked"/>, because 32-bit Outlook reads
+        /// When GitHub last answered a check, by <see cref="_sinceStart"/>. Through <see cref="Interlocked"/>, because 32-bit Outlook reads
         /// a long in two halves.
         /// </summary>
         private static long _checkedAtMs = NeverChecked;
@@ -57,6 +58,9 @@ namespace OutlookAI.Services
         /// </summary>
         private static int _consecutiveFailures;
 
+        /// <summary>1 from the moment the network comes back until a check begins (<see cref="UpdatePollSchedule.DelayAfter"/>).</summary>
+        private static int _networkCameBack;
+
         /// <summary>Whether <see cref="Start"/> hooked <see cref="NetworkChange"/>, which fails where Windows' network service is off.</summary>
         private static bool _networkHooked;
 
@@ -66,7 +70,10 @@ namespace OutlookAI.Services
             get { return _check.LastError; }
         }
 
-        /// <summary>Notes that a check has just completed.</summary>
+        /// <summary>What <see cref="LastError"/> follows wherever a person reads it. It can come from the look or from the download.</summary>
+        internal const string ErrorLead = "The last check for an update did not go through: ";
+
+        /// <summary>Notes that GitHub has just answered. The download can still fail.</summary>
         private static void MarkChecked()
         {
             Interlocked.Exchange(ref _checkedAtMs, _sinceStart.ElapsedMilliseconds);
@@ -81,7 +88,7 @@ namespace OutlookAI.Services
 
         /// <summary>
         /// Raised when something a version indicator shows has changed: what the updater is at, <see cref="LastError"/>,
-        /// <see cref="IsChecking"/> or when the last check completed. That time goes by is not announced; <see cref="VersionLineTickMs"/>
+        /// <see cref="IsChecking"/> or when GitHub last answered. That time goes by is not announced; <see cref="VersionLineTickMs"/>
         /// is for that.
         /// <para>
         /// It comes on any thread, so a window has to get to its own before it touches a control. It is static, so whoever listens
@@ -203,7 +210,7 @@ namespace OutlookAI.Services
             var timer = _timer;
             if (timer == null)
                 return;
-            var delay = UpdatePollSchedule.DelayAfter(Volatile.Read(ref _consecutiveFailures));
+            var delay = UpdatePollSchedule.DelayAfter(Volatile.Read(ref _consecutiveFailures), Volatile.Read(ref _networkCameBack) != 0);
             try { timer.Change(delay, Timeout.InfiniteTimeSpan); }
             catch (ObjectDisposedException) { }
         }
@@ -252,12 +259,9 @@ namespace OutlookAI.Services
             if (!e.IsAvailable)
                 return;
 
+            Interlocked.Exchange(ref _networkCameBack, 1);
             Interlocked.Exchange(ref _consecutiveFailures, 0);
-            var timer = _timer;
-            if (timer == null)
-                return;
-            try { timer.Change(UpdatePollSchedule.SettleDelay, Timeout.InfiniteTimeSpan); }
-            catch (ObjectDisposedException) { }
+            Reschedule();
         }
 
         /// <summary>Checks now instead of at the poll's next turn, and is done when that check is. Does nothing while one runs.</summary>
@@ -292,6 +296,7 @@ namespace OutlookAI.Services
                 return Task.CompletedTask;
             }
 
+            Interlocked.Exchange(ref _networkCameBack, 0);
             return Task.Run(async () =>
             {
                 bool done = false;

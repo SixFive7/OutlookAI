@@ -54,7 +54,7 @@ namespace OutlookAI.TaskPane
 
                 string error = UpdateService.LastError;
                 SetLabel(lblVersion, UpdateService.VersionLine());
-                SetLabel(lblUpdateError, string.IsNullOrEmpty(error) ? "" : "The last update did not go through: " + error);
+                SetLabel(lblUpdateError, string.IsNullOrEmpty(error) ? "" : UpdateService.ErrorLead + error);
                 lblUpdateError.Visible = !string.IsNullOrEmpty(error);
             }
             catch (Exception ex)

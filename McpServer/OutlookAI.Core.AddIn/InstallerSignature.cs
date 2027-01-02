@@ -16,7 +16,8 @@ namespace OutlookAI.Core.AddIn
     /// The installer is signed with a certificate of its own making (CN=OutlookAI). Two things are required: the signature is valid, so
     /// the file was not changed, and the signer is exactly the pinned certificate. Windows trusts no such certificate by itself, so
     /// WinVerifyTrust answers CERT_E_UNTRUSTEDROOT for a valid file, and that answer is accepted beside 0. Every other answer, and every
-    /// error, refuses the file: the automatic update then stops, and one by hand still works.
+    /// error, refuses the file: the automatic update then stops, and one by hand still works. Both come from one reading: the certificate
+    /// compared is the one WinVerifyTrust checked the signature with, and not one that is looked up in the file a second time.
     /// </para>
     ///
     /// <para>
@@ -42,30 +43,9 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static string Refusal(string path, string pinnedThumbprint)
         {
-            string refusal = TrustRefusal(WinVerifyTrustFile(path));
-            if (refusal.Length != 0)
-            {
-                return refusal;
-            }
-
-            try
-            {
-                // .NET 9 made this call obsolete (SYSLIB0057) in favour of a loader that reads no Authenticode signature. 1692 comes
-                // first because the compiler of Windows PowerShell 5.1 takes only a numbered warning: it calls SYSLIB0057 an invalid
-                // number, which is a warning, and Add-Type makes that an error.
-#pragma warning disable 1692
-#pragma warning disable SYSLIB0057
-                using (X509Certificate2 cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
-#pragma warning restore SYSLIB0057
-#pragma warning restore 1692
-                {
-                    return SignerRefusal(cert.Thumbprint, pinnedThumbprint);
-                }
-            }
-            catch (Exception ex)
-            {
-                return "Could not read installer signature: " + ex.Message;
-            }
+            string signer;
+            string refusal = TrustRefusal(WinVerifyTrustFile(path, out signer));
+            return refusal.Length != 0 ? refusal : SignerRefusal(signer, pinnedThumbprint);
         }
 
         /// <summary>The first half: an empty string for 0 and CERT_E_UNTRUSTEDROOT, and the reason for any other answer.</summary>
@@ -90,12 +70,21 @@ namespace OutlookAI.Core.AddIn
             return "Installer was not signed by the expected OutlookAI certificate.";
         }
 
+        /// <summary>WinVerifyTrust's answer alone.</summary>
+        public static int WinVerifyTrustFile(string path)
+        {
+            string signer;
+            return WinVerifyTrustFile(path, out signer);
+        }
+
         /// <summary>
         /// WinVerifyTrust's answer for the file at <paramref name="path"/>, asked without a window and without a check for revocation;
         /// E_FAIL (0x80004005) when the call itself fails.
         /// </summary>
-        public static int WinVerifyTrustFile(string path)
+        /// <param name="signerThumbprint">The certificate the signature was checked with; empty when there is none.</param>
+        public static int WinVerifyTrustFile(string path, out string signerThumbprint)
         {
+            signerThumbprint = "";
             WINTRUST_FILE_INFO fileInfo = new WINTRUST_FILE_INFO
             {
                 cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)),
@@ -105,7 +94,6 @@ namespace OutlookAI.Core.AddIn
             };
 
             IntPtr pFile = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
-            IntPtr pData = IntPtr.Zero;
             try
             {
                 Marshal.StructureToPtr(fileInfo, pFile, false);
@@ -119,7 +107,7 @@ namespace OutlookAI.Core.AddIn
                     fdwRevocationChecks = 0,   // WTD_REVOKE_NONE
                     dwUnionChoice = 1,         // WTD_CHOICE_FILE
                     pFile = pFile,
-                    dwStateAction = 0,         // WTD_STATEACTION_IGNORE
+                    dwStateAction = 1,         // WTD_STATEACTION_VERIFY
                     hWVTStateData = IntPtr.Zero,
                     pwszURLReference = IntPtr.Zero,
                     dwProvFlags = 0x00000100,  // WTD_SAFER_FLAG
@@ -127,9 +115,18 @@ namespace OutlookAI.Core.AddIn
                     pSignatureSettings = IntPtr.Zero
                 };
 
-                pData = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_DATA)));
-                Marshal.StructureToPtr(data, pData, false);
-                return WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, pData);
+                try
+                {
+                    int answer = WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
+                    signerThumbprint = SignerOf(data.hWVTStateData);
+                    return answer;
+                }
+                finally
+                {
+                    // Lets go of what WinVerifyTrust kept for SignerOf.
+                    data.dwStateAction = 2;    // WTD_STATEACTION_CLOSE
+                    WinVerifyTrust(IntPtr.Zero, WinTrustActionGenericVerifyV2, ref data);
+                }
             }
             catch
             {
@@ -138,13 +135,27 @@ namespace OutlookAI.Core.AddIn
             }
             finally
             {
-                if (pData != IntPtr.Zero)
-                {
-                    Marshal.FreeHGlobal(pData);
-                }
-
                 Marshal.DestroyStructure(pFile, typeof(WINTRUST_FILE_INFO));
                 Marshal.FreeHGlobal(pFile);
+            }
+        }
+
+        // The certificate at the head of the first signer's chain, out of what WinVerifyTrust keeps between its two calls. A null anywhere
+        // is no signer, and refuses the file.
+        private static string SignerOf(IntPtr state)
+        {
+            IntPtr provider = state == IntPtr.Zero ? IntPtr.Zero : WTHelperProvDataFromStateData(state);
+            IntPtr signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+            IntPtr certificate = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
+            if (certificate == IntPtr.Zero)
+            {
+                return "";
+            }
+
+            // CRYPT_PROVIDER_CERT begins with its size, and the certificate comes next.
+            using (X509Certificate2 cert = new X509Certificate2(Marshal.ReadIntPtr(certificate, IntPtr.Size)))
+            {
+                return cert.Thumbprint;
             }
         }
 
@@ -152,7 +163,19 @@ namespace OutlookAI.Core.AddIn
         // compiles does not.
         [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, IntPtr pWVTData);
+        private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr WTHelperProvDataFromStateData(IntPtr hStateData);
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr pProvData, uint idxSigner, [MarshalAs(UnmanagedType.Bool)] bool fCounterSigner, uint idxCounterSigner);
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr pSgnr, uint idxCert);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct WINTRUST_FILE_INFO

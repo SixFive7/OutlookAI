@@ -48,8 +48,14 @@ namespace OutlookAI.Core.AddIn
         /// 20, 40, 80, 120 and 120 minutes. So an outage of five minutes is hardly noticed, and two weeks offline cost little.
         /// </summary>
         /// <param name="consecutiveFailures">The checks that failed since the last one that did not; below zero counts as zero.</param>
-        public static TimeSpan DelayAfter(int consecutiveFailures)
+        /// <param name="networkCameBack">
+        /// Whether the PC's network has come back since the last check began. That check can have failed for want of it, so the next one
+        /// comes after <see cref="SettleDelay"/>, whatever went before.
+        /// </param>
+        public static TimeSpan DelayAfter(int consecutiveFailures, bool networkCameBack = false)
         {
+            if (networkCameBack)
+                return SettleDelay;
             if (consecutiveFailures <= 0)
                 return BaseInterval;
 

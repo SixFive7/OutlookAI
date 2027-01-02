@@ -52,6 +52,33 @@ public sealed class UpdatePollScheduleTests
     }
 
     /// <summary>
+    /// A check that began before the network came back can fail for want of it after that. Its failure does not put off the one that the
+    /// network's return asked for.
+    /// </summary>
+    [Fact]
+    public void AfterTheNetworkCameBackTheNextCheckComesSoon_AlsoWhenTheOneThatRanFails()
+    {
+        foreach (int failures in new[] { 0, 1, 50 })
+            Assert.Equal(UpdatePollSchedule.SettleDelay, UpdatePollSchedule.DelayAfter(failures, networkCameBack: true));
+
+        const string Service = "Services/UpdateService";
+        Assert.Contains("DelayAfter(Volatile.Read(ref _consecutiveFailures), Volatile.Read(ref _networkCameBack) != 0)", SourceText.MemberOf(Service, "Reschedule"), StringComparison.Ordinal);
+        Assert.Matches(@"(?s)_networkCameBack, 1\);.*Reschedule\(\);", SourceText.MemberOf(Service, "OnNetworkAvailabilityChanged"));
+        // Only the check that begins after it takes it away.
+        Assert.Matches(@"(?s)if \(!TryClaimCheck\(\)\).*return Task\.CompletedTask;\s*\}\s*Interlocked\.Exchange\(ref _networkCameBack, 0\);\s*return Task\.Run\(", SourceText.MemberOf(Service, "RunCheckAsync"));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(SourceText.OfType(Service), @"Exchange\(ref _networkCameBack").Count);
+    }
+
+    /// <summary>GitHub can refuse to answer, which is no update that failed. The pane and OutlookAI Settings say it in the same words.</summary>
+    [Fact]
+    public void AnErrorIsTheCheckS_AndNotAnUpdates()
+    {
+        Assert.Contains("ErrorLead = \"The last check for an update did not go through: \";", SourceText.OfType("Services/UpdateService"), StringComparison.Ordinal);
+        foreach (string window in new[] { "TaskPane/AITaskPane", "TaskPane/SettingsDialog" })
+            Assert.Contains("UpdateService.ErrorLead + error", SourceText.OfType(window), StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// One more failure never makes the wait shorter, and it never goes over two hours, which is how long a PC that is
     /// back can go without noticing.
     /// </summary>

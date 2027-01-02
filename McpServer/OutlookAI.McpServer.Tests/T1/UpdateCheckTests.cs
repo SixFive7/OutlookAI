@@ -101,6 +101,9 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
 
         public int NotModified { get; private set; }
 
+        /// <summary>GitHub's answer holds how often each file was downloaded, so a download changes its mark.</summary>
+        public bool CountsDownloads { get; set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri!.AbsoluteUri;
@@ -116,7 +119,7 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
                 return Task.FromResult(instead());
             }
 
-            var mark = new System.Net.Http.Headers.EntityTagHeaderValue("\"" + Tag + "\"");
+            var mark = new System.Net.Http.Headers.EntityTagHeaderValue("\"" + Tag + (CountsDownloads ? " " + Downloads.Count : "") + "\"");
             if (request.Headers.IfNoneMatch.Contains(mark))
             {
                 NotModified++;
@@ -292,6 +295,51 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
         Assert.True(await _check.RunAsync());
         Assert.Null(_check.LastError);
         Assert.Equal("close Outlook to install v3.11.0.2000", _check.Status);
+    }
+
+    /// <summary>Each download changes GitHub's answer, so the same release comes back as a new one. Every check would fetch 48 MB.</summary>
+    [Fact]
+    public async Task ARefusedInstallerIsNotFetchedAgain_WhenTheSameReleaseComesBackUnderAnotherMark()
+    {
+        _gitHub.CountsDownloads = true;
+        _gitHub.Installer = () => Bytes(_installers.Strangers);
+
+        for (int check = 0; check < 3; check++)
+        {
+            Assert.True(await _check.RunAsync());
+            Assert.Equal("Installer was not signed by the expected OutlookAI certificate.", _check.LastError);
+        }
+
+        Assert.Single(_gitHub.Downloads);
+        Assert.Equal(1, _gitHub.NotModified);
+    }
+
+    /// <summary>
+    /// The hidden process installs nothing where Windows' list has no version of OutlookAI, and deletes the installer. Each check would
+    /// fetch it again.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("damaged")]
+    public async Task WithoutAnInstalledVersionNothingIsFetched_AndTheLineSaysWhatHelps(string? version)
+    {
+        if (version == null)
+            Registry.CurrentUser.DeleteSubKeyTree(Key);
+        else
+            SetInstalled(version);
+
+        Assert.True(await _check.RunAsync());
+
+        Assert.Empty(_gitHub.Downloads);
+        Assert.Null(_check.Launcher);
+        Assert.Null(_check.Status);
+        Assert.Contains("Run the newest OutlookAI installer yourself.", _check.LastError, StringComparison.Ordinal);
+
+        SetInstalled("3.9.0.2000");
+        StartOutlook();
+        Assert.True(await _check.RunAsync());
+        Assert.Null(_check.LastError);
+        Assert.Equal(Waiting, _check.Status);
     }
 
     [Theory]
@@ -485,6 +533,23 @@ public sealed class UpdateCheckTests : IClassFixture<UpdateCheckTests.Installers
         Assert.True(File.Exists(own));
         Assert.Single(_gitHub.Downloads);
         Assert.Equal(Waiting, _check.Status);
+    }
+
+    /// <summary>Version 3.1.0.325 leaves the installer that it updated itself with, and no later update takes it along.</summary>
+    [Fact]
+    public async Task ADownloadThatAnUpdateLeftGoesOnceThePcIsUpToDate()
+    {
+        string left = LeaveDownload(_installers.Ours);
+        string own = Path.Combine(_temp, "OutlookAI-v3.9.0.2000.exe");
+        File.WriteAllBytes(own, _installers.Ours);
+        _gitHub.Tag = "v3.9.0.2000";
+
+        Assert.True(await _check.RunAsync());
+
+        Assert.Equal(UpdateCheck.UpToDate, _check.Status);
+        Assert.Null(_check.LastError);
+        Assert.False(File.Exists(left));
+        Assert.True(File.Exists(own));
     }
 
     /// <summary>
