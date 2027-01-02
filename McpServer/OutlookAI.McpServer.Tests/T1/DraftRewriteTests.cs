@@ -377,7 +377,10 @@ public sealed class DraftRewriteTests
         Assert.Equal(before, document.Everything);
     }
 
-    /// <summary>Besides the word the write needs two changes: the signature's marker goes and comes back.</summary>
+    /// <summary>
+    /// Besides the word the write needs four changes: the signature's marker goes and comes back, and so does the mark of the
+    /// undo step.
+    /// </summary>
     [Fact]
     public void OfALineTheAnswerChanged_OnlyTheNewWordsAreWritten()
     {
@@ -385,7 +388,7 @@ public sealed class DraftRewriteTests
 
         Assert.True(Write(document, ListedAsRead.Replace("*two* more", "*two* less", StringComparison.Ordinal)).Inserted);
 
-        Assert.Equal(3, document.Changes);
+        Assert.Equal(5, document.Changes);
         Assert.Contains("o2 <i>two</i> less\n", document.Formatted, StringComparison.Ordinal);
     }
 

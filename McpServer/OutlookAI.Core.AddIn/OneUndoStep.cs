@@ -22,9 +22,11 @@ namespace OutlookAI.Core.AddIn
     /// custom undo record it is one.
     /// </para>
     /// <para>
-    /// A person types on while the mail server changes their open draft, a call at a time, and their keys are steps too. So the
-    /// change sets a mark of its own, a hidden bookmark, which goes when the change is undone, and never is a step undone
-    /// below it: that is theirs, or a change made before this one. What they typed while the change was made goes with it.
+    /// A person types on while the mail server changes their open draft, a call at a time, and their keys are steps too. And the
+    /// record is the one of all of Word: what somebody does in another mail can end it, and what follows in this one is then steps
+    /// of its own. So the change sets a mark of its own, a hidden bookmark, as its first step. It goes when the change is undone,
+    /// and never is a step undone below it: that is theirs, or a change made before this one. What they typed while the change was
+    /// made goes with it.
     /// </para>
     /// </summary>
     internal static class OneUndoStep
@@ -61,17 +63,29 @@ namespace OutlookAI.Core.AddIn
         private static bool _running;
 
         /// <summary>
-        /// As the other, for a change that ends by saying why: what <paramref name="change"/> returns, when it is not null, is
-        /// the failure, and what it had done by then is taken back.
+        /// As the other, for a change that saves the mail itself and ends by saying why: what <paramref name="change"/> returns,
+        /// when it is not null, is the failure, and what it had done by then is taken back. The mark would be saved with the mail,
+        /// so here it is set only when the change failed, and where the record has ended by then the change stands.
         /// </summary>
-        public static Outcome Run(object document, string name, Func<string?> change) => Run(document, name, () =>
+        public static Outcome Run(object document, string name, Func<string?> change) =>
+            Run(document, name, OrThrow(change), save: null, marksFirst: false);
+
+        /// <summary>
+        /// As the other, for a change after which the mail is saved: what <paramref name="change"/> or <paramref name="save"/>
+        /// returns, when it is not null, is the failure. The mark is gone when <paramref name="save"/> runs, so it is not saved
+        /// with the mail, and a save that failed is taken back with the change.
+        /// </summary>
+        public static Outcome Run(object document, string name, Func<string?> change, Func<string?> save) =>
+            Run(document, name, OrThrow(change), OrThrow(save), marksFirst: true);
+
+        private static Action OrThrow(Func<string?> work) => () =>
         {
-            string? failure = change();
+            string? failure = work();
             if (failure != null)
             {
                 throw new DraftWriteException(failure);
             }
-        });
+        };
 
         /// <summary>
         /// Runs <paramref name="change"/> on <paramref name="document"/>. A failed COM call, a
@@ -83,40 +97,53 @@ namespace OutlookAI.Core.AddIn
         /// one's step and is not taken back by itself: the outer change ends too when it gets a failure, and takes back both.
         /// </para>
         /// </summary>
-        public static Outcome Run(object document, string name, Action change)
+        public static Outcome Run(object document, string name, Action change) => Run(document, name, change, save: null, marksFirst: true);
+
+        private static Outcome Run(object document, string name, Action change, Action? save, bool marksFirst)
         {
             if (_running)
             {
-                return RunAsPart(change);
+                return RunAsPart(save == null ? change : change + save);
             }
 
             // Read before anything is touched: a document that cannot be read is not written into either.
-            _ = WordRange.ReadWholeText(document);
+            string before = WordRange.ReadWholeText(document);
             bool recording = StartRecord(document, name);
-            bool marked = false;
+            bool begun = false;
+
+            // Whether the mark goes by a step of its own: it is there again once what was done after it is undone.
+            bool goesAlone = !recording;
             try
             {
-                if (!recording)
+                if (marksFirst || !recording)
                 {
-                    // Then the change is many steps, and the mark is the first of them.
                     SetMark(document);
-                    marked = true;
                 }
 
-                _running = true;
+                _running = begun = true;
                 change();
-                if (marked && HasMark(document))
+                if ((marksFirst || !recording) && HasMark(document))
                 {
+                    goesAlone = !recording || !IsRecording(document);
                     RemoveMark(document);
                 }
+
+                save?.Invoke();
+                EndRecord(document, recording);
             }
             catch (Exception ex)
             {
                 _running = false;
-                bool nothingWritten = !recording && !marked;
-                marked = marked || (recording && IsRecording(document) && TrySetMark(document));
-                EndRecord(document, recording);
-                bool takenBack = nothingWritten || (marked && TakeBack(document));
+                bool takenBack = true;
+                if (begun)
+                {
+                    takenBack = TakeBack(document, recording, goesAlone, before);
+                }
+                else
+                {
+                    EndRecord(document, recording);
+                }
+
                 if (IsOutcome(ex))
                 {
                     return new Outcome(Describe(ex), partlyChanged: !takenBack);
@@ -129,8 +156,39 @@ namespace OutlookAI.Core.AddIn
                 _running = false;
             }
 
-            EndRecord(document, recording);
             return new Outcome(null, partlyChanged: false);
+        }
+
+        /// <summary>
+        /// Ends the record of a change that failed and takes the change back. True only when it is gone: where no mark tells which
+        /// steps are the change's, none is undone.
+        /// </summary>
+        /// <param name="document">The mail.</param>
+        /// <param name="recording">Whether a record was begun.</param>
+        /// <param name="goesAlone">Whether the mark went by a step of its own.</param>
+        /// <param name="before">The text before the change.</param>
+        private static bool TakeBack(object document, bool recording, bool goesAlone, string before)
+        {
+            string made = before;
+            bool marked = goesAlone;
+            try
+            {
+                marked = marked || HasMark(document);
+                if (!marked && IsRecording(document))
+                {
+                    made = WordRange.ReadWholeText(document);
+                    SetMark(document);
+                    marked = true;
+                }
+            }
+            catch (Exception ex) when (ComObjects.IsCallFailure(ex))
+            {
+            }
+
+            EndRecord(document, recording);
+
+            // Word can say that it records while nothing of this mail is in the record. Then the mark alone was undone.
+            return marked && UndoToTheMark(document) && (made == before || !IsWhatItHolds(document, made));
         }
 
         private static Outcome RunAsPart(Action change)
@@ -155,7 +213,7 @@ namespace OutlookAI.Core.AddIn
         /// Undoes step by step until the change's mark has been there and is gone, which is when the change is undone. When Word
         /// does not go that far, what was undone is done again and the change stands: true only when it was taken back.
         /// </summary>
-        private static bool TakeBack(object document)
+        private static bool UndoToTheMark(object document)
         {
             int undone = 0;
             try
@@ -213,33 +271,34 @@ namespace OutlookAI.Core.AddIn
 
         private static bool HasMark(object document) => OnBookmarks(document, bookmarks => (bool)((dynamic)bookmarks).Exists(Mark));
 
-        private static bool TrySetMark(object document)
+        private static bool IsWhatItHolds(object document, string text)
         {
             try
             {
-                SetMark(document);
-                return true;
+                return WordRange.ReadWholeText(document) == text;
             }
             catch (Exception ex) when (ComObjects.IsCallFailure(ex))
             {
-                return false;
+                return true;
             }
         }
 
+        /// <summary>On the last paragraph mark of the mail, which no change takes out.</summary>
         private static void SetMark(object document) => OnBookmarks(document, bookmarks =>
         {
-            object? start = null;
+            object? last = null;
             object? mark = null;
             try
             {
-                start = ((dynamic)document).Range(0, 0);
-                mark = ((dynamic)bookmarks).Add(Mark, start);
+                int end = WordRange.GetDocumentEnd(document);
+                last = ((dynamic)document).Range(Math.Max(0, end - 1), end);
+                mark = ((dynamic)bookmarks).Add(Mark, last);
                 return true;
             }
             finally
             {
                 ComObjects.Release(mark);
-                ComObjects.Release(start);
+                ComObjects.Release(last);
             }
         });
 

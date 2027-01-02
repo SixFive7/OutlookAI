@@ -244,6 +244,92 @@ public sealed class OneUndoStepTests
     }
 
     /// <summary>
+    /// <c>update_draft</c> saves the mail after the change. The mark is not in what is saved, and a save that Outlook refused is
+    /// taken back with the change: also when another mail ended the record before the mark was gone, and where Word gives none.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("ended")]
+    [InlineData("no record")]
+    public void ASaveThatFails_IsTakenBackWithTheChange_AndTheMarkIsNeverSaved(string record)
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+        string kept = draft.Everything;
+        if (record == "no record")
+        {
+            _ = draft.FailReads.Add("UndoRecord");
+        }
+
+        string saved = string.Empty;
+        string? Change()
+        {
+            draft.Range(0, 3).Text = "Odd";
+            if (record == "ended")
+            {
+                draft.Application.UndoRecord.EndCustomRecord();
+            }
+
+            draft.Range(0, 0).Text = "More. ";
+            return null;
+        }
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", Change, () =>
+        {
+            saved = draft.Everything;
+            return "not saved";
+        });
+
+        Assert.StartsWith("More. Odd", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain(OneUndoStep.Mark, saved, StringComparison.Ordinal);
+        Assert.Equal(("not saved", false), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(kept, draft.Everything);
+        Assert.Equal(1, draft.UndoSteps);
+
+        OneUndoStep.Outcome went = OneUndoStep.Run(draft, "OutlookAI", Change, () => null);
+        Assert.Equal((null, false), (went.Error, went.PartlyChanged));
+        Assert.Equal(saved, draft.Everything);
+    }
+
+    /// <summary>Another mail ends the record while this one is saved: no mark tells then which step is the change's.</summary>
+    [Fact]
+    public void ASaveThatFailsAfterTheRecordEnded_Stands_AndNoStepIsUndone()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        Assert.True(WriteAnswer(draft).Inserted);
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () => WriteAnswer(draft).Error, () =>
+        {
+            draft.Application.UndoRecord.EndCustomRecord();
+            return "not saved";
+        });
+
+        Assert.Equal(("not saved", true), (failed.Error, failed.PartlyChanged));
+        Assert.Equal(2, draft.UndoSteps);
+    }
+
+    /// <summary>
+    /// Word says that it records, and nothing of this mail is in the record: a mark set at the end goes with one undo, and the
+    /// change is still there. It is not said to be gone.
+    /// </summary>
+    [Fact]
+    public void AChangeMarkedAtItsEnd_IsNotSaidToBeTakenBack_WhenTheMarkAloneWas()
+    {
+        FakeWordDocument draft = FakeWordDocument.Draft("Oldest words|", Signature);
+        draft.RecordGroups = false;
+
+        OneUndoStep.Outcome failed = OneUndoStep.Run(draft, "OutlookAI", () =>
+        {
+            draft.Range(0, 3).Text = "Odd";
+            return "no more";
+        });
+
+        Assert.Equal(("no more", true), (failed.Error, failed.PartlyChanged));
+        Assert.StartsWith("Oddest words", draft.Content.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(OneUndoStep.Mark, draft.Everything, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// With Word's Track Changes on, the words that an answer replaces would stay in the mail, struck through, and no answer
     /// would fit its place. So it is off while a change is made, and on again after it, also after one that failed.
     /// </summary>

@@ -121,13 +121,12 @@ namespace OutlookAI.Core.AddIn
                     (bool ok, string? error) = ApplySignature(document, signatureFilePath);
                     if (!ok)
                     {
-                        return error ?? "SignatureInsertFailed";
+                        throw new DraftWriteException(error ?? "SignatureInsertFailed");
                     }
 
                     // The rest of the draft is as the person left it, their own linked pictures too.
                     (int start, int end) = BookmarkSpan(bookmarks!, SignatureBookmark);
                     _ = EmbedLinkedPictures(document, start, end);
-                    return null;
                 });
                 applied = outcome.Error == null;
                 partlyChanged = outcome.PartlyChanged;
