@@ -941,14 +941,14 @@ namespace OutlookAI.Core.Services
         private OperationOutcomeException CreateFolderFailure(string? error, string parentId, string name)
         {
             OperationOutcomeException failure = DescribeCreateFolderFailure(error, parentId, name);
-            string? madeEntryId = MadeButUnreadEntryIdOf(error);
-            if (madeEntryId == null)
+            if (!ComErrorTokens.TryRead(error, ComErrorTokens.CreatedUnreadable, out string made))
             {
                 return failure;
             }
 
             try
             {
+                string? madeEntryId = OutlookIds.FolderIdFromEntryId(made) == null ? null : made;
                 AuditCreatedFolder(null, StoreIdForEntries(null, madeEntryId), null, parentId, name, madeEntryId);
                 return failure;
             }
@@ -1031,29 +1031,13 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>What Outlook's side answers when the parent has a folder of that name already, before that folder's entry id.</summary>
-        private const string FolderExists = "FolderExists:";
-
         /// <summary>
-        /// The ID of the folder that was there already, by that answer; null for any other answer, or an id that does
+        /// The ID of the folder that was there already, by Outlook's answer; null for any other answer, or an id that did
         /// not read.
         /// </summary>
         private static string? ExistingFolderIdOf(string? error)
         {
-            return error != null && error.StartsWith(FolderExists, StringComparison.Ordinal)
-                ? OutlookIds.FolderIdFromEntryId(error.Substring(FolderExists.Length))
-                : null;
-        }
-
-        /// <summary>What Outlook's side answers when the folder was made and did not read back, before that folder's entry id.</summary>
-        private const string CreatedUnreadable = "CreatedUnreadable:";
-
-        /// <summary>
-        /// The entry id of a folder that was made and did not read back, by that answer; null for any other answer.
-        /// </summary>
-        private static string? MadeButUnreadEntryIdOf(string? error)
-        {
-            return error != null && error.StartsWith(CreatedUnreadable, StringComparison.Ordinal) ? error.Substring(CreatedUnreadable.Length) : null;
+            return ComErrorTokens.TryRead(error, ComErrorTokens.FolderExists, out string entryId) ? OutlookIds.FolderIdFromEntryId(entryId) : null;
         }
 
         /// <summary>
@@ -1062,7 +1046,7 @@ namespace OutlookAI.Core.Services
         public static OperationOutcomeException DescribeCreateFolderFailure(string? error, string parentId, string name)
         {
             const string nothing = " Nothing was created.";
-            if (error != null && error.StartsWith(FolderExists, StringComparison.Ordinal))
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.FolderExists, out _))
             {
                 string? existing = ExistingFolderIdOf(error);
                 return new OperationOutcomeException(
@@ -1074,7 +1058,7 @@ namespace OutlookAI.Core.Services
                     + nothing);
             }
 
-            if (Com.ComErrorTokens.TryRead(error, Com.ComErrorTokens.NotStarted, out string earlyFailure))
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.NotStarted, out string earlyFailure))
             {
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
@@ -1082,35 +1066,33 @@ namespace OutlookAI.Core.Services
                     + "responsive (see outlook_health).");
             }
 
-            if (error != null && error.StartsWith("SiblingsUnreadable:", StringComparison.Ordinal))
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.SiblingsUnreadable, out string unreadable))
             {
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
-                    "Refused: the parent's folders could not all be read (" + error.Substring("SiblingsUnreadable:".Length)
-                    + "), so whether it already has a folder named '" + name + "' is not known, and a folder made now could "
-                    + "not be told from one that was there." + nothing + " Retry when Outlook is responsive (see "
+                    "Refused: the parent's folders could not all be read (" + unreadable + "), so whether it already has "
+                    + "a folder named '" + name + "' is not known, and a folder made now could not be told from one that was there." + nothing + " Retry when Outlook is responsive (see "
                     + "outlook_health), or look with find_folder.");
             }
 
-            if (error != null && error.StartsWith("CreateFailed:", StringComparison.Ordinal))
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.CreateFailed, out string refusal))
             {
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unchanged,
-                    "Outlook refused to create the folder (" + error.Substring("CreateFailed:".Length) + "), and the parent "
+                    "Outlook refused to create the folder (" + refusal + "), and the parent "
                     + "was checked afterwards: no folder of that name is there." + nothing);
             }
 
-            if (error != null && error.StartsWith("CreateUnconfirmed:", StringComparison.Ordinal))
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.CreateUnconfirmed, out string failure))
             {
                 return new OperationOutcomeException(
                     Com.MutationOutcome.Unknown,
-                    "Outlook failed while creating the folder (" + error.Substring("CreateUnconfirmed:".Length) + "), and the "
+                    "Outlook failed while creating the folder (" + failure + "), and the "
                     + "parent's folders could not be read again afterwards, so WHETHER A FOLDER NAMED '" + name + "' WAS "
                     + "CREATED IS UNKNOWN - look with find_folder before trying again.");
             }
 
-            string? madeEntryId = MadeButUnreadEntryIdOf(error);
-            if (madeEntryId != null)
+            if (ComErrorTokens.TryRead(error, ComErrorTokens.CreatedUnreadable, out string madeEntryId))
             {
                 string made = OutlookIds.FolderIdFromEntryId(madeEntryId) ?? "unknown";
                 return new OperationOutcomeException(
@@ -1121,11 +1103,11 @@ namespace OutlookAI.Core.Services
 
             switch (error)
             {
-                case "ParentFolderNotFound":
+                case ComErrorTokens.ParentFolderNotFound:
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
                         DescribeFolderNotOpened("parent_id", parentId, null) + nothing);
-                case "TargetNotAMailFolder":
+                case SpecialFolderGuards.TargetNotAMailFolder:
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
                         "Refused: the parent holds neither mail nor contacts (it is a calendar or another folder), and this "
@@ -1134,11 +1116,11 @@ namespace OutlookAI.Core.Services
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
                         "Refused: the parent is a contacts folder Outlook keeps for itself." + nothing);
-                case "TargetIsDeletedItems":
+                case SpecialFolderGuards.TargetIsDeletedItems:
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
                         "Refused: folders are not made in Deleted Items or under it - that is the bin." + nothing);
-                case "TargetIsOutbox":
+                case SpecialFolderGuards.TargetIsOutbox:
                     return new OperationOutcomeException(
                         Com.MutationOutcome.Unchanged,
                         "Refused: folders are not made in the Outbox." + nothing);

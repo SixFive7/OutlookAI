@@ -776,7 +776,7 @@ namespace OutlookAI.Core.Com
                     parent = OpenFolderByEntryId(_namespace!, parentFolderEntryId, null);
                     if (parent == null)
                     {
-                        capturedError = "ParentFolderNotFound";
+                        capturedError = ComErrorTokens.ParentFolderNotFound;
                         return null;
                     }
 
@@ -785,7 +785,7 @@ namespace OutlookAI.Core.Com
                     // A cached Exchange store opens an id that no folder has as an empty object (DescribeFolderObject).
                     if (FolderHasRecordKey(parentFolder) == false)
                     {
-                        capturedError = "ParentFolderNotFound";
+                        capturedError = ComErrorTokens.ParentFolderNotFound;
                         return null;
                     }
 
@@ -809,7 +809,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     // From here on the folder exists, and every failure has to say so.
-                    capturedError = "CreatedUnreadable:" + madeAnyway;
+                    capturedError = ComErrorTokens.With(ComErrorTokens.CreatedUnreadable, madeAnyway);
                     created = made;
                     if (created == null)
                     {
@@ -822,7 +822,7 @@ namespace OutlookAI.Core.Com
                         }
                     }
 
-                    capturedError = "CreatedUnreadable:" + (TryReadFolderEntryId(created!) ?? madeAnyway);
+                    capturedError = ComErrorTokens.With(ComErrorTokens.CreatedUnreadable, TryReadFolderEntryId(created!) ?? madeAnyway);
                     ComFolderDetail? described = DescribeFolderObject(session, created!, out _);
                     if (described != null)
                     {
@@ -951,15 +951,15 @@ namespace OutlookAI.Core.Com
         /// Makes a subfolder when the name is free, and otherwise returns a token that says why not. The caller
         /// releases the folder. Runs on the STA thread.
         /// <para>
-        /// Nothing is made when a subfolder has the name (<c>FolderExists:</c> and its entry id), or when not all of
-        /// them read (<c>SiblingsUnreadable:</c>). In the second case the name may be taken, and a folder found after a
-        /// failed <c>Folders.Add</c> could be an old one.
+        /// Nothing is made when a subfolder has the name (<see cref="ComErrorTokens.FolderExists"/>), or when not all of
+        /// them read (<see cref="ComErrorTokens.SiblingsUnreadable"/>). In the second case the name may be taken, and a
+        /// folder found after a failed <c>Folders.Add</c> could be an old one.
         /// </para>
         /// <para>
-        /// When <c>Folders.Add</c> fails, the subfolders are read again. None of this name: <c>CreateFailed:</c>. One
-        /// of this name: this call made it, because there was none before, and its entry id is returned, or
-        /// <c>CreatedUnreadable:</c> when that does not read. Not all read: <c>CreateUnconfirmed:</c>, because nobody
-        /// can tell.
+        /// When <c>Folders.Add</c> fails, the subfolders are read again. None of this name:
+        /// <see cref="ComErrorTokens.CreateFailed"/>. One of this name: this call made it, because there was none before,
+        /// and its entry id is returned, or <see cref="ComErrorTokens.CreatedUnreadable"/> when that does not read. Not all
+        /// read: <see cref="ComErrorTokens.CreateUnconfirmed"/>, because nobody can tell.
         /// </para>
         /// </summary>
         /// <param name="children">The <c>Folders</c> of the folder to make it in. A test passes a stand-in.</param>
@@ -971,12 +971,12 @@ namespace OutlookAI.Core.Com
             (ChildFolderLookupKind before, string? existingEntryId, string? unreadable) = FindChildFolder(children, name);
             if (before == ChildFolderLookupKind.Found)
             {
-                return (null, null, "FolderExists:" + (existingEntryId ?? string.Empty));
+                return (null, null, ComErrorTokens.With(ComErrorTokens.FolderExists, existingEntryId));
             }
 
             if (before == ChildFolderLookupKind.Unreadable)
             {
-                return (null, null, "SiblingsUnreadable:" + unreadable);
+                return (null, null, ComErrorTokens.With(ComErrorTokens.SiblingsUnreadable, unreadable));
             }
 
             try
@@ -991,13 +991,13 @@ namespace OutlookAI.Core.Com
                 switch (after)
                 {
                     case ChildFolderLookupKind.Absent:
-                        return (null, null, "CreateFailed:" + failure);
+                        return (null, null, ComErrorTokens.With(ComErrorTokens.CreateFailed, failure));
                     case ChildFolderLookupKind.Found when madeEntryId != null:
                         return (null, madeEntryId, null);
                     case ChildFolderLookupKind.Found:
-                        return (null, null, "CreatedUnreadable:");
+                        return (null, null, ComErrorTokens.With(ComErrorTokens.CreatedUnreadable, null));
                     default:
-                        return (null, null, "CreateUnconfirmed:" + failure);
+                        return (null, null, ComErrorTokens.With(ComErrorTokens.CreateUnconfirmed, failure));
                 }
             }
         }

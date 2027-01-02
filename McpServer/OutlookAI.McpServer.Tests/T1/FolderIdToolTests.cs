@@ -346,7 +346,7 @@ public sealed class FolderIdToolTests
         Assert.Contains("Do not create it again", made.Message, StringComparison.Ordinal);
 
         OperationOutcomeException existsWithoutId = MailService.DescribeCreateFolderFailure(
-            "FolderExists:", TestFolders.FolderId("Work", "Inbox"), "Projects");
+            "FolderExists:unknown", TestFolders.FolderId("Work", "Inbox"), "Projects");
         Assert.Equal(MutationOutcome.Unchanged, existsWithoutId.Outcome);
         Assert.Contains("would not read - find_folder shows it", existsWithoutId.Message, StringComparison.Ordinal);
     }
@@ -463,7 +463,7 @@ public sealed class FolderIdToolTests
 
         // Its entry id does not read: the folder is still reported as there.
         FakeFolderList noId = new FakeFolderList(new FakeChildFolder("Projects", null));
-        Assert.Equal("FolderExists:", OutlookComSession.AddChildFolder(noId, "Projects").Error);
+        Assert.Equal("FolderExists:unknown", OutlookComSession.AddChildFolder(noId, "Projects").Error);
 
         // Names are compared whole: a space at an end is part of the name.
         Assert.Equal(

@@ -48,6 +48,38 @@ namespace OutlookAI.Core.Com
         /// </summary>
         public const string NotMoved = "NotMoved";
 
+        /// <summary>create_folder: the folder to make it in did not open, so nothing was made.</summary>
+        public const string ParentFolderNotFound = "ParentFolderNotFound";
+
+        /// <summary>
+        /// create_folder: the parent has a folder of that name already, so none was made. Written as
+        /// <c>FolderExists:&lt;its entry id&gt;</c>.
+        /// </summary>
+        public const string FolderExists = "FolderExists";
+
+        /// <summary>
+        /// create_folder: not all folders of the parent read, so the name may be taken, and none was made. Written as
+        /// <c>SiblingsUnreadable:&lt;what did not read&gt;</c>.
+        /// </summary>
+        public const string SiblingsUnreadable = "SiblingsUnreadable";
+
+        /// <summary>
+        /// create_folder: <c>Folders.Add</c> failed, and the parent, read again, has no folder of that name. Written as
+        /// <c>CreateFailed:&lt;COM failure&gt;</c>.
+        /// </summary>
+        public const string CreateFailed = "CreateFailed";
+
+        /// <summary>
+        /// create_folder: <c>Folders.Add</c> failed, and the parent did not read again, so whether the folder is there is unknown.
+        /// Written as <c>CreateUnconfirmed:&lt;COM failure&gt;</c>.
+        /// </summary>
+        public const string CreateUnconfirmed = "CreateUnconfirmed";
+
+        /// <summary>
+        /// create_folder: the folder was made and did not read back. Written as <c>CreatedUnreadable:&lt;its entry id&gt;</c>.
+        /// </summary>
+        public const string CreatedUnreadable = "CreatedUnreadable";
+
         /// <summary>
         /// Outlook gave no Word editor for the draft's window, not even after the window was activated unseen
         /// (<c>ComposeSurface.PromoteForWordEditor</c>). Written as <c>NoWordEditor:&lt;COM failure&gt;</c>, or the bare word

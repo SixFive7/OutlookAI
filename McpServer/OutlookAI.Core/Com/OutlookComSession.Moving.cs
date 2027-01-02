@@ -324,7 +324,7 @@ namespace OutlookAI.Core.Com
         {
             if (!rightKind)
             {
-                return "TargetNotAMailFolder";
+                return SpecialFolderGuards.TargetNotAMailFolder;
             }
 
             string? storeId = TryGetString(() => (string?)((dynamic)storeObject).StoreID);

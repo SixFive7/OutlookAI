@@ -18,6 +18,9 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public static class SpecialFolderGuards
     {
+        /// <summary>move_mail and create_folder: the folder is for something else than what would be put in it.</summary>
+        public const string TargetNotAMailFolder = "TargetNotAMailFolder";
+
         /// <summary>move_mail: the target is the store's Outbox.</summary>
         public const string TargetIsOutbox = "TargetIsOutbox";
 
