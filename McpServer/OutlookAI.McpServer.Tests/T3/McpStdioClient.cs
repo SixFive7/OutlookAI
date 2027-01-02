@@ -124,10 +124,6 @@ public sealed class McpStdioClient : IAsyncDisposable
     /// The server's working directory, its own folder when not given. Claude Code starts it in the chat's project folder, which
     /// <c>ServerWorkingDirectoryCiTests</c> does too.
     /// </param>
-    /// <param name="exePath">
-    /// Another server than the one built with these tests: a released one the live runner staged, which
-    /// <c>LiveWindowPlaceMeasurementTests</c> compares this commit's with.
-    /// </param>
     public static async Task<McpStdioClient> StartAndInitializeAsync(
         TimeSpan? timeout = null,
         IReadOnlyDictionary<string, string>? environment = null,
