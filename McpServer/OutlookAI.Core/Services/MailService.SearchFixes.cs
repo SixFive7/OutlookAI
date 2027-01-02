@@ -267,7 +267,7 @@ namespace OutlookAI.Core.Services
                     "folder_id is required for this repair: the ID of the folder a refused search names (refused.folderId).", "folder_id");
             }
 
-            return DescribeFolderOrThrow(folderId!, DecodeFolderIdOrThrow(folderId, "folder_id"), "folder_id");
+            return DescribeFolderOrThrow(folderId!, DecodeFolderIdOrThrow(folderId, "folder_id"));
         }
 
         /// <summary>The mailbox a repair is asked for, as Outlook lists it now.</summary>

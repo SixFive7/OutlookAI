@@ -98,12 +98,14 @@ namespace OutlookAI.Core.Services
                     ?? BuildDraftCreationFailure(error, account, savedEntryId);
             });
 
-            return Made("new_draft", "new", created, requestedAccount: account, hitId: null, sourceEntryId: null, draftBody, htmlAdjustments, files);
+            return Made("new", created, requestedAccount: account, hitId: null, sourceEntryId: null, draftBody, htmlAdjustments, files);
         }
 
-        /// <summary>What follows when a draft was made: it is registered under the id it has now, and logged, and then told.</summary>
+        /// <summary>
+        /// What follows when a draft was made: it is registered under the id it has now, and logged, and then told. The tool that
+        /// made it is called <paramref name="kind"/> + "_draft".
+        /// </summary>
         private DraftOutcome Made(
-            string operation,
             string kind,
             ComDraftCreateResult created,
             string? requestedAccount,
@@ -114,7 +116,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<DraftAttachmentFile> files)
         {
             RegisterWritten(created.Draft.EntryId, body);
-            AuditDraft(operation, created, requestedAccount, sourceEntryId, body, files);
+            AuditDraft(kind + "_draft", created, requestedAccount, sourceEntryId, body, files);
             return ToDraftOutcome(kind, created, hitId, sourceEntryId, body, htmlAdjustments, files);
         }
 
@@ -363,12 +365,12 @@ namespace OutlookAI.Core.Services
                 // Also a draft that was saved before a failure, so that discard_draft can take it away.
                 RegisterWritten(savedEntryId, draftBody);
 
-                return r ?? throw DraftNotAsAsked.OfACreatedDraft(DerivedOperation(kind), error, savedEntryId)
+                return r ?? throw DraftNotAsAsked.OfACreatedDraft(DerivedKind(kind) + "_draft", error, savedEntryId)
                     ?? BuildDerivedDraftFailure(error, savedEntryId);
             });
 
             return Made(
-                DerivedOperation(kind), DerivedKind(kind), created, requestedAccount: null, hitId, entryId, draftBody, htmlAdjustments, files);
+                DerivedKind(kind), created, requestedAccount: null, hitId, entryId, draftBody, htmlAdjustments, files);
         }
 
         /// <summary>
@@ -676,18 +678,7 @@ namespace OutlookAI.Core.Services
             return count > 0 ? count.ToString(CultureInfo.InvariantCulture) : null;
         }
 
-        /// <summary>The tool that makes a draft of this kind, as the log names it.</summary>
-        private static string DerivedOperation(ComDerivedDraftKind kind)
-        {
-            return kind switch
-            {
-                ComDerivedDraftKind.Forward => "forward_draft",
-                ComDerivedDraftKind.ReplyAll => "replyall_draft",
-                _ => "reply_draft",
-            };
-        }
-
-        /// <summary>The same kind as the answer names it.</summary>
+        /// <summary>The kind as the answer names it; with "_draft" it is the tool that makes one, as the log names it.</summary>
         private static string DerivedKind(ComDerivedDraftKind kind)
         {
             return kind switch

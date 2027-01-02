@@ -431,22 +431,11 @@ namespace OutlookAI.Core.Services
         /// The folder a folder ID names, opened in Outlook to read; refused when no store of the profile has it any
         /// more.
         /// </summary>
-        private ComFolderDetail DescribeFolderOrThrow(string folderId, string entryIdHex, string parameterName, int? budgetMs = null)
+        private ComFolderDetail DescribeFolderOrThrow(string folderId, string entryIdHex)
         {
-            Func<IOutlookSession, (ComFolderDetail? Detail, string? Error)> describe = s =>
-            {
-                ComFolderDetail? d = s.TryDescribeFolder(entryIdHex, out string? e);
-                return (d, e);
-            };
-            (ComFolderDetail? detail, string? error) = budgetMs.HasValue
-                ? _gateway.Run(describe, budgetMs.Value)
-                : _gateway.Run(describe);
-            if (detail != null)
-            {
-                return detail;
-            }
-
-            throw new ArgumentException(DescribeFolderNotOpened(parameterName, folderId, error, LastKnownStoreListing()), parameterName);
+            string? error = null;
+            return _gateway.Run(s => s.TryDescribeFolder(entryIdHex, out error))
+                ?? throw new ArgumentException(DescribeFolderNotOpened("folder_id", folderId, error, LastKnownStoreListing()), "folder_id");
         }
 
         /// <summary>
@@ -532,7 +521,7 @@ namespace OutlookAI.Core.Services
                 }
             }
 
-            ComFolderDetail detail = OrRefuse("Outlook's word on the folder", () => WithItsPlace(DescribeFolderOrThrow(folderId, entryIdHex, "folder_id")));
+            ComFolderDetail detail = OrRefuse("Outlook's word on the folder", () => WithItsPlace(DescribeFolderOrThrow(folderId, entryIdHex)));
             request.ScopeFolderEntryId = detail.EntryId;
             request.ScopeStoreName = detail.StoreDisplayName;
             request.ScopeStoreEntryId = detail.StoreEntryId;
@@ -1168,7 +1157,7 @@ namespace OutlookAI.Core.Services
             }
 
             string targetEntryId = DecodeFolderIdOrThrow(folderId, "folder_id");
-            ComFolderDetail target = DescribeFolderOrThrow(folderId!, targetEntryId, "folder_id");
+            ComFolderDetail target = DescribeFolderOrThrow(folderId!, targetEntryId);
             string targetEcho = target.PathSegments.Count > 0 ? FolderScopeResolver.JoinNames(target.PathSegments) : target.Name;
             string? refusal = target.IsStoreRoot ? "TargetIsStoreRoot" : target.RefusedAsTarget;
             if (refusal != null)
@@ -1359,7 +1348,7 @@ namespace OutlookAI.Core.Services
             {
                 string entryId = DecodeFolderIdOrThrow(folderId, "folder_id");
                 CheckFolderInRequestedStore(storeId, OutlookIds.ProviderUidHexOf(entryId), folderId);
-                ComFolderDetail detail = DescribeFolderOrThrow(folderId, entryId, "folder_id");
+                ComFolderDetail detail = DescribeFolderOrThrow(folderId, entryId);
                 return new NavigationTarget
                 {
                     FolderEntryId = detail.EntryId,

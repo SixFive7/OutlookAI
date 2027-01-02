@@ -139,7 +139,7 @@ namespace OutlookAI.Core.Services
         /// Checks update_draft's <c>remove_attachments</c>: file names as read and the draft tools give them. They come
         /// back as they were given, each once, whatever the case: with a space taken off, a name can be another file's.
         /// </summary>
-        public static IReadOnlyList<string> ValidateRemoveNames(IReadOnlyList<string>? names, string parameterName = "remove_attachments")
+        public static IReadOnlyList<string> ValidateRemoveNames(IReadOnlyList<string>? names)
         {
             if (names == null || names.Count == 0)
             {
@@ -149,9 +149,9 @@ namespace OutlookAI.Core.Services
             if (names.Count > MaxRemoveNames)
             {
                 throw new ArgumentException(
-                    parameterName + " holds " + names.Count.ToString(CultureInfo.InvariantCulture)
+                    "remove_attachments holds " + names.Count.ToString(CultureInfo.InvariantCulture)
                     + " names; at most " + MaxRemoveNames.ToString(CultureInfo.InvariantCulture) + " can be removed in one call.",
-                    parameterName);
+                    "remove_attachments");
             }
 
             List<string> wanted = new List<string>();
@@ -161,8 +161,8 @@ namespace OutlookAI.Core.Services
                 if (string.IsNullOrWhiteSpace(raw))
                 {
                     throw new ArgumentException(
-                        parameterName + " contains a blank name. Use the attachment file names exactly as read/the draft tools report them.",
-                        parameterName);
+                        "remove_attachments contains a blank name. Use the attachment file names exactly as read/the draft tools report them.",
+                        "remove_attachments");
                 }
 
                 if (seen.Add(raw))

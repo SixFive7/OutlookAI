@@ -92,9 +92,9 @@ namespace OutlookAI.Core.AddIn
             return signature != null && signature.ScopeAccount != null && Roaming.MayRoamFor(signature.ScopeAccount);
         }
 
-        public static SignatureEnvironment ReadCurrent(string? directoryOverride = null)
+        public static SignatureEnvironment ReadCurrent()
         {
-            return Read(WindowsRegistry.Live, AppDataFolders.Roaming, directoryOverride);
+            return Read(WindowsRegistry.Live, AppDataFolders.Roaming);
         }
 
         /// <summary><paramref name="directoryOverride"/> takes the folder's place, for tests.</summary>
