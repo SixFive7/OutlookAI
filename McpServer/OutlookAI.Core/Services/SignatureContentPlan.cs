@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
@@ -565,9 +567,10 @@ namespace OutlookAI.Core.Services
         {
             DecodedSignatureText decoded = SignatureText.DecodeHtml(original);
             string xml = decoded.Text;
-            foreach (string file in removed)
+            if (removed.Count > 0)
             {
-                xml = Regex.Replace(xml, @"[ \t]*<o:File\s+HRef=""" + Regex.Escape(file) + @"""\s*/>\r?\n?", string.Empty,
+                xml = Regex.Replace(xml, @"[ \t]*<o:File\s+HRef=""(?<file>[^""]*)""\s*/>\r?\n?",
+                    entry => removed.Contains(WebUtility.HtmlDecode(entry.Groups["file"].Value), StringComparer.OrdinalIgnoreCase) ? string.Empty : entry.Value,
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
             }
 
@@ -582,7 +585,7 @@ namespace OutlookAI.Core.Services
                 StringBuilder entries = new StringBuilder();
                 foreach (string file in added)
                 {
-                    entries.Append(" <o:File HRef=\"").Append(file).Append("\"/>\r\n");
+                    entries.Append(" <o:File HRef=\"").Append(SecurityElement.Escape(file)).Append("\"/>\r\n");
                 }
 
                 xml = xml.Substring(0, anchor) + entries + xml.Substring(anchor);
@@ -603,7 +606,7 @@ namespace OutlookAI.Core.Services
             StringBuilder body = new StringBuilder();
             foreach (string rawLine in text.Replace("\r\n", "\n").Split('\n'))
             {
-                string line = System.Net.WebUtility.HtmlEncode(rawLine.TrimEnd('\r'));
+                string line = WebUtility.HtmlEncode(rawLine.TrimEnd('\r'));
                 body.Append("<p>").Append(line.Length == 0 ? "&nbsp;" : line).Append("</p>\r\n");
             }
 
