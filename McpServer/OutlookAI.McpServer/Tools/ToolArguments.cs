@@ -84,7 +84,8 @@ internal static class ToolArguments
             JsonValueKind.Array when schema.TryGetProperty("items", out JsonElement items) =>
                 value.EnumerateArray().SelectMany((item, index) => Faults($"{where}[{index}]", items, item)),
             JsonValueKind.Object when schema.TryGetProperty("properties", out _) =>
-                MemberFaults(where, where + ".", schema, value.EnumerateObject().ToDictionary(member => member.Name, member => member.Value)),
+                // A name that stands in it twice has its last value, as it has for the tool.
+                MemberFaults(where, where + ".", schema, value.Deserialize<Dictionary<string, JsonElement>>()!),
             _ => [],
         };
     }
@@ -249,10 +250,9 @@ internal static class RetiredArguments
             case "folder":
                 return opening + OutlookIds.FindFolderPointer(value) + " Then pass it as folder_id.";
             case "store":
-                return opening + "List the stores with list_accounts and pass the store's storeId as store_id"
-                    + (tool == "move_mail"
-                        ? " - or nothing at all: move_mail's folder_id names its store."
-                        : ".");
+                return opening + (tool == "move_mail"
+                    ? "Leave it out: move_mail's folder_id names its store."
+                    : "List the stores with list_accounts and pass the store's storeId as store_id.");
             case "create_folder":
                 return opening + "move_mail never creates folders now: make the folder with create_folder(parent_id, "
                     + "name) first, then pass its folderId to move_mail as folder_id.";

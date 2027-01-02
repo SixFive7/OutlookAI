@@ -601,7 +601,7 @@ public sealed class FolderIdToolTests
 
         Assert.NotNull(refusal);
         Assert.StartsWith(tool + " no longer takes '" + argument + "'", refusal, StringComparison.Ordinal);
-        Assert.Contains(argument == "store" ? "store_id" : argument == "folder" ? "folder_id" : "create_folder(parent_id, name)", refusal, StringComparison.Ordinal);
+        Assert.Contains(argument == "store" ? (tool == "move_mail" ? "Leave it out: move_mail's folder_id names its store." : "store_id") : argument == "folder" ? "folder_id" : "create_folder(parent_id, name)", refusal, StringComparison.Ordinal);
     }
 
     [Theory]

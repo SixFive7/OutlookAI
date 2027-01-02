@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.Protocol;
@@ -181,6 +182,41 @@ public sealed class ToolArgumentsTests : IDisposable
         Assert.Equal(
             "changes[0] has no 'folderId': it is called 'folder_id'. Nothing was done.",
             Refusal("change_contacts", new { changes = new[] { new { action = "create", folderId = "P1", fields = new { FullName = "Ann" } } } }));
+    }
+
+    /// <summary>JSON may have one name twice in an object. The tool takes the last, so that is the one looked at.</summary>
+    [Fact]
+    public void ANameThatStandsTwiceInAnObject_HasItsLastValue()
+    {
+        string? Refused(string replace) => ToolArguments.Refusal(Tools().Single(t => t.Name == "manage_signature"), new Dictionary<string, JsonElement>
+        {
+            ["action"] = JsonSerializer.SerializeToElement("update"),
+            ["name"] = JsonSerializer.SerializeToElement("Work"),
+            ["replace"] = JsonDocument.Parse("[" + replace + "]").RootElement,
+        });
+
+        Assert.Null(Refused("""{"find":"a","find":"b","replace":"c"}"""));
+        Assert.Equal("replace[0].find has to be a text, not 7. Nothing was done.", Refused("""{"find":"a","find":7,"replace":"c"}"""));
+    }
+
+    /// <summary>
+    /// What is told to take the place of an argument of an earlier release is itself taken: the call with that change is not
+    /// refused again.
+    /// </summary>
+    [Fact]
+    public void WhatTakesThePlaceOfAnOldArgument_IsAnArgumentOfThatTool()
+    {
+        foreach ((string tool, IReadOnlyList<string> retired) in RetiredArguments.ByTool)
+        {
+            List<string> takes = [.. ArgumentsOf(Tools().Single(t => t.Name == tool)).Select(a => a.Name)];
+            foreach (string argument in retired)
+            {
+                string refusal = Refusal(tool, new Dictionary<string, string> { [argument] = "x" })!;
+                Assert.All(
+                    Regex.Matches(refusal, "(?:as|called) '?([a-z]+_[a-z]+)").Select(m => m.Groups[1].Value),
+                    named => Assert.Contains(named, takes));
+            }
+        }
     }
 
     /// <summary>A contact's fields are for the service to judge: it knows their names, and a null there is not a text that is empty.</summary>
