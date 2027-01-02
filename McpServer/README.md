@@ -926,7 +926,8 @@ than a refusal can name (10): its mails are never called unreadable.
 - **The audit log has a line before it starts** (`fix_search_started`, with what approved it). Without that line there
   is no repair. One repair runs at a time.
 - **When it cannot be done** the error is `FixRefused`, nothing was changed, and `instead` has the repair that can be
-  offered next. No repair promises that searches answer afterwards.
+  offered next. A move that only got as far as making its folder is `partly_done`. No repair promises that searches
+  answer afterwards.
 
 | `fix` | What it does | When it is refused |
 |---|---|---|

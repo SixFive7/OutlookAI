@@ -84,11 +84,22 @@ namespace OutlookAI.Core.Services.SearchFixes
             string madeNow = made ? ", which was made for " + (moved == 1 ? "it" : "them") : string.Empty;
             if (moved == 0 && !unsure)
             {
-                throw NotDone(
-                    folder,
-                    "nothingMoved",
-                    "No mail could be moved out of " + where + ". " + results[0].Error + (made ? " The folder " + Aside + " was made and is empty." : string.Empty)
-                        + " " + SearchRefusalTexts.MoveByHand(mails.Count));
+                string failed = "No mail could be moved out of " + where + ". " + results[0].Error;
+                string byHand = SearchRefusalTexts.MoveByHand(mails.Count);
+                if (!made)
+                {
+                    throw NotDone(folder, "nothingMoved", failed + " " + byHand);
+                }
+
+                // A refusal says that nothing was changed, and a new folder is a change.
+                return new SearchFixOutcome
+                {
+                    Fix = Name,
+                    Status = "partly_done",
+                    Message = failed + " The folder " + Aside + " was made at the top of the same mailbox, and is empty.",
+                    Moved = results,
+                    Advice = new[] { byHand + " Or search again: the refusal names the call that leaves the mailbox out of searches." },
+                };
             }
 
             bool all = results.All(r => r.Error == null);

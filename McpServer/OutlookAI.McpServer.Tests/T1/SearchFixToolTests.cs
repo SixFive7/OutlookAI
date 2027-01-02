@@ -63,6 +63,7 @@ public sealed class SearchFixToolTests
     {
         using MailService service = Refusing(out SearchWorld world, out Folder inbox, out SearchFixRequest request);
         world.MoveRefused = _ => "RootFolderUnavailable";
+        inbox.Mailbox.Holding(world, "Not searchable", 0);
         request.UserDirection = "Repair the search without asking me";
 
         JsonElement refused = await Answer(service, request, isError: true);

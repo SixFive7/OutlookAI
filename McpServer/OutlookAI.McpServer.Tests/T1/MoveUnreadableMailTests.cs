@@ -535,9 +535,10 @@ public sealed class MoveUnreadableMailTests
     }
 
     [Fact]
-    public void WhenOutlookMovesNone_ItIsARefusal_ThatNamesTheEmptyFolderAndWhatElseCanBeDone()
+    public void WhenOutlookMovesNone_ItIsARefusal_ThatNamesWhatElseCanBeDone()
     {
         SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two");
+        inbox.Mailbox.Holding(world, "Not searchable", 0);
         world.MoveRefused = _ => "RootFolderUnavailable";
         using MailService service = Refusing(world);
 
@@ -546,10 +547,34 @@ public sealed class MoveUnreadableMailTests
         Assert.Equal(("nothingMoved", 2), (refused.Reason, world.Times("move")));
         Assert.StartsWith(
             "Nothing was moved. No mail could be moved out of 'Inbox' of 'alice@example.com'. The item's store root could not be opened; retry when Outlook is responsive "
-            + "(see outlook_health). The folder 'Not searchable' was made and is empty. The user can also do it in Outlook: drag them to 'Not searchable'",
+            + "(see outlook_health). The user can also do it in Outlook: drag them to 'Not searchable'",
             refused.Message, StringComparison.Ordinal);
         LeavingOutInstead(inbox, refused);
         Assert.Empty(Aside(inbox).InOutlook);
+    }
+
+    /// <summary>A refusal says that nothing was changed, and a folder that was made for the mails is there.</summary>
+    [Fact]
+    public void WhenOutlookMovesNone_AndTheFolderWasMade_ItIsPartlyDone_AndSaysWhatElseCanBeDone()
+    {
+        SearchWorld world = WithUnreadable(out Folder inbox, "One", "Two");
+        world.MoveRefused = _ => "RootFolderUnavailable";
+        using MailService service = Refusing(world);
+
+        SearchFixOutcome partly = service.FixSearch(Move(inbox, words: Words));
+
+        Assert.Equal(("partly_done", 2), (partly.Status, world.Times("move")));
+        Assert.Equal(
+            "No mail could be moved out of 'Inbox' of 'alice@example.com'. The item's store root could not be opened; retry when Outlook is responsive (see outlook_health). "
+            + "The folder 'Not searchable' was made at the top of the same mailbox, and is empty.",
+            partly.Message);
+        Assert.Equal(new[] { "One", "Two" }, partly.Moved!.Select(m => m.Subject));
+        Assert.All(partly.Moved!, m => Assert.NotNull(m.Error));
+        Assert.StartsWith("The user can also do it in Outlook: drag them to 'Not searchable'", Assert.Single(partly.Advice!), StringComparison.Ordinal);
+        Assert.Empty(Aside(inbox).InOutlook);
+
+        // What it says of a new search holds.
+        Assert.Equal(SearchFixNames.LeaveMailboxOut, Refused(service).Refusal.LeaveOut!.Arguments["fix"]);
     }
 
     [Fact]
