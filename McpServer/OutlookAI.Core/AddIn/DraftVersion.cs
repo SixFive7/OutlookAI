@@ -23,11 +23,6 @@ namespace OutlookAI.Core.AddIn
     public sealed class DraftVersion
     {
         /// <param name="text">The draft above its signature: <see cref="ComposeDocument.ReadDraftText"/>.</param>
-        /// <param name="signature">The signature's text; empty for none.</param>
-        /// <param name="thread">The quoted mail's text; empty for none.</param>
-        /// <param name="selected">The part of the draft the request is about; null for all of it.</param>
-        /// <param name="files">The pictures and attachments of the mail; null when Claude does not get them.</param>
-        /// <param name="title">The mail's title; null when the request is not about it.</param>
         public DraftVersion(
             string? text, string? signature, string? thread, string? selected = null, IReadOnlyList<DraftSource>? files = null, DraftTitle? title = null)
         {
@@ -64,13 +59,11 @@ namespace OutlookAI.Core.AddIn
                 && HasTheTitleOf(now);
         }
 
-        /// <summary>Whether the title is that of <paramref name="now"/>.</summary>
         internal bool HasTheTitleOf(DraftVersion now)
         {
             return DraftTitle.Same(Title?.Now, now.Title?.Now);
         }
 
-        /// <summary>Whether the pictures and attachments are those of <paramref name="now"/>.</summary>
         internal bool HasTheFilesOf(DraftVersion now)
         {
             return DraftSource.AreTheSame(Files, now.Files);

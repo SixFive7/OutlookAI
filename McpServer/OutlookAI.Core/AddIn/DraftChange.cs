@@ -37,7 +37,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Whether it is in the quoted mail and not in the draft's own text.</summary>
         public bool InQuotedMail { get; }
 
-        /// <summary>Whether it is the mail's title.</summary>
         public bool InTitle { get; }
 
         /// <summary>What changed from one version of a draft to the next: the title, and whole lines at a time, first to last.</summary>

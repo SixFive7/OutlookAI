@@ -224,7 +224,6 @@ namespace OutlookAI.Core.AddIn
 
             internal ContentSource? Content { get; }
 
-            /// <summary>Why there is no content.</summary>
             internal string Why { get; }
 
             internal PictureView View { get; }

@@ -17,7 +17,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>An Office object: a pasted worksheet, document or other OLE object.</summary>
         EmbeddedObject,
 
-        /// <summary>A chart.</summary>
         Chart,
 
         /// <summary>Any other shape, in the line of text or beside it: SmartArt, a drawing canvas, an arrow, a text box.</summary>
@@ -75,7 +74,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>1-based position among the draft's objects as it was read - the N of its token; 0 before <see cref="Arrange"/>.</summary>
         public int Number { get; }
 
-        /// <summary>What it is.</summary>
         public DraftObjectKind Kind { get; }
 
         /// <summary>Its first document position.</summary>

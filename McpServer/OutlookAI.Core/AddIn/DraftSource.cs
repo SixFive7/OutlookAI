@@ -31,31 +31,25 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What the draft's text calls it, "picture:1", or the attachment's file name.</summary>
         public string Name { get; }
 
-        /// <summary>Whether it stands in the text.</summary>
         public bool InText { get; }
 
         /// <summary>The bytes of it; null when Outlook gives none, or when only the name goes.</summary>
         public ContentSource? Content { get; }
 
         /// <summary>Something in the text, by the picture that the draft shows of it.</summary>
-        /// <param name="name">Its name.</param>
         /// <param name="what">What it is, in one word: "picture", "chart".</param>
-        /// <param name="picture">The picture.</param>
         /// <param name="view">How the draft shows it.</param>
         public static DraftSource Object(string name, string what, ContentSource picture, PictureView view)
         {
             return new DraftSource(name, true, picture ?? throw new ArgumentNullException(nameof(picture)), view, picture.Length, what, "");
         }
 
-        /// <summary>An attachment.</summary>
         public static DraftSource Attachment(string name, ContentSource file)
         {
             return new DraftSource(name, false, file ?? throw new ArgumentNullException(nameof(file)), PictureView.Whole, file.Length, "", "");
         }
 
         /// <summary>One of which only the name goes.</summary>
-        /// <param name="name">Its name.</param>
-        /// <param name="inText">Whether it stands in the text.</param>
         /// <param name="size">Its size in bytes, or 0 when that is not known.</param>
         /// <param name="what">What it is: "mail".</param>
         /// <param name="why">Why only its name goes, in a few words.</param>
@@ -64,7 +58,6 @@ namespace OutlookAI.Core.AddIn
             return new DraftSource(name, inText, null, PictureView.Whole, size, what, why);
         }
 
-        /// <summary>The same one under another name.</summary>
         internal DraftSource Named(string name)
         {
             return name == Name ? this : new DraftSource(name, InText, Content, _view, _size, _what, _why);

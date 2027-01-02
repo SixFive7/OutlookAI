@@ -31,7 +31,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The words; null for a picture or a PDF.</summary>
         public string? Words { get; }
 
-        /// <summary>Whether it is a PDF.</summary>
         internal bool IsPdf
         {
             get { return _type == "document"; }
@@ -62,7 +61,6 @@ namespace OutlookAI.Core.AddIn
             return new ClaudeBlock(null, "image", content, mediaType);
         }
 
-        /// <summary>A PDF.</summary>
         public static ClaudeBlock Pdf(ContentSource content)
         {
             return new ClaudeBlock(null, "document", content, "application/pdf");

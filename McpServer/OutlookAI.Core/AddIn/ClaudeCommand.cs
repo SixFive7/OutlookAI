@@ -51,7 +51,6 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public const string ClaudeCodeDecides = "(claude-code)";
 
-        /// <summary>The effort of every request.</summary>
         public const string Effort = "max";
 
         /// <summary>The settings of a run, which outrank the person's own.</summary>

@@ -22,7 +22,6 @@ namespace OutlookAI.Core.AddIn
         // Written by TuningReconciler, which OutlookTuningService runs in the add-in; read by
         // HealthReporting.ReadTuningState for the tuning block of outlook_health.
 
-        /// <summary>The tuning key, under HKEY_CURRENT_USER.</summary>
         public const string TuningKeyPath = AppKeyPath + @"\Tuning";
 
         /// <summary>
@@ -116,7 +115,6 @@ namespace OutlookAI.Core.AddIn
         // What OutlookAI keeps about its registration in the AI apps. Each app's settings and record are under Clients,
         // below.
 
-        /// <summary>The MCP registration key, under HKEY_CURRENT_USER.</summary>
         public const string McpKeyPath = AppKeyPath + @"\Mcp";
 
         /// <summary>

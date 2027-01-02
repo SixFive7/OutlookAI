@@ -102,7 +102,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The status line, as high as its text: an error can say in five lines what to do about it.</summary>
         public Rectangle Status { get; }
 
-        /// <summary>The Stop button.</summary>
         public Rectangle Stop { get; }
 
         /// <summary>One quick button, in <see cref="QuickButtons"/>.</summary>
@@ -207,9 +206,6 @@ namespace OutlookAI.Core.AddIn
     /// <summary>The heights in the pane that do not follow from its width: the Designer's, at the scale the pane is drawn at.</summary>
     public readonly struct PaneHeights
     {
-        /// <param name="selectSignature">"Select the best signature".</param>
-        /// <param name="instruction">The group with the instruction.</param>
-        /// <param name="stop">The Stop button.</param>
         public PaneHeights(int selectSignature, int instruction, int stop)
         {
             SelectSignature = selectSignature;

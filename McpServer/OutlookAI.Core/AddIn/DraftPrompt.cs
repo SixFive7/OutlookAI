@@ -14,9 +14,6 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public sealed class EditTurn
     {
-        /// <param name="label">The instruction the edit ran with, verbatim.</param>
-        /// <param name="selected">The selection it was for; null for the whole draft.</param>
-        /// <param name="result">What Claude answered, which is what went into the draft.</param>
         public EditTurn(string label, string? selected, string result)
         {
             Label = label ?? "";

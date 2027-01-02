@@ -73,7 +73,6 @@ namespace OutlookAI.Core.AddIn
             _progress?.Invoke(detail);
         }
 
-        /// <summary>What it came to.</summary>
         internal ClaudeRun Run(string stderr, int? exitCode)
         {
             lock (_gate)
@@ -227,7 +226,6 @@ namespace OutlookAI.Core.AddIn
             return RegisterAiTool.IsProgram(path, FileName);
         }
 
-        /// <summary>Whether it has gone.</summary>
         internal bool HasExited
         {
             get { return _process.HasExited; }

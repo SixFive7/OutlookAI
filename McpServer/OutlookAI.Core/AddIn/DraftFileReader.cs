@@ -79,9 +79,6 @@ namespace OutlookAI.Core.AddIn
             return picture.Length == NotFetchedSize && picture.Hash() == NotFetchedHash;
         }
 
-        /// <summary>An attachment.</summary>
-        /// <param name="name">Its file name.</param>
-        /// <param name="file">Its content.</param>
         public DraftFile Attachment(string name, ContentSource file)
         {
             // The name decides on a mail and on what the kind is called.

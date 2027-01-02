@@ -26,11 +26,9 @@ namespace OutlookAI.Core.AddIn
             _last = now;
         }
 
-        /// <summary>How long it has been silent.</summary>
         public TimeSpan Silent { get; private set; }
 
         /// <summary>Looks at the clock; true when the silence has reached the limit.</summary>
-        /// <param name="now">The caller's running clock.</param>
         /// <param name="signOfLife">Whether anything came since the last look.</param>
         public bool Look(TimeSpan now, bool signOfLife)
         {

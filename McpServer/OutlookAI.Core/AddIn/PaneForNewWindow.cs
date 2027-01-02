@@ -72,7 +72,6 @@ namespace OutlookAI.Core.AddIn
                 Activated();
         }
 
-        /// <summary>The window has closed.</summary>
         public void Closed()
         {
             IsDone = true;

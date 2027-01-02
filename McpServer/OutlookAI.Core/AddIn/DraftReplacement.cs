@@ -7,9 +7,6 @@ namespace OutlookAI.Core.AddIn
     /// <summary>What a draft holds above its signature and the quoted mail: <see cref="ComposeDocument.ReadDraftContent"/>.</summary>
     public readonly struct DraftContent : IEquatable<DraftContent>
     {
-        /// <param name="text">The draft's text.</param>
-        /// <param name="objects">Its pictures and other objects.</param>
-        /// <param name="tables">Its tables.</param>
         public DraftContent(string? text, int objects, int tables)
         {
             Text = text ?? "";
@@ -17,13 +14,11 @@ namespace OutlookAI.Core.AddIn
             Tables = tables;
         }
 
-        /// <summary>The draft's text.</summary>
         public string Text { get; }
 
         /// <summary>Its pictures and other objects.</summary>
         public int Objects { get; }
 
-        /// <summary>Its tables.</summary>
         public int Tables { get; }
 
         /// <summary>Whether a new draft would replace anything a person or the AI put there.</summary>
@@ -32,19 +27,16 @@ namespace OutlookAI.Core.AddIn
             get { return Objects > 0 || Tables > 0 || !string.IsNullOrWhiteSpace(Text); }
         }
 
-        /// <inheritdoc/>
         public bool Equals(DraftContent other)
         {
             return Objects == other.Objects && Tables == other.Tables && string.Equals(Text, other.Text, StringComparison.Ordinal);
         }
 
-        /// <inheritdoc/>
         public override bool Equals(object? obj)
         {
             return obj is DraftContent other && Equals(other);
         }
 
-        /// <inheritdoc/>
         public override int GetHashCode()
         {
             return (Text ?? "").Length ^ (Objects << 8) ^ (Tables << 16);
@@ -83,7 +75,6 @@ namespace OutlookAI.Core.AddIn
             _stands = stands ?? Window;
         }
 
-        /// <summary>Whether the question stands.</summary>
         public bool IsAsking { get; private set; }
 
         /// <summary>One press; true when the action may run.</summary>

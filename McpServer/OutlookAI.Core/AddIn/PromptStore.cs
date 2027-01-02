@@ -26,7 +26,6 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         bool TryReadString(string subKey, string valueName, out string value);
 
-        /// <summary>Reads a DWORD value. False when absent or not a DWORD.</summary>
         bool TryReadDword(string subKey, string valueName, out int value);
 
         /// <summary>Creates the key if needed and writes a string value.</summary>
@@ -86,19 +85,16 @@ namespace OutlookAI.Core.AddIn
             return new PromptValidationResult(list);
         }
 
-        /// <summary>True when nothing was rejected and everything asked for was written.</summary>
         public bool Succeeded
         {
             get { return _errors.Count == 0; }
         }
 
-        /// <summary>Messages fit to show a user. Empty when <see cref="Succeeded"/>.</summary>
         public IList<string> Errors
         {
             get { return _errors; }
         }
 
-        /// <summary>All messages on separate lines; empty string when there are none.</summary>
         public string Message
         {
             get { return string.Join(Environment.NewLine, _errors); }
@@ -347,7 +343,6 @@ namespace OutlookAI.Core.AddIn
             }, "prompt section");
         }
 
-        /// <summary>Drops a section override, restoring the shipped text.</summary>
         public bool ResetSection(PromptSection section)
         {
             return Write(delegate
@@ -356,7 +351,6 @@ namespace OutlookAI.Core.AddIn
             }, "prompt section");
         }
 
-        /// <summary>Whether a section has a stored override whose text differs from the shipped one.</summary>
         public bool IsSectionCustomized(PromptSection section)
         {
             try
@@ -631,7 +625,8 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The prompt settings in HKCU. Static, because the pane, Settings and the mail server all need the same answer.
+    /// The one <see cref="PromptStoreCore"/> over HKCU, whose members these are. Static, because the pane, Settings and
+    /// the mail server all need the same answer.
     /// Nothing is there until the person changes something:
     /// <code>
     /// HKCU\Software\OutlookAI\Prompts
@@ -645,22 +640,16 @@ namespace OutlookAI.Core.AddIn
     /// </summary>
     public static class PromptStore
     {
-        /// <summary>Root key, under HKCU.</summary>
         public const string KeyPath = AddInServerContract.AppKeyPath + @"\Prompts";
 
-        /// <summary>Ordered button names, one per line. Absent means the shipped six.</summary>
         public const string ButtonsValueName = "Buttons";
 
-        /// <summary>Subkey of prompt overrides, one value per button name.</summary>
         public const string ButtonPromptsSubKey = "ButtonPrompts";
 
-        /// <summary>Subkey of section overrides, one value per <see cref="PromptSection"/>.</summary>
         public const string SectionsSubKey = "Sections";
 
-        /// <summary>Layout version value name.</summary>
         public const string SchemaVersionValueName = "SchemaVersion";
 
-        /// <summary>Current layout version.</summary>
         public const int SchemaVersion = 1;
 
         /// <summary>
@@ -671,61 +660,51 @@ namespace OutlookAI.Core.AddIn
 
         private static readonly PromptStoreCore _core = CreateCore();
 
-        /// <summary>The buttons to show, in order. Never throws; never empty unless the user emptied it.</summary>
         public static IList<PromptButton> GetButtons()
         {
             return _core.GetButtons();
         }
 
-        /// <summary>Checks a button set without writing anything.</summary>
         public static PromptValidationResult ValidateButtons(IEnumerable<PromptButton> buttons)
         {
             return _core.ValidateButtons(buttons);
         }
 
-        /// <summary>Stores the button set: order, the prompts that differ, and a prune of the rest.</summary>
         public static PromptValidationResult SaveButtons(IEnumerable<PromptButton> buttons)
         {
             return _core.SaveButtons(buttons);
         }
 
-        /// <summary>Drops one button's prompt override.</summary>
         public static bool ResetButtonPrompt(string name)
         {
             return _core.ResetButtonPrompt(name);
         }
 
-        /// <summary>Back to the six shipped buttons, dropping every override and custom button.</summary>
         public static bool RestoreDefaultButtons()
         {
             return _core.RestoreDefaultButtons();
         }
 
-        /// <summary>Whether the saved state of this button differs from what OutlookAI ships.</summary>
         public static bool IsButtonCustomized(string name)
         {
             return _core.IsButtonCustomized(name);
         }
 
-        /// <summary>The text to use for a section: the override if stored, otherwise the shipped text.</summary>
         public static string GetSection(PromptSection section)
         {
             return _core.GetSection(section);
         }
 
-        /// <summary>Stores an edited section; text equal to the shipped default deletes the override.</summary>
         public static bool SetSection(PromptSection section, string text)
         {
             return _core.SetSection(section, text);
         }
 
-        /// <summary>Drops a section override, restoring the shipped text.</summary>
         public static bool ResetSection(PromptSection section)
         {
             return _core.ResetSection(section);
         }
 
-        /// <summary>Whether a section has a stored override that differs from the shipped text.</summary>
         public static bool IsSectionCustomized(PromptSection section)
         {
             return _core.IsSectionCustomized(section);

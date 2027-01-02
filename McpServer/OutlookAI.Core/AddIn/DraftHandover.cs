@@ -60,7 +60,6 @@ namespace OutlookAI.Core.AddIn
             internal bool Whole { get; }
         }
 
-        /// <summary>Whether it was told of any.</summary>
         public bool HasAny
         {
             get { return _given.Count > 0; }

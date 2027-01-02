@@ -58,7 +58,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Why only its name goes, in a few words; null when its content goes.</summary>
         public string? OnlyName { get; }
 
-        /// <summary>A picture.</summary>
         public static DraftFile Picture(string name, bool inText, long size, ContentSource content, string mediaType, int width, int height, string what = "picture")
         {
             // Anthropic counts a picture in squares of 28 pixels.
@@ -93,7 +92,6 @@ namespace OutlookAI.Core.AddIn
             return new DraftFile(Name, InText, Size, Key, What, null, null, 0, 0, why);
         }
 
-        /// <summary>The same one under another name.</summary>
         internal DraftFile Named(string name)
         {
             return new DraftFile(name, InText, Size, Key, What, Content, Text, Pages, Weight, OnlyName);

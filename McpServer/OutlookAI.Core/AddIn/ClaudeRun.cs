@@ -49,7 +49,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The text, or the words for the person.</summary>
         public ClaudeAnswer Answer { get; }
 
-        /// <summary>Whether the caller stopped it.</summary>
         public bool Stopped { get; }
 
         /// <summary>What Claude Code said about using another model, or null.</summary>
@@ -58,7 +57,6 @@ namespace OutlookAI.Core.AddIn
         /// <summary>What Claude Code wrote to stderr, the first <see cref="ClaudeRunning.ErrorKept"/> characters of it.</summary>
         public string Error { get; }
 
-        /// <summary>What kind of trouble left it without an answer.</summary>
         public ClaudeTrouble Trouble { get; }
 
         /// <summary>

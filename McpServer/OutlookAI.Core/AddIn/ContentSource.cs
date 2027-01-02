@@ -29,7 +29,6 @@ namespace OutlookAI.Core.AddIn
             Length = length;
         }
 
-        /// <summary>Bytes in memory.</summary>
         public static ContentSource Of(byte[] bytes)
         {
             return new ContentSource(bytes ?? throw new ArgumentNullException(nameof(bytes)));
@@ -43,7 +42,6 @@ namespace OutlookAI.Core.AddIn
                 return new ContentSource(path, file.Length);
         }
 
-        /// <summary>How many bytes there are.</summary>
         public long Length { get; }
 
         /// <summary>Opens it for reading, from the start.</summary>

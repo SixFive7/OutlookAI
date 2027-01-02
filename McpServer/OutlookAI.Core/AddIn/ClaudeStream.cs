@@ -36,7 +36,6 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public string? RemovedMedia { get; private set; }
 
-        /// <summary>Whether the result document has come.</summary>
         public bool HasResult
         {
             get { return _result != null; }
@@ -238,13 +237,11 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Why there is none; null when there is one.</summary>
         public string? Error { get; }
 
-        /// <summary>An answer.</summary>
         public static ClaudeAnswer Of(string text)
         {
             return new ClaudeAnswer(text, null);
         }
 
-        /// <summary>No answer.</summary>
         public static ClaudeAnswer Failed(string error)
         {
             return new ClaudeAnswer(null, error);
