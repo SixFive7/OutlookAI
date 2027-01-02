@@ -76,6 +76,36 @@ public sealed class SearchAnswerOrRefusalTests
         Assert.Empty(service.Search(request).Hits);
     }
 
+    /// <summary>Some programs give the address of a sender without a name as the name too.</summary>
+    [Theory]
+    [InlineData("bob@example.com <bob@example.com>")]
+    [InlineData("Bob@Example.com <bob@example.com>")]
+    public void OneAddressTwiceInFrom_IsOneSender(string from)
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "an indexed invoice", Noon.AddHours(-1));
+        world.Put(inbox, "a new invoice");
+        using MailService service = world.Service();
+        SearchRequest request = Request();
+        request.From = from;
+        Assert.Equal(new[] { "a new invoice", "an indexed invoice" }, Subjects(service.Search(request)));
+    }
+
+    /// <summary>The index compares whole seconds, so a period that begins and ends within one would hold nothing there.</summary>
+    [Fact]
+    public void APeriodWithAPartOfASecond_HoldsTheWholeOfIt_InTheIndexAndInNewMail()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "an indexed invoice", Noon);
+        world.Put(inbox, "a new invoice", Noon);
+        world.PutIndexed(inbox, "an invoice a second later", Noon.AddSeconds(1));
+        using MailService service = world.Service();
+        SearchRequest request = Request();
+        request.AfterUtc = Noon;
+        request.BeforeUtc = Noon.AddMilliseconds(500);
+        Assert.Equal(new[] { "a new invoice", "an indexed invoice" }, Subjects(service.Search(request)).Order(StringComparer.Ordinal));
+    }
+
     private static void AssertRefusedUnasked(SearchRequest request, params string[] said)
     {
         SearchWorld world = OneDataFile(out _);

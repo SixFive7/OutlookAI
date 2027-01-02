@@ -49,6 +49,24 @@ public sealed class KeptHitsTests
         Assert.DoesNotContain("of any length", kept, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void WhatASearchDoesNotGive_IsNotKept()
+    {
+        SearchWorld world = SearchWorld.OneDataFile(out Folder inbox);
+        for (int i = 0; i < 3; i++)
+        {
+            world.PutIndexed(inbox, "an indexed invoice " + i, Noon.AddDays(-2).AddHours(-i));
+            world.Put(inbox, "a new invoice " + i, Noon.AddMinutes(-i));
+        }
+
+        using MailService service = world.Service();
+        HitSummary first = Assert.Single(service.Search(Request(top: 1)).Hits);
+        HitSummary second = Assert.Single(service.Search(Request(top: 1)).Hits);
+
+        Assert.Equal(("a new invoice 0", "a new invoice 0"), (first.Subject, second.Subject));
+        Assert.Equal(new[] { first.Id, second.Id }.Order(StringComparer.Ordinal), HitsOf(service).Keys.Cast<string>().Order(StringComparer.Ordinal));
+    }
+
     /// <summary>An id of a server that ended still stands in the chat, and the next server must not take it for one of its own.</summary>
     [Fact]
     public void AnIdOfAnotherServer_IsNotKnown()
@@ -85,9 +103,9 @@ public sealed class KeptHitsTests
         Assert.Equal(Enumerable.Range(1, 1_100).Select(n => own + n), ids);
     }
 
-    private static string KeptBy(MailService service)
-    {
-        object hits = typeof(MailService).GetField("_hits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
-        return string.Join("\n", ((IDictionary)hits).Values.Cast<object>().Select(h => JsonSerializer.Serialize(h, h.GetType())));
-    }
+    private static IDictionary HitsOf(MailService service) =>
+        (IDictionary)typeof(MailService).GetField("_hits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!;
+
+    private static string KeptBy(MailService service) =>
+        string.Join("\n", HitsOf(service).Values.Cast<object>().Select(h => JsonSerializer.Serialize(h, h.GetType())));
 }

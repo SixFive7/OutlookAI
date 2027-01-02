@@ -79,14 +79,32 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a mail read through Outlook matches or could match: what is not seen in it can stand in what Outlook
-        /// did not give of it, or only the index can say. A search may not pass over such a mail without a word.
+        /// Whether a mail read through Outlook matches or could match. A search may not pass over one that could without a word.
         /// </summary>
         public static bool MayMatch(ComMailBrief item, SearchWords? words, SearchIn searchIn, SearchWords? sender, SearchWords? recipient)
         {
-            return (MatchesWords(item, words, searchIn) != false || WordsMayBeUnread(item, searchIn))
-                && (MatchesSender(item, sender) != false || SenderMayBeUnread(item))
-                && (MatchesRecipient(item, recipient) != false || RecipientMayBeUnread(item));
+            return (HasWords(item, words, searchIn) & HasPeople(item, sender, recipient)) != false;
+        }
+
+        /// <summary>
+        /// <see cref="MatchesWords"/>, and null also where words that are not seen in the mail can stand in what Outlook did not
+        /// give of it.
+        /// </summary>
+        internal static bool? HasWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
+        {
+            return InWhatWasRead(MatchesWords(item, words, searchIn), WordsMayBeUnread(item, searchIn));
+        }
+
+        /// <summary>The same of its sender and its recipients.</summary>
+        internal static bool? HasPeople(ComMailBrief item, SearchWords? sender, SearchWords? recipient)
+        {
+            return InWhatWasRead(MatchesSender(item, sender), SenderMayBeUnread(item))
+                & InWhatWasRead(MatchesRecipient(item, recipient), RecipientMayBeUnread(item));
+        }
+
+        private static bool? InWhatWasRead(bool? matches, bool mayBeUnread)
+        {
+            return matches == false && mayBeUnread ? null : matches;
         }
 
         private static bool WordsMayBeUnread(ComMailBrief item, SearchIn searchIn)

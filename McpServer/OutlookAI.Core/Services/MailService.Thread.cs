@@ -41,6 +41,7 @@ namespace OutlookAI.Core.Services
         public ThreadOutcome Thread(string? conversationId, string? id, string? storeId, int top = ThreadTopDefault, string? heldBackCode = null)
         {
             top = Math.Clamp(top, 1, ThreadTopCap);
+            conversationId = string.IsNullOrWhiteSpace(conversationId) ? null : conversationId!.Trim();
             if (conversationId == null && id == null)
             {
                 throw new ArgumentException("Provide conversation_id (from a hit) or id (a hit id / EntryID).");
@@ -122,21 +123,16 @@ namespace OutlookAI.Core.Services
 
             // proven.AsTheyWere is not passed on: an edit gives a mail new words and no other conversation. The newest survive
             // the cap, and the answer reads oldest first.
-            List<HitSummary> hits = indexed
-                .Select(hit => (Received: hit.DateReceivedUtc, Register: (Func<HitSummary>)(() => RegisterIndexHit(hit, SnippetCharsDefault))))
-                .Concat(added.Select(item => (
-                    Received: item.ReceivedTime,
-                    Register: (Func<HitSummary>)(() => RegisterLiveHit(item, SnippetCharsDefault, walked.Contains(item) ? "com" : "live")))))
-                .OrderByDescending(member => member.Received ?? DateTime.MinValue)
-                .Take(top)
+            List<HitSummary> hits = Newest(indexed, added, top, SnippetCharsDefault, item => walked.Contains(item) ? "com" : "live")
                 .Reverse()
-                .Select(member => member.Register())
+                .Select(register => register())
                 .ToList();
 
             string? onlyStore = storeId == null ? null : request.ScopeStoreName;
             List<string> advice = new List<string>(proven.CameBack.Select(SearchRefusalTexts.BackInSearches));
             advice.AddRange(proven.StandingApart);
-            advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, walk?.StoreDisplayName));
+            bool another = walk != null && !string.Equals(walk.StoreEntryId, request.ScopeStoreEntryId, StringComparison.OrdinalIgnoreCase);
+            advice.AddRange(DescribeThreadScope(conversationId == null, onlyStore, storeId, another ? walk : null));
             advice.AddRange(SearchRefusalTexts.OfWaitingMailInAConversation(
                 proven.WaitingInDoubt.Select(m => m.CreatedTime).ToList(), proven.WaitingNotRead, cameIn.Any(WaitsToBeSent)));
 
@@ -382,7 +378,7 @@ namespace OutlookAI.Core.Services
         /// Which mailboxes the answer is about, where that is not simply all of them. None of these is a gap: a mailbox
         /// the caller chose is all that was asked for.
         /// </summary>
-        internal static IEnumerable<string> DescribeThreadScope(bool withoutConversationId, string? onlyStore, string? walkedStore)
+        private IEnumerable<string> DescribeThreadScope(bool withoutConversationId, string? onlyStore, string? storeId, ComConversation? inAnother)
         {
             if (withoutConversationId)
             {
@@ -391,10 +387,13 @@ namespace OutlookAI.Core.Services
 
             if (onlyStore != null)
             {
-                yield return "Only '" + onlyStore + "' was read"
-                    + (string.IsNullOrEmpty(walkedStore) || string.Equals(walkedStore, onlyStore, StringComparison.OrdinalIgnoreCase)
+                // Two mailboxes can have one name.
+                bool alike = string.Equals(inAnother?.StoreDisplayName, onlyStore, StringComparison.OrdinalIgnoreCase);
+                string Named(string store, string? id) => "'" + store + "'" + (alike ? " (store_id " + id + ")" : string.Empty);
+                yield return "Only " + Named(onlyStore, storeId) + " was read"
+                    + (string.IsNullOrEmpty(inAnother?.StoreDisplayName)
                         ? string.Empty
-                        : ", and what Outlook itself has of this conversation in '" + walkedStore + "'")
+                        : ", and what Outlook itself has of this conversation in " + Named(inAnother!.StoreDisplayName!, StoreIdForEntries(inAnother.StoreEntryId, null)))
                     + ". Call thread without store_id for its mails in every mailbox.";
             }
         }

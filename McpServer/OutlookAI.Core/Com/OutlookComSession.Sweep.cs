@@ -545,9 +545,9 @@ namespace OutlookAI.Core.Com
         /// The moment from which a store is checked: its own, or <paramref name="fallbackUtc"/> when it has none.
         /// </summary>
         public static DateTime WindowFor(
-            IReadOnlyDictionary<string, DateTime> windows, string storeEntryId, DateTime fallbackUtc)
+            IReadOnlyDictionary<string, DateTime>? windows, string? storeEntryId, DateTime fallbackUtc)
         {
-            return storeEntryId != null && windows.TryGetValue(storeEntryId, out DateTime since)
+            return storeEntryId != null && windows != null && windows.TryGetValue(storeEntryId, out DateTime since)
                 ? since
                 : fallbackUtc;
         }

@@ -124,6 +124,23 @@ public sealed class TwoMailboxesOfOneNameTests
             hits.Select(h => (h.StoreId!, h.Source)).OrderBy(h => h.Source, StringComparer.Ordinal));
     }
 
+    /// <summary>The mail that was named brings what Outlook has beside it, and the name alone does not say that this is another mailbox.</summary>
+    [Fact]
+    public void AThreadOfOne_FromAMailOfTheOther_SaysWhichTwoWereRead()
+    {
+        SearchWorld world = TwoArchives(out Mailbox one, out Mailbox two);
+        Mail asked = world.PutIndexed(one["Inbox"], "the question", conversation: "conv-1");
+        world.PutIndexed(two["Inbox"], "the answer", Noon.AddMinutes(1), conversation: "conv-1");
+        using MailService service = world.Service();
+
+        ThreadOutcome outcome = service.Thread(null, asked.EntryId, two.Id);
+
+        Assert.Equal(new[] { ("the question", one.Id), ("the answer", two.Id) }, outcome.Hits.Select(h => (h.Subject!, h.StoreId!)));
+        Assert.StartsWith(
+            "Only '" + Name + "' (store_id " + two.Id + ") was read, and what Outlook itself has of this conversation in '" + Name + "' (store_id " + one.Id + ").",
+            Assert.Single(outcome.Advice!), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheListOfMailboxes_SaysOfEachWhetherTheIndexHoldsIt()
     {

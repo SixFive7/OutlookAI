@@ -1104,7 +1104,7 @@ internal sealed class SearchWorld
                 .Take(maxRows)
                 .Select(r => Row(
                     ("System.ItemUrl", r.Url), ("System.Kind", r.Kind == null ? null : new[] { r.Kind }), ("System.Subject", r.Mail.Subject),
-                    ("System.Size", (decimal)r.Mail.Size), ("System.Message.DateReceived", r.ReceivedUtc), ("System.IsRead", true), ("System.Message.HasAttachments", r.Mail.HasAttachments),
+                    ("System.Size", (decimal)r.Mail.Size), ("System.Message.DateReceived", r.Mail.CameInUtc), ("System.IsRead", true), ("System.Message.HasAttachments", r.Mail.HasAttachments),
                     ("System.Message.ConversationID", r.Mail.Conversation), ("System.Search.AutoSummary", r.Mail.Body)))
                 .ToList();
         }

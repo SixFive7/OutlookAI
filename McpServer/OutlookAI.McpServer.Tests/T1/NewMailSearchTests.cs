@@ -125,6 +125,26 @@ public sealed class NewMailSearchTests
         Assert.Empty(service.Search(Request()).Hits);
     }
 
+    /// <summary>A mail can be very long. Its names are read once for the words and once for the recipient, whatever else is asked of it.</summary>
+    [Fact]
+    public void WhatWasReadOfAMail_IsComparedOnce()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        CountedList<string> recipients = new("Carol");
+        world.Put(inbox, "the invoice", attachments: true, fields: new ComSearchFields(
+            null, null, recipients, null, null, senderAddressesKnown: true, recipientsComplete: true, recipientAddressesKnown: true, attachmentsComplete: true,
+            othersComplete: true));
+        using MailService service = world.Service();
+        SearchRequest request = Request();
+        request.To = "carol";
+
+        SearchOutcome outcome = service.Search(request);
+
+        Assert.Equal("the invoice", Assert.Single(outcome.Hits).Subject);
+        Assert.Contains(outcome.Advice!, text => text.Contains("attachment", StringComparison.Ordinal));
+        Assert.Equal(2, recipients.TimesRead);
+    }
+
     /// <summary>The entry from before the mail was moved out is known as left over and is no hit, so it does not say that the mail was searched.</summary>
     [Fact]
     public void ANewMailThatWasMovedOutAndBack_IsNotTakenForSearchedByItsOldEntry()

@@ -98,6 +98,22 @@ public sealed class ThreadAnswerOrRefusalTests
         AssertMembers(service.Thread(null, mail.EntryId, alice.Mailbox.Id), 1);
     }
 
+    /// <summary>A space came along when the ID was copied. The member only Outlook has is held against the ID too.</summary>
+    [Fact]
+    public void AConversationIdWithSpacesAroundIt_IsThatId()
+    {
+        SearchWorld world = TwoMailboxes(out Folder alice, out _);
+        Member(world, alice, 1);
+        Member(world, alice, 2, indexed: false);
+        using MailService service = world.Service();
+
+        ThreadOutcome outcome = service.Thread(" " + Talk + " ", null, null);
+
+        AssertMembers(outcome, 1, 2);
+        Assert.Equal(Talk, outcome.ConversationId);
+        Assert.Throws<ArgumentException>(() => service.Thread(" ", null, null));
+    }
+
     [Fact]
     public void ARawEntryId_HasTheIndexAskedToo_SoAMemberInAnotherMailboxIsFound()
     {

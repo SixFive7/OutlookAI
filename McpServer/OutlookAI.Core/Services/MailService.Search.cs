@@ -34,6 +34,10 @@ namespace OutlookAI.Core.Services
             }
 
             RefuseWhatNoMailFits(request);
+
+            // The index compares whole seconds. A part of one makes the period longer, so that no mail in it is left out.
+            request.AfterUtc = SecondOf(request.AfterUtc);
+            request.BeforeUtc = SecondOf(request.BeforeUtc?.AddTicks(TimeSpan.TicksPerSecond - 1));
             using HeldBackOnce.Attempt attempt = _heldBack.Begin(request.HeldBackCode, RequestToken());
             request.Attempt = attempt;
             return WaitingForWhatComes(() => SearchNow(request));
@@ -52,7 +56,8 @@ namespace OutlookAI.Core.Services
                     + "after=2026-07-01 and before=2026-07-02.");
             }
 
-            if (request.From != null && Address.Matches(request.From).Count > 1)
+            // One address twice is one sender: some programs give the address for the name as well.
+            if (request.From != null && Address.Matches(request.From).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
             {
                 throw new ArgumentException(
                     "from takes one sender, and every word in it has to be the sender's: a mail from either of these addresses "
@@ -118,25 +123,10 @@ namespace OutlookAI.Core.Services
             UseOutlookStoreNames(indexResult.Hits, proven.ByTheIndex?.Mailboxes);
             string? notOnThisPc = GoThrough(request, proven);
 
-            bool truncated = indexResult.Hits.Count > top;
-            List<HitSummary> summaries = new List<HitSummary>(Math.Min(indexResult.Hits.Count, top));
-            foreach (IndexHit hit in indexResult.Hits)
-            {
-                if (summaries.Count >= top)
-                {
-                    break; // The over-fetched row is evidence, not a result.
-                }
-
-                summaries.Add(RegisterIndexHit(hit, snippetChars));
-            }
-
             IReadOnlyList<ComMailBrief> freshOnly = FreshMerge.SelectFreshOnly(
                 proven.NewMail, indexResult.Hits, out int duplicates, proven.ReadFromOutlook);
-            foreach (ComMailBrief item in freshOnly)
-            {
-                summaries.Add(RegisterLiveHit(item, snippetChars));
-            }
-
+            List<HitSummary> summaries = Newest(indexResult.Hits, freshOnly, top, snippetChars, _ => "live").Select(register => register()).ToList();
+            bool truncated = indexResult.Hits.Count + freshOnly.Count > top;
             SweepInfo? sweep = proven.Sweep;
             if (sweep != null)
             {
@@ -150,13 +140,6 @@ namespace OutlookAI.Core.Services
             if (proven.NewMailWithAttachments > 0)
             {
                 advice.Add(SearchRefusalTexts.AttachmentTextNotSearched(proven.NewMailWithAttachments, proven.AttachmentsPassedOver, proven.AttachmentsSoon));
-            }
-
-            SortNewestFirst(summaries);
-            if (summaries.Count > top)
-            {
-                summaries.RemoveRange(top, summaries.Count - top);
-                truncated = true;
             }
 
             if (truncated)
@@ -284,18 +267,21 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static string HowToGetTheRest(IReadOnlyList<HitSummary> newest, int top)
         {
-            static DateTime? SecondOf(HitSummary hit) =>
-                hit.ReceivedUtc is DateTime at ? new DateTime(at.Ticks - (at.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc) : (DateTime?)null;
-
-            DateTime? last = SecondOf(newest[newest.Count - 1]);
+            DateTime? last = SecondOf(newest[newest.Count - 1].ReceivedUtc);
             string most = SearchTopCap.ToString(CultureInfo.InvariantCulture);
             return "These are the newest " + top.ToString(CultureInfo.InvariantCulture) + " hits (top, at most " + most + "), and more match. "
-                + (last == null || last == SecondOf(newest[0])
+                + (last == null || last == SecondOf(newest[0].ReceivedUtc)
                     ? "before does not reach the rest, which can have the same moment as these, or none: raise top, or narrow with more words, "
                         + "store_id, folder_id or from."
                     : "For the older ones pass before=" + last.Value.AddSeconds(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
                         + ". That gives the hits of the last second again, because not all of them may have fitted: pass over the ones you have. "
                         + "Or narrow with store_id, folder_id, from or after.");
+        }
+
+        /// <summary>The second a moment is in; null for none.</summary>
+        private static DateTime? SecondOf(DateTime? moment)
+        {
+            return moment?.AddTicks(-(moment.Value.Ticks % TimeSpan.TicksPerSecond));
         }
 
         /// <summary>
@@ -429,24 +415,10 @@ namespace OutlookAI.Core.Services
             };
         }
 
-        /// <summary>From when on the check of recent mail reads, for each mailbox.</summary>
-        private sealed class SweepWindowPlan
-        {
-            /// <summary>
-            /// The start for a mailbox of which the index has no newest mail, before the safety margin.
-            /// </summary>
-            internal DateTime FallbackBaseUtc { get; set; }
-
-            /// <summary>
-            /// The start for each mailbox, by its entry id, before the safety margin; null when no mailbox has one of
-            /// its own.
-            /// </summary>
-            internal Dictionary<string, DateTime>? PerStoreBaseUtc { get; set; }
-        }
-
         /// <summary>
-        /// For each mailbox its own window, from its own newest mail in the index. <paramref name="staleness"/> is the
-        /// newest mail of the mailbox that was named, or of the whole profile when none was.
+        /// For each mailbox, by its entry id, its own window, from its own newest mail in the index.
+        /// <paramref name="fallbackUtc"/> is the start for the others. <paramref name="staleness"/> is the newest mail of the mailbox
+        /// that was named, or of the whole profile when none was. Each start is <see cref="SweepSafetyMargin"/> earlier than that mail.
         /// <para>
         /// One window for the whole profile would start at the newest mail of the busiest mailbox, and what a slower
         /// one lacks before that would be missing without a word. Asking for each mailbox took 14 to 21 ms.
@@ -456,28 +428,26 @@ namespace OutlookAI.Core.Services
         /// costs time, which the cap for each folder bounds, and too narrow loses mail.
         /// </para>
         /// </summary>
-        private SweepWindowPlan ResolveSweepWindows(SearchRequest request, IndexStalenessReport staleness)
+        private Dictionary<string, DateTime> ResolveSweepWindows(SearchRequest request, IndexStalenessReport staleness, out DateTime fallbackUtc)
         {
-            DateTime emptyIndexBase = DateTime.UtcNow - EmptyIndexSweepWindow;
-            SweepWindowPlan plan = new SweepWindowPlan();
+            Dictionary<string, DateTime> windows = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            fallbackUtc = DateTime.UtcNow - EmptyIndexSweepWindow - SweepSafetyMargin;
+            if (!staleness.NewestIndexedReceivedUtc.HasValue)
+            {
+                // No mail of it in the index, as on a PC where Windows Search never indexed Outlook.
+                return windows;
+            }
 
             if (request.ScopeStoreName != null)
             {
                 // This mailbox was asked about already. Its entry says that the index has mail of it.
-                plan.FallbackBaseUtc = staleness.NewestIndexedReceivedUtc ?? emptyIndexBase;
-                if (staleness.NewestIndexedReceivedUtc is DateTime newest && request.ScopeStoreEntryId is string scopedTo)
+                fallbackUtc = staleness.NewestIndexedReceivedUtc.Value - SweepSafetyMargin;
+                if (request.ScopeStoreEntryId is string scopedTo)
                 {
-                    plan.PerStoreBaseUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { [scopedTo] = newest };
+                    windows[scopedTo] = fallbackUtc;
                 }
 
-                return plan;
-            }
-
-            plan.FallbackBaseUtc = emptyIndexBase;
-            if (!staleness.NewestIndexedReceivedUtc.HasValue)
-            {
-                // No mail of any mailbox in the index, as on a PC where Windows Search never indexed Outlook.
-                return plan;
+                return windows;
             }
 
             try
@@ -493,8 +463,7 @@ namespace OutlookAI.Core.Services
                         continue;
                     }
 
-                    plan.PerStoreBaseUtc ??= new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                    plan.PerStoreBaseUtc[storeEntryId] = newest.Min()!.Value;
+                    windows[storeEntryId] = newest.Min()!.Value - SweepSafetyMargin;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -503,7 +472,7 @@ namespace OutlookAI.Core.Services
                 // slow index into no answer at all.
             }
 
-            return plan;
+            return windows;
         }
 
         /// <summary>
@@ -523,18 +492,7 @@ namespace OutlookAI.Core.Services
             SweepInfo info = new SweepInfo();
             NewMailCheck check = new NewMailCheck(info);
 
-            SweepWindowPlan windows = ResolveSweepWindows(request, staleness);
-            DateTime baseGapStart = windows.FallbackBaseUtc - SweepSafetyMargin;
-
-            Dictionary<string, DateTime>? perStoreBase = null;
-            if (windows.PerStoreBaseUtc != null)
-            {
-                perStoreBase = new Dictionary<string, DateTime>(windows.PerStoreBaseUtc.Count, StringComparer.OrdinalIgnoreCase);
-                foreach (KeyValuePair<string, DateTime> entry in windows.PerStoreBaseUtc)
-                {
-                    perStoreBase[entry.Key] = entry.Value - SweepSafetyMargin;
-                }
-            }
+            Dictionary<string, DateTime> perStoreBase = ResolveSweepWindows(request, staleness, out DateTime baseGapStart);
 
             // All the time the index may lack, whatever period the search asks for: the numbers of a folder come out
             // only with every mail the index lacks. The period is a filter on the mails below.
@@ -580,7 +538,7 @@ namespace OutlookAI.Core.Services
             info.ElapsedMs = stopwatch.ElapsedMilliseconds;
             ApplySweepCounters(info, sweepResult);
 
-            check.Read = NewMailRead.Of(sweepResult, store => WindowOf(store, perStoreBase, baseGapStart));
+            check.Read = NewMailRead.Of(sweepResult, store => OutlookComSession.WindowFor(perStoreBase, store, baseGapStart));
             check.DraftsNotRead.UnionWith(sweepResult.DraftsNotRead);
 
             // Of the mailboxes that were read. The planned start assumes that some mailbox needs the widest window, and
@@ -618,14 +576,14 @@ namespace OutlookAI.Core.Services
                     info.ItemsBodyCapped = (info.ItemsBodyCapped ?? 0) + 1;
                 }
 
-                bool? isAsked = isMember != null ? isMember(item) : IsAsked(item, request, words, sender, recipient);
+                bool? butForTheWords = isMember != null ? isMember(item) : PassesFilters(item, request, sender, recipient);
+                bool? isAsked = butForTheWords == false ? false : butForTheWords & FreshMerge.HasWords(item, words, request.SearchIn);
                 if (isAsked != false)
                 {
                     (isAsked == true ? check.Matching : check.Doubtful).Add(item);
                 }
 
-                if (words != null && request.SearchIn != SearchIn.SubjectOnly && item.HasAttachments != false
-                    && IsAsked(item, request, null, sender, recipient) != false)
+                if (words != null && request.SearchIn != SearchIn.SubjectOnly && item.HasAttachments != false && butForTheWords != false)
                 {
                     check.WithAttachments.Add(item);
                 }
@@ -633,44 +591,35 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a search is after this mail; null when what was read of it does not say. A mail that one filter
-        /// rules out is no hit, whatever could not be read of it.
+        /// Whether this mail passes all that a search asks beside its words; null when what was read of it does not say. One
+        /// filter that rules it out is enough, whatever could not be read of it.
         /// </summary>
-        private static bool? IsAsked(ComMailBrief item, SearchRequest request, SearchWords? words, SearchWords? sender, SearchWords? recipient)
+        private static bool? PassesFilters(ComMailBrief item, SearchRequest request, SearchWords? sender, SearchWords? recipient)
         {
+            static bool? Passes(bool asked, bool read, bool passes) => !asked ? true : read ? passes : (bool?)null;
             DateTime? receivedUtc = item.ReceivedTime;
-            if (!FreshMerge.MayMatch(item, words, request.SearchIn, sender, recipient)
-                || (request.BeforeUtc.HasValue && receivedUtc >= request.BeforeUtc.Value)
-                || (request.AfterUtc.HasValue && receivedUtc < request.AfterUtc.Value)
-                || (request.UnreadOnly == true && item.IsRead == true)
-                || (request.HasAttachments.HasValue && item.HasAttachments.HasValue && item.HasAttachments != request.HasAttachments))
-            {
-                return false;
-            }
-
-            bool everythingWasRead = !((request.BeforeUtc.HasValue || request.AfterUtc.HasValue) && receivedUtc == null)
-                && !(request.UnreadOnly == true && item.IsRead == null)
-                && !(request.HasAttachments.HasValue && item.HasAttachments == null);
-            return everythingWasRead
-                && FreshMerge.MatchesWords(item, words, request.SearchIn) == true
-                && FreshMerge.MatchesSender(item, sender) == true
-                && FreshMerge.MatchesRecipient(item, recipient) == true
-                ? true
-                : (bool?)null;
+            return Passes(request.BeforeUtc.HasValue, receivedUtc.HasValue, receivedUtc < request.BeforeUtc)
+                & Passes(request.AfterUtc.HasValue, receivedUtc.HasValue, receivedUtc >= request.AfterUtc)
+                & Passes(request.UnreadOnly == true, item.IsRead.HasValue, item.IsRead == false)
+                & Passes(request.HasAttachments.HasValue, item.HasAttachments.HasValue, item.HasAttachments == request.HasAttachments)
+                & FreshMerge.HasPeople(item, sender, recipient);
         }
 
         /// <summary>
-        /// Puts the hits of the index and those of the recent mail into one order: the newest first, and last what has
-        /// no date.
+        /// The newest <paramref name="top"/> of the index's hits and the mail Outlook gave beside them, the newest first and last
+        /// what has no date. Each is a function that makes the hit: the server remembers every hit that was made, so none is made
+        /// that is not given.
         /// </summary>
-        public static void SortNewestFirst(List<HitSummary> summaries)
+        private IEnumerable<Func<HitSummary>> Newest(
+            IReadOnlyList<IndexHit> indexed, IReadOnlyList<ComMailBrief> read, int top, int snippetChars, Func<ComMailBrief, string> sourceOf)
         {
-            if (summaries == null)
-            {
-                throw new ArgumentNullException(nameof(summaries));
-            }
-
-            summaries.Sort((a, b) => DateTime.Compare(b.ReceivedUtc ?? DateTime.MinValue, a.ReceivedUtc ?? DateTime.MinValue));
+            return indexed
+                .Select(hit => (Received: hit.DateReceivedUtc, Make: (Func<HitSummary>)(() => RegisterIndexHit(hit, snippetChars))))
+                .Concat(read.Select(item => (
+                    Received: item.ReceivedTime, Make: (Func<HitSummary>)(() => RegisterLiveHit(item, snippetChars, sourceOf(item))))))
+                .OrderByDescending(hit => hit.Received)
+                .Take(top)
+                .Select(hit => hit.Make);
         }
 
         /// <summary>
@@ -679,19 +628,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public static DateTime WidestWindow(DateTime fallbackUtc, IReadOnlyDictionary<string, DateTime>? perStoreUtc)
         {
-            DateTime widest = fallbackUtc;
-            if (perStoreUtc != null)
-            {
-                foreach (KeyValuePair<string, DateTime> entry in perStoreUtc)
-                {
-                    if (entry.Value < widest)
-                    {
-                        widest = entry.Value;
-                    }
-                }
-            }
-
-            return widest;
+            return (perStoreUtc?.Values ?? Array.Empty<DateTime>()).Append(fallbackUtc).Min();
         }
 
         /// <summary>
@@ -708,25 +645,7 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(result));
             }
 
-            DateTime? widest = null;
-            foreach (string store in result.StoresRead)
-            {
-                DateTime window = WindowOf(store, perStoreUtc, fallbackUtc);
-                if (widest == null || window < widest.Value)
-                {
-                    widest = window;
-                }
-            }
-
-            return widest;
-        }
-
-        /// <summary>
-        /// From when on a mailbox was read: its own start, by its entry id, or the one for every mailbox without.
-        /// </summary>
-        private static DateTime WindowOf(string? storeEntryId, IReadOnlyDictionary<string, DateTime>? perStoreUtc, DateTime fallbackUtc)
-        {
-            return storeEntryId != null && perStoreUtc != null && perStoreUtc.TryGetValue(storeEntryId, out DateTime since) ? since : fallbackUtc;
+            return result.StoresRead.Min(store => (DateTime?)OutlookComSession.WindowFor(perStoreUtc, store, fallbackUtc));
         }
 
         /// <summary>The OlSearchScope value for a scope of show_search_results. Outlook takes all four.</summary>
