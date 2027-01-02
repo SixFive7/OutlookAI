@@ -277,7 +277,10 @@ namespace OutlookAI.Core.Com
 
         private static string? AddressOrName(object account) => AddressOf(account) ?? NameOf(account);
 
-        /// <summary>Every name an account can stand under in the From of its own mail.</summary>
+        /// <summary>
+        /// Every name and address an account can stand under in the From of its own mail. The address Outlook has for its user can be
+        /// another one than the account's, as with an alias.
+        /// </summary>
         private static IReadOnlyCollection<string> NamesOf(object? account)
         {
             if (account == null)
@@ -287,12 +290,14 @@ namespace OutlookAI.Core.Com
 
             dynamic mine = account;
             object? user = ComObjects.TryRead(() => (object?)mine.CurrentUser, out object? read) ? read : null;
+            ComRecipientInfo? known = user == null ? null : MailRecipients.ReadOne(user);
             string?[] names =
             {
                 TryGetString(() => (string?)mine.SmtpAddress),
                 TryGetString(() => (string?)mine.DisplayName),
                 TryGetString(() => (string?)mine.UserName),
-                user == null ? null : TryGetString(() => (string?)((dynamic)user).Name),
+                known?.Name,
+                known?.Address,
             };
             Release(user);
             return names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).ToList();

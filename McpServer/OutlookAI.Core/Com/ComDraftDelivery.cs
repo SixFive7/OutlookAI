@@ -14,6 +14,8 @@ namespace OutlookAI.Core.Com
     /// </summary>
     public sealed class ComDraftDelivery
     {
+        /// <summary>The name in From, as <see cref="Unread"/> says it.</summary>
+        internal const string NameInFrom = "the name in From";
         /// <summary>A draft that says nothing of the kind.</summary>
         public static readonly ComDraftDelivery Plain = new ComDraftDelivery();
 
@@ -35,7 +37,9 @@ namespace OutlookAI.Core.Com
             Unread = unread ?? Array.Empty<string>();
         }
 
-        /// <summary>The name in the draft's own From that is not the sending account's; null for none.</summary>
+        /// <summary>
+        /// Who stands in the draft's own From when that is not the sending account, as a person writes a recipient; null for none.
+        /// </summary>
         public string? OnBehalfOf { get; }
 
         /// <summary>Where the answers go, each as a person writes an address. Empty when they go to the sender.</summary>
@@ -59,8 +63,9 @@ namespace OutlookAI.Core.Com
         /// thread.
         /// </summary>
         /// <param name="ownNames">
-        /// Gives what the sending account goes by. Outlook can have one of those in the draft's From too, and then the mail is
-        /// sent on behalf of nobody else. Asked only when there is a name, because it can take a look in the address book.
+        /// Gives the names and addresses the sending account goes by. Outlook can have one of those in the draft's From too, and
+        /// then the mail is sent on behalf of nobody else. Two mailboxes can have one name, so where the draft has an address,
+        /// only that one counts. Asked only when there is a name, because it can take a look in the address book.
         /// </param>
         /// <param name="pcZone">The zone Outlook gives the time in, which is the PC's.</param>
         internal static ComDraftDelivery Read(object mail, Func<IReadOnlyCollection<string>> ownNames, TimeZoneInfo pcZone)
@@ -78,12 +83,13 @@ namespace OutlookAI.Core.Com
                 return default;
             }
 
-            string? from = Of<string>("the name in From", () => (string?)item.SentOnBehalfOfName)?.Trim();
+            string? from = Of<string>(NameInFrom, () => (string?)item.SentOnBehalfOfName)?.Trim();
             if (!string.IsNullOrEmpty(from))
             {
                 IReadOnlyCollection<string> own = ownNames();
                 string? address = ComObjects.TryGetString(() => ComObjects.GetProperty(mail, OutlookComSession.FromAddressColumn) as string);
-                from = own.Contains(from, StringComparer.OrdinalIgnoreCase) || own.Contains(address, StringComparer.OrdinalIgnoreCase) ? null : from;
+                address = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
+                from = own.Contains(address ?? from, StringComparer.OrdinalIgnoreCase) ? null : Written(from, address);
             }
 
             List<ComRecipientInfo> replyTo = MailRecipients.ReadReplyTo(mail, out bool replyToRead);
@@ -94,7 +100,7 @@ namespace OutlookAI.Core.Com
 
             return new ComDraftDelivery(
                 string.IsNullOrEmpty(from) ? null : from,
-                replyTo.Select(Written).ToList(),
+                replyTo.Select(who => Written(who.Name, who.Address)).ToList(),
                 ComDateValue.FromItemValue(Of<DateTime?>("its delivery time", () => TimeOrNone((DateTime)item.DeferredDeliveryTime)), pcZone),
                 Of<bool?>("whether it asks for a read receipt", () => (bool)item.ReadReceiptRequested) ?? false,
                 Of<bool?>("whether it asks for a delivery receipt", () => (bool)item.OriginatorDeliveryReportRequested) ?? false,
@@ -103,10 +109,12 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>A recipient as a person writes one.</summary>
-        internal static string Written(ComRecipientInfo who) =>
-            who.Name == null || who.Address == null || string.Equals(who.Name, who.Address, StringComparison.OrdinalIgnoreCase)
-                ? who.Address ?? who.Name ?? "somebody Outlook does not name"
-                : who.Name + " <" + who.Address + ">";
+        internal static string Written(ComRecipientInfo who) => Written(who.Name, who.Address);
+
+        private static string Written(string? name, string? address) =>
+            name == null || address == null || string.Equals(name, address, StringComparison.OrdinalIgnoreCase)
+                ? address ?? name ?? "somebody Outlook does not name"
+                : name + " <" + address + ">";
 
         /// <summary>Outlook gives the year 4501 for a time that is not set.</summary>
         private static DateTime? TimeOrNone(DateTime time) => time.Year >= 4501 ? (DateTime?)null : time;
