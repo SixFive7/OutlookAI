@@ -112,6 +112,47 @@ public sealed class OutlookLivenessPolicyTests
         Assert.Equal(0, ComHostPolicy.RetryAfterSecondsFor(LivenessVerdict.Proceed, 0));
     }
 
+    // -------------------------------------------------------------- what Windows says of its windows
+
+    private static OutlookUiWindow Window(int process, bool hung = false, bool hiddenMain = false, int handle = 0)
+    {
+        return new OutlookUiWindow((IntPtr)(handle == 0 ? process : handle), process, threadId: process + 1, hiddenMain, hung, isVisible: !hiddenMain);
+    }
+
+    /// <summary>
+    /// "Not running" would start an Outlook, and a process without windows that had them counts as closing, which lets go of it.
+    /// A look that failed says neither: it counts as starting, which the caller looks at again.
+    /// </summary>
+    [Fact]
+    public void ALookThatFailed_SaysNothingOfAnyOutlook_AndIsTakenAgain()
+    {
+        Assert.Equal(
+            (OutlookLivenessState.Starting, null),
+            (OutlookLiveness.Judge(null, null).State, OutlookLiveness.Judge(null, null).ProcessId));
+        Assert.Equal(
+            (OutlookLivenessState.Starting, null),
+            (OutlookLiveness.Judge([8], null).State, OutlookLiveness.Judge([8], null).ProcessId));
+        Assert.Equal(OutlookLivenessState.NotRunning, OutlookLiveness.Judge([], null).State);
+        Assert.Equal((OutlookLivenessState.Starting, 8), (OutlookLiveness.Judge([8], []).State, OutlookLiveness.Judge([8], []).ProcessId));
+    }
+
+    /// <summary>One Outlook ends while the next one starts, so two processes are there for a moment.</summary>
+    [Fact]
+    public void OfTwoOutlooks_TheOneThatHasTheWindowsIsReported_AndOneThatAnswersBeforeOneThatHangs()
+    {
+        OutlookLivenessSnapshot ending = OutlookLiveness.Judge([8, 12], [Window(12), Window(12, hiddenMain: true, handle: 99)]);
+        Assert.Equal((OutlookLivenessState.Responsive, 12, 13, (IntPtr)99, true), (ending.State, ending.ProcessId, ending.MainThreadId, ending.MainWindow, ending.HasVisibleWindow));
+
+        OutlookLivenessSnapshot answers = OutlookLiveness.Judge([8, 12], [Window(8, hung: true), Window(12)]);
+        Assert.Equal((OutlookLivenessState.Responsive, 12, 13), (answers.State, answers.ProcessId, answers.MainThreadId));
+
+        OutlookLivenessSnapshot hangs = OutlookLiveness.Judge([8, 12], [Window(12, hung: true), Window(12, hung: true)]);
+        Assert.Equal((OutlookLivenessState.Hung, 12, "2 of 2 UI windows hung"), (hangs.State, hangs.ProcessId, hangs.Detail));
+
+        // One window of a working Outlook is busy for a while now and then.
+        Assert.Equal(OutlookLivenessState.Responsive, OutlookLiveness.Judge([8], [Window(8, hung: true), Window(8)]).State);
+    }
+
     // -------------------------------------------------------------- the probe itself
 
     [Fact]

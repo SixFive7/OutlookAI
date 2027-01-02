@@ -16,7 +16,10 @@ namespace OutlookAI.Core.Com
         /// <summary>No OUTLOOK.EXE for this user.</summary>
         NotRunning = 0,
 
-        /// <summary>Running, but it has not created its windows yet: almost certainly still starting.</summary>
+        /// <summary>
+        /// Running, but it has not created its windows yet: almost certainly still starting. Also when the look itself failed,
+        /// which names no process: whoever waits for a start looks again a moment later.
+        /// </summary>
         Starting = 1,
 
         /// <summary>Running and pumping messages.</summary>
@@ -55,8 +58,8 @@ namespace OutlookAI.Core.Com
         public string Detail { get; }
 
         /// <summary>
-        /// The OUTLOOK.EXE this look found, or null when none runs. The first one Windows lists, as
-        /// <c>OutlookComSession</c> does when it watches its process: Outlook runs once per user.
+        /// The OUTLOOK.EXE this look is about, or null when none runs or the look failed. Outlook runs once per user, but one can
+        /// be ending while the next one starts: then it is the one with windows, and one that answers before one that hangs.
         /// </summary>
         public int? ProcessId { get; }
 
@@ -153,11 +156,12 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static OutlookLivenessSnapshot Judge(IReadOnlyList<int>? processes, IReadOnlyList<OutlookUiWindow>? windows)
         {
-            if (processes == null)
+            if (processes == null || (processes.Count > 0 && windows == null))
             {
-                // Read as no Outlook, so the caller goes on to start or attach to one.
+                // "Not running" would have an Outlook started beside one that runs, and a process that had windows and now has
+                // none counts as closing.
                 return new OutlookLivenessSnapshot(
-                    OutlookLivenessState.NotRunning, "process enumeration failed", null, null, IntPtr.Zero, false);
+                    OutlookLivenessState.Starting, (processes == null ? "process" : "window") + " enumeration failed", null, null, IntPtr.Zero, false);
             }
 
             if (processes.Count == 0)
@@ -165,13 +169,7 @@ namespace OutlookAI.Core.Com
                 return new OutlookLivenessSnapshot(OutlookLivenessState.NotRunning, "no OUTLOOK.EXE", null, null, IntPtr.Zero, false);
             }
 
-            if (windows == null)
-            {
-                return new OutlookLivenessSnapshot(
-                    OutlookLivenessState.Starting, "window enumeration failed", processes[0], null, IntPtr.Zero, false);
-            }
-
-            if (windows.Count == 0)
+            if (windows!.Count == 0)
             {
                 // On a normal start this lasts a second or two. How long is too long is the start policy's question
                 // (OutlookStartPolicy.StartingLimitMilliseconds).
@@ -179,20 +177,16 @@ namespace OutlookAI.Core.Com
                     OutlookLivenessState.Starting, "running, no UI windows yet", processes[0], null, IntPtr.Zero, false);
             }
 
-            int hung = windows.Count(w => w.IsHung);
-            OutlookUiWindow main = windows.FirstOrDefault(w => w.IsHiddenMain);
-            if (!main.IsHiddenMain)
-            {
-                main = windows[0];
-            }
-
+            List<OutlookUiWindow> its = windows.GroupBy(w => w.ProcessId).Select(w => w.ToList()).OrderBy(w => w.All(one => one.IsHung)).First();
+            int hung = its.Count(w => w.IsHung);
+            OutlookUiWindow main = its.OrderByDescending(w => w.IsHiddenMain).First();
             return new OutlookLivenessSnapshot(
-                hung == windows.Count ? OutlookLivenessState.Hung : OutlookLivenessState.Responsive,
-                hung + " of " + windows.Count + " UI windows hung",
-                processes[0],
+                hung == its.Count ? OutlookLivenessState.Hung : OutlookLivenessState.Responsive,
+                hung + " of " + its.Count + " UI windows hung",
+                main.ProcessId,
                 main.ThreadId,
                 main.Handle,
-                windows.Any(w => !w.IsHiddenMain && w.IsVisible));
+                its.Any(w => !w.IsHiddenMain && w.IsVisible));
         }
 
         /// <summary>This session's OUTLOOK.EXE, or null when Windows did not say.</summary>
@@ -223,7 +217,7 @@ namespace OutlookAI.Core.Com
             List<OutlookUiWindow> windows = new List<OutlookUiWindow>();
             try
             {
-                NativeWindows.EnumWindows(
+                return NativeWindows.EnumWindows(
                     (handle, unusedLParam) =>
                     {
                         // Not `_` for the lParam: the discards below would then assign to it.
@@ -246,14 +240,14 @@ namespace OutlookAI.Core.Com
 
                         return true;
                     },
-                    IntPtr.Zero);
+                    IntPtr.Zero)
+                    ? windows
+                    : null;
             }
             catch (Exception)
             {
                 return null;
             }
-
-            return windows;
         }
 
         /// <summary>Human-readable one-liner for health output.</summary>
