@@ -204,7 +204,7 @@ namespace OutlookAI.Core.AddIn
                 entry = FindAccountEntry(environment, profile, sendingAccount, out entryNote);
             }
 
-            Effective effective = EffectiveDefault(environment, policy, entry, sendingAccount, replyOrForward, profile, profileNote, entryNote);
+            Effective effective = EffectiveDefault(entry, sendingAccount, replyOrForward, profile, profileNote, entryNote);
             bool canSuggest = replyOrForward != null || entry == null
                 || string.Equals(entry.NewSignature, entry.ReplyForwardSignature, StringComparison.OrdinalIgnoreCase);
 
@@ -394,9 +394,8 @@ namespace OutlookAI.Core.AddIn
             return null;
         }
 
+        /// <summary>The account's own default, whatever an administrator names (<see cref="SignaturePolicy"/>).</summary>
         private static Effective EffectiveDefault(
-            SignatureEnvironment environment,
-            SignaturePolicy policy,
             ProfileAccountEntry? entry,
             SignatureSendingAccount? account,
             bool? replyOrForward,
@@ -406,10 +405,6 @@ namespace OutlookAI.Core.AddIn
         {
             bool reply = replyOrForward ?? false;
             string scope = reply ? "replies and forwards" : "new messages";
-            string? own = account != null && profile != null && entry != null
-                ? (reply ? entry.ReplyForwardSignature : entry.NewSignature)
-                : null;
-            string? name = policy.EffectiveDefault(reply, own);
             if (account == null)
             {
                 return new Effective(null, SignatureDecision.SourceNone,
@@ -428,6 +423,7 @@ namespace OutlookAI.Core.AddIn
                     + ", so no default was added");
             }
 
+            string? name = reply ? entry.ReplyForwardSignature : entry.NewSignature;
             if (name == null)
             {
                 return new Effective(null, SignatureDecision.SourceNone,

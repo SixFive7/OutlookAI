@@ -99,8 +99,8 @@ namespace OutlookAI.Core.Services
                         : null,
                     NewMessage = entry.NewSignature,
                     ReplyForward = entry.ReplyForwardSignature,
-                    EffectiveNewMessage = policy.SignaturesDisabled ? null : policy.EffectiveDefault(false, entry.NewSignature),
-                    EffectiveReplyForward = policy.SignaturesDisabled ? null : policy.EffectiveDefault(true, entry.ReplyForwardSignature),
+                    EffectiveNewMessage = policy.SignaturesDisabled ? null : entry.NewSignature,
+                    EffectiveReplyForward = policy.SignaturesDisabled ? null : entry.ReplyForwardSignature,
                     DefaultsFrom = policy.SignaturesDisabled ? SignaturePolicy.Token(policy.DisabledBy) : "account",
                     DefaultsEditable = locked == null,
                     DefaultsLocked = locked,
@@ -141,7 +141,7 @@ namespace OutlookAI.Core.Services
 
         private static SignaturePolicyView? PolicyView(SignaturePolicy policy)
         {
-            if (!policy.SignaturesDisabled && !policy.AnyDefaultSet)
+            if (!policy.SignaturesDisabled && !policy.LocksSignatures)
             {
                 return null;
             }

@@ -118,18 +118,9 @@ namespace OutlookAI.Core.AddIn
 
         public SignaturePolicySource? ReplyForwardSource { get; }
 
-        /// <summary>Whether a policy or the preference names a default, for new mail, for replies and forwards, or for both.</summary>
-        public bool AnyDefaultSet => NewMessage != null || ReplyForward != null;
-
         public string? DefaultFor(bool replyOrForward) => replyOrForward ? ReplyForward : NewMessage;
 
         public SignaturePolicySource? SourceFor(bool replyOrForward) => replyOrForward ? ReplyForwardSource : NewMessageSource;
-
-        /// <summary>
-        /// The default a draft of an account gets, given the account's own (null for none): the account's own, whatever an
-        /// administrator names, as in Outlook itself.
-        /// </summary>
-        public string? EffectiveDefault(bool replyOrForward, string? accountsOwn) => accountsOwn;
 
         /// <summary>
         /// Whether an administrator names a default signature, for new mail, for replies and forwards or for both. Then
@@ -138,7 +129,7 @@ namespace OutlookAI.Core.AddIn
         /// scopes named; one scope is taken to do the same). It limits what is stored, never one message: a draft may still get
         /// another signature, or none, as Outlook's compose window allows.
         /// </summary>
-        public bool LocksSignatures => AnyDefaultSet;
+        public bool LocksSignatures => NewMessage != null || ReplyForward != null;
 
         /// <summary>
         /// The defaults a setting names, in words, for answers and refusals - "Group Policy names the default signature

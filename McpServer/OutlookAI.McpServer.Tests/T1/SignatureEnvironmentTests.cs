@@ -64,7 +64,7 @@ public sealed class SignatureEnvironmentTests
         Assert.False(policy.SignaturesDisabled);
         Assert.Null(policy.NewMessage);
         Assert.Null(policy.ReplyForward);
-        Assert.False(policy.AnyDefaultSet);
+        Assert.False(policy.LocksSignatures);
     }
 
     [Theory]
@@ -172,21 +172,6 @@ public sealed class SignatureEnvironmentTests
     }
 
     [Fact]
-    public void EffectiveDefault_IsTheAccountsOwn_WhateverASettingNames()
-    {
-        // Outlook puts an account's own default in, and nothing where the account has none: never the policy's or the deployed
-        // one (seen on Office LTSC 2024).
-        SignaturePolicy policy = SignaturePolicy.Read(new FakeSignatureSettings()
-            .Policy(SignaturePolicySource.Preference, newMessage: "Deployed")
-            .Policy(SignaturePolicySource.GroupPolicy, reply: "Forced"));
-
-        Assert.Equal("Own", policy.EffectiveDefault(false, "Own"));
-        Assert.Null(policy.EffectiveDefault(false, null));
-        Assert.Equal("Own reply", policy.EffectiveDefault(true, "Own reply"));
-        Assert.Null(policy.EffectiveDefault(true, null));
-    }
-
-    [Fact]
     public void Policy_APreferenceDefault_IsADefaultForEveryAccount()
     {
         SignaturePolicy policy = SignaturePolicy.Read(
@@ -194,7 +179,7 @@ public sealed class SignatureEnvironmentTests
 
         Assert.Equal("Deployed", policy.NewMessage);
         Assert.Equal(SignaturePolicySource.Preference, policy.NewMessageSource);
-        Assert.True(policy.AnyDefaultSet);
+        Assert.True(policy.LocksSignatures);
         Assert.Equal("preference", SignaturePolicy.Token(policy.NewMessageSource));
     }
 
