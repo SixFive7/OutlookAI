@@ -3,167 +3,134 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Runs the live tier on a test guest end to end in ONE call, and writes summary.txt and
-    summary.json: lease, checkpoint, staging, hub rebuild, the suite at RunLevel Limited with the
-    per-run opt-in, results, resting checkpoint, save, release.
+    Runs the live tests of one commit on a test guest, end to end in one call, and writes summary.txt and
+    summary.json: lease, checkpoint, staging, the suite at RunLevel Limited with the per-run opt-in, results,
+    resting checkpoint, save, release.
 
 .DESCRIPTION
-    The guest counterpart of Invoke-TestsOnBuildVm.ps1, written 2026-10-03 after the first guest
-    runs were driven by hand from scratch scripts, hundreds of calls a run. One run is:
+    The guest counterpart of Invoke-TestsOnBuildVm.ps1. One run is:
 
-      0. GATE    - waits, holding nothing, while the testbed's pause switch is on or the host's
-                   processors were 70 % busy or more over the last 30 seconds, work at low priority
-                   not counted (Q195 (e), question 268, Testbed/host/TestbedLoad.ps1): the build below is the run's first load on this
-                   host. It says what it waits for, and since when, once a minute.
+      0. GATE    - waits, holding nothing, while the testbed's pause switch is on or this PC's processors were 70 %
+                   busy or more over the last 30 seconds with work at normal priority (TestbedLoad.ps1). It says once a
+                   minute what it waits for, and since when.
       1. BUILD   - the commit, never the working tree: a detached `git worktree` of it, from which
-                   Publish-GuestPayload.ps1 builds the server and the tools and
-                   Publish-LiveTierPayload.ps1 takes the suite's source (`git archive`) and the
-                   offline feed; New-LiveTestSettings.ps1 renders the guest's settings from that
-                   commit's Testbed/testbed.json. Uncommitted changes are not in the run, and it says
-                   how many it left out. Nothing touches the guest yet.
-      2. LEASE   - waits until nobody else holds a live lease on the guest (Set-TestbedLease.ps1),
-                   NEVER taking one over, then takes it, and renews it before every long step. The
-                   guests are shared between agents, and the idle-saver saves any running guest that
-                   holds no live lease. It waits asking Hyper-V nothing (2026-11-18): a ticket in the
-                   testbed's queue, first come first served, the lease files to tell a free guest,
-                   and a sleep until a lease, a ticket or the gate's switch changes or 30 s pass
-                   (TestbedPool.ps1). Every turn of that wait looks at the gate again before it
-                   tries a guest, and the lease is taken only under the gate's claim, the VMs other
-                   runs took in the last two minutes counted at their size, and the processors the
-                   test VMs share given to whichever run queued first (TestbedLoad.ps1). A run that
-                   none of its guests can ever take - no such VM, no such checkpoint - ends there with
-                   exit 4; a question Hyper-V does not answer is asked again (2026-12-28).
-      3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
-                   Testbed/guest scripts in - the scripts in one archive, made before the guest is
-                   taken - swaps the server, tools, source and feed, and proves the
-                   suite TEST-READY: Install-DotnetSdk.ps1 -Execute, which ends with the checks
-                   -Verify makes - the last two build, list and run the suite there. They run a second
-                   time, from a session of its own, only when that call installed the SDK or did not
-                   find it by its PATH (Test-SdkCheckNeedsNewSession). FROM A FROZEN CHECKPOINT that call
-                   runs beside step 4, below normal priority there, and step 5 waits for it (2026-12-28,
-                   Test-SuiteBuiltBeside): a guest is held shorter, and the suite starts once both are done.
-      4. PREPARE - FROM A FROZEN CHECKPOINT (the default since Q130 (a)): Set-GuestClockFrozen.ps1
-                   -Verify - the run stops unless it says FROZEN - then Outlook started NOT elevated on
-                   the tier profile (Start-OutlookUnelevated.ps1), the state step 9a hands the suite
-                   over in; no restart and no hub rebuild, which would leave the frozen instant the
-                   guest's data was built for.
-                   From any other checkpoint (time sync on): Restart-Guest.ps1 -Execute (graceful, or
-                   it refuses), then Reset-HubPopulation.ps1 -Execute (Testbed/README.md step 9a) at
-                   RunLevel Limited: every Outlook start NOT elevated (D77).
-      5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with
-                   OUTLOOKAI_LIVE_OPT_IN set to the guest's computer name INSIDE the task's script,
-                   for this run only, and the guest's derived filter (T2/LiveRunFilters.cs). It runs what
-                   STAGE built and does not build again (--no-build). A suite that has not ended within
-                   -RunTimeoutMinutes is ended (2026-12-29): a picture of the screen, not on the Exchange VM,
-                   then the test host and the OutlookAI helpers, never Outlook. The run is then not tested, or
-                   failed when a test had, and its summary names the test that hung.
-      6. FETCH   - the TRX file, the console capture and VSTest's logs, the guest's Application log
-                   entries for an OUTLOOK.EXE crash during the run, and every crash dump Windows Error
-                   Reporting wrote (dumps\<guest>\) - armed in STAGE by guest\Set-OutlookCrashDumps.ps1,
-                   full dumps of OUTLOOK.EXE and WINWORD.EXE, since 2026-10-04 - and, since 2026-11-18,
-                   WER's own report of each such crash: its event 1001 and the files of its report
-                   folder (wer\<guest>\), which say which way a crash went that left no dump. A fetch
-                   that fails is tried again over a new connection while the run's lease lasts, half an
-                   hour (2026-12-28): a finished run is not lost to one connection. A file still in use is
-                   fetched as it stands, or left out, and run.log says so.
-      7. REST    - optionally a checkpoint of a GREEN run (-GreenCheckpoint), then the resting
-                   checkpoint restored, the settings staged on it, the guest SAVED and the lease
-                   released - on every path, failures included, once the guest was touched.
-      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that
-                   passed first removes its copies of what the commit can make again - payloads, package
-                   feed, add-in build, build trees, about 1.1 GB - and its summary says how much that freed.
-                   One that did not pass keeps everything, for whoever looks at it, and the next run in any
-                   checkout of the repository clears its copies once it ended 60 minutes ago or more
-                   (RunCopies.ps1, 2026-12-26). A crash that left several dumps keeps the first of them (Select-SpareDump).
+                   Publish-GuestPayload.ps1 builds the server and the tools and Publish-LiveTierPayload.ps1 takes the
+                   suite's source (`git archive`). The commit's NuGet packages come from the store that every run
+                   shares, or are staged here (PackageFeedStore.ps1). New-LiveTestSettings.ps1 renders the guest's
+                   settings from that commit's Testbed/testbed.json. Uncommitted changes are not in the run, and it
+                   says how many it left out. No guest is touched yet.
+      2. LEASE   - waits until nobody else holds a live lease on the guest (Set-TestbedLease.ps1), never taking one
+                   over, then takes it, and renews it before every long step. The guests are shared, and the idle-saver
+                   saves a running guest that holds no live lease. While it waits it asks Hyper-V nothing: it holds a
+                   ticket in the testbed's queue, first come first served, and sleeps until a lease, a ticket or the
+                   pause switch changes or 30 s pass (TestbedPool.ps1). Every turn looks at the gate again, and the
+                   lease is taken only when the gate lets the start through, with the VMs other runs just took and the
+                   processors and memory the test VMs share counted in. A run that none of its guests can ever take -
+                   no such VM, no such checkpoint - ends there with exit 4; a question Hyper-V does not answer is asked
+                   again.
+      3. STAGE   - restores the start checkpoint, copies in the payloads, the settings and the commit's Testbed/guest
+                   scripts, swaps the server, tools, source and feed, and proves the suite TEST-READY:
+                   Install-DotnetSdk.ps1 -Execute, whose last checks build, list and run the suite there. They run a
+                   second time, from a session of its own, only when that call installed the SDK or did not find it by
+                   its PATH. From a frozen checkpoint that call runs beside step 4, below normal priority there, and
+                   step 5 waits for it, so that the guest is held shorter.
+      4. PREPARE - from a frozen checkpoint, the default: Set-GuestClockFrozen.ps1 -Verify, and the run stops unless it
+                   says FROZEN; then Outlook started not elevated on the tier profile (Start-OutlookUnelevated.ps1), the
+                   state step 9a hands the suite over in. No restart and no hub rebuild: either would leave the frozen
+                   instant the guest's data was built for.
+                   From any other checkpoint (time sync on): Restart-Guest.ps1 -Execute, which is graceful or refuses,
+                   then Reset-HubPopulation.ps1 -Execute (Testbed/README.md step 9a) at RunLevel Limited, so that every
+                   Outlook starts not elevated.
+      5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with OUTLOOKAI_LIVE_OPT_IN set to
+                   the guest's computer name inside the task's script, for this run only, and the guest's derived
+                   filter (T2/LiveRunFilters.cs). It runs what STAGE built and builds nothing again. A suite that has
+                   not ended within -RunTimeoutMinutes is ended: a picture of the screen, not on the Exchange VM, then
+                   the test host and the OutlookAI helpers, never Outlook. The run is then not tested, or failed when a
+                   test had, and its summary names the test that hung.
+      6. FETCH   - the TRX file, the console capture and VSTest's logs; the guest's Application log entries for a crash
+                   of OUTLOOK.EXE during the run; every full dump of OUTLOOK.EXE or WINWORD.EXE that Windows Error
+                   Reporting wrote (dumps\<guest>\), which guest\Set-OutlookCrashDumps.ps1 arms in STAGE; and its own
+                   report of each such crash (wer\<guest>\), which says which way a crash went that left no dump. A
+                   fetch that fails is tried again over a new connection while the run's lease lasts, half an hour. A
+                   file still in use is fetched as it stands, or left out, and run.log says so.
+      7. REST    - optionally a checkpoint of a green run (-GreenCheckpoint), then the resting checkpoint restored, the
+                   settings staged on it, the guest saved and the lease released - on every path, failures included,
+                   once the guest was touched.
+      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that passed first
+                   removes its copies of what the commit can make again - payloads, package feed, add-in build, build
+                   trees, about 1.1 GB - and its summary says how much that freed. One that did not pass keeps
+                   everything; the next run in any checkout of the repository clears its copies once it ended 60
+                   minutes ago or more (RunCopies.ps1).
 
-    THE EXCHANGE VM (2026-10-08). OutlookAI-Exchange runs here too, with its own STAGE, PREPARE and
-    REST and two things a real mailbox adds. ITS STATE IS CARRIED FORWARD: no checkpoint is restored
-    before or after a run unless -Checkpoint names one, because its mailboxes live on the Exchange
-    server, which no checkpoint restores - a restored .ost is older than the server, and Outlook refuses
-    it at its next start ("Outlook is using an old copy of your Outlook data file", measured on the
-    second write run). So STAGE resumes the VM as the last run left it, PREPARE starts Outlook NOT
-    elevated - after Defender's signatures are brought up to date, so that it starts on current ones -
-    and runs Invoke-ExchangeSignIn.ps1 -Mode Preflight: Defender current, so Outlook's Object Model Guard
-    does not stall the run, and every recorded account still SIGNED-IN; REST saves it as it is, with
-    Outlook closed. With -Checkpoint, the checkpoint is restored, the guest restarted gracefully and its
-    .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook starts and downloads the
-    mailboxes afresh.
-    WINDOWS' OWN UPDATES WAIT (2026-12-30, Docs/live-tier-on-the-vm.md section 4.23): the machine has
-    internet, and Windows restarted it 42 minutes into a run. So STAGE pauses them first of all, by
-    Windows' own pause (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log
-    what was installed during the run all the same.
-    THE TEST ACCOUNT KEEPS ALL ITS MAIL WHILE TESTS RUN (the same section): a search refuses a mailbox
-    that is not kept whole, and the test account's offline period is one year. PREPARE writes "All" into
-    the account's own section of the profile while Outlook is closed (guest\Measure-OfflineWindow.ps1
-    -Step WritePair), and every way out of the run puts the old period back, with Outlook closed again,
-    or else restores the checkpoint: no later run and no checkpoint finds it changed.
-    STAGE leaves a running Outlook running (the swap replaces only the suite and
-    its server, which Outlook does not use). Its filter is LiveRunFilters.ExchangeTestAccount, the write run's
-    own, again since 2026-11-18: the VM's never-activated Office had passed its grace and Outlook created no
-    item, until decision 206 (a) re-armed the grace once with Office's own OSPPREARM.EXE (Docs/live-tier-on-the-vm.md
-    section 4.4a); decision 220 (a) re-armed it again on 2026-12-15, to about 2027-01-14. Past the grace every
-    write test fails at its first item, so PREPARE reads Office's licence after the preflight (decision 220 (a)),
-    the summary shows the grace left, and past the grace the run keeps to the tests that write nothing - the
-    filter with '&Writes=Nothing', LiveRunFilters.ExchangeTestAccountWritesNothing for the derived one - and says
-    so on its first line. A licence it could not read leaves the filter as it is. And every
-    run gets a RUN MARKER - 'oair' and
-    the UTC start to the second - recorded in the host's ledger, C:\OutlookAI-Testbed\exchange-runs\
-    ledger.jsonl, BEFORE the suite starts, and handed to the run in OUTLOOKAI_LIVE_RUN_MARKER with the
-    markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every item the run makes carries its
-    marker, and its sweep takes back its own items and those earlier runs' by marker - never by a subject
-    pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
-    the Exchange server as it was.
+    THE EXCHANGE VM. OutlookAI-Exchange runs here too, with a STAGE, PREPARE and REST of its own.
+    Its state is carried forward: no checkpoint is restored before or after a run unless -Checkpoint names one. Its
+    mailboxes live on the Exchange server, which no checkpoint restores, and Outlook refuses a data file older than the
+    server ("Outlook is using an old copy of your Outlook data file"). So STAGE resumes the VM as the last run left it,
+    PREPARE brings Defender's signatures up to date, starts Outlook not elevated and runs Invoke-ExchangeSignIn.ps1
+    -Mode Preflight: Defender current, so that Outlook's Object Model Guard does not stall the run, and every recorded
+    account still SIGNED-IN. REST saves it as it is, with Outlook closed. With -Checkpoint, the checkpoint is restored,
+    the guest restarted gracefully and its .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook
+    starts and downloads the mailboxes afresh.
+    Windows' own updates wait (Docs/live-tier-on-the-vm.md section 4.23): the machine has internet, and Windows would
+    restart it in the middle of a run. So STAGE pauses them first of all, by Windows' own pause
+    (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log what was installed all the same.
+    The test account keeps all its mail while tests run (the same section): a search refuses a mailbox that is not kept
+    whole, and the account's own offline period is one year. PREPARE writes "All" into the account's section of the
+    profile while Outlook is closed (guest\Measure-OfflineWindow.ps1 -Step WritePair), and every way out of the run puts
+    the old period back, with Outlook closed again, or else restores the checkpoint.
+    Its filter is LiveRunFilters.ExchangeTestAccount. Its Office is never activated, and past the grace Outlook there
+    creates no item (section 4.4a). So PREPARE reads Office's licence after the preflight, the summary shows the grace
+    left, and past it the run keeps to the tests that write nothing - the filter with '&Writes=Nothing' - and says so on
+    its first line. A licence it could not read leaves the filter as it is.
+    Every run there has a marker, 'oair' and the UTC start to the second. It is recorded in this PC's ledger,
+    C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl, before the suite starts, and handed to the run in
+    OUTLOOKAI_LIVE_RUN_MARKER, with the markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS. Every item the
+    run makes carries its marker, and its sweep takes back its own items and those earlier runs' by marker, never by a
+    subject pattern (T2/LiveRunMarker.cs, section 4.4). The ledger lives on this PC because a checkpoint restore takes
+    back the guest and leaves the Exchange server as it was.
 
-    WHAT IT ENFORCES, so a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay
-    saved unless in use"):
-      * Only the two test guests and the Exchange VM. The build VM and
-        anything else are refused, and nothing runs on this workstation: the suite runs inside the guest.
+    WHAT IT ENFORCES, so that a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay saved unless in
+    use"):
+      * Only the Outlook test guests, their clones and the Exchange VM. Any other VM is refused, and no test runs on
+        this PC.
       * The opt-in exists only inside the guest task of this run; it is never set here.
-      * A frozen guest's clock stays where its checkpoint put it (Q130 (a), AGENTS.md): a run from a
-        checkpoint whose time sync is off never restarts the guest or rebuilds its hub, the clock is
-        verified before the suite, and such a run cannot make its green checkpoint the resting one.
-      * Outlook is never killed. The guest restarts only through Restart-Guest.ps1, which quits it
-        gracefully or refuses; otherwise only checkpoints are restored.
-      * The credential only through Get-GuestCredential.ps1, and it is never printed.
-      * The suite's own safety proofs are VERDICTS. A sweep that reports a tagged artifact left, a
-        count-tripwire census that reports a failure, or an OUTLOOK.EXE crash fails the run whatever
-        its tests did; so does `dotnet test` exiting non-zero over a TRX file in which every test
-        passed (a fixture or the census failed). On a full run - no -Filter or -FilterSuffix - a
-        sweep or census that never reported fails it too: zero artifacts was not proven. A narrowed
-        run that selects neither says NOT PROVEN in its summary. Since stream K2's question 9 (a)
-        (2026-12-16), on a commit that has the artifact ledger, PROVEN takes the ledger's sweep too:
-        every item the run recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that
-        ended unexpectedly or crashed, the sweep again in a restarted Outlook. An item of the run
-        still open by its EntryID, an Outlook not restarted for that second sweep, or a full run with
-        no ledger sweep fails the run.
+      * A frozen guest's clock stays where its checkpoint put it: a run from a checkpoint whose time sync is off never
+        restarts the guest or rebuilds its hub, the clock is verified before the suite, and such a run cannot make its
+        green checkpoint the resting one.
+      * Outlook is never killed. The guest restarts only through Restart-Guest.ps1, which quits it gracefully or
+        refuses; otherwise only checkpoints are restored.
+      * The credential comes only through Get-GuestCredential.ps1, and is never printed.
+      * The suite's own safety proofs are verdicts. A tagged artifact that a sweep reports left, a failure of the
+        count tripwire's census or a crash of OUTLOOK.EXE fails the run whatever its tests did; so does `dotnet test`
+        exiting non-zero over a TRX file in which every test passed. On a full run - no -Filter or -FilterSuffix - a
+        sweep or census that never reported fails it too, and a narrowed run that selects neither says NOT PROVEN in its
+        summary. On a commit that has the artifact ledger, PROVEN takes the ledger's sweep too: every item the run
+        recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that ended unexpectedly or crashed, the
+        sweep again in a restarted Outlook. An item of the run still open by its EntryID, an Outlook not restarted for
+        that second sweep, or a full run with no ledger sweep fails the run.
       * The summary names tests, stores and counts, never a subject or a body.
-      * The VM rule: a live lease while the guest is in use; saved and released at the end.
+      * A live lease while the guest is in use; saved and released at the end.
 
-    A SIGNATURE SETTING BEFORE OUTLOOK STARTS (-SignatureSettings, 2026-11-18, Q200 (a) and Q201). An
-    administrator's signature policy, a default deployed in Outlook's general mail settings and an
-    account's own defaults are read by Outlook when it starts, and the suite runs NOT elevated, where
-    HKCU\Software\Policies cannot be written. So with -SignatureSettings GroupPolicy, Preference,
-    PreferenceNoOwnNew or NoSetting (the control), PREPARE runs guest\Set-SignatureSettings.ps1 -Execute
-    elevated in session 0
-    between the frozen-clock guard and Outlook's start: it makes the setting, its test signatures and the
-    hub account's own defaults, and says SET or the run stops. The run is narrowed to the test that
-    measures what Outlook itself then inserts (T2/LiveSignatureSettingsTests.SetBeforeOutlookStarted_
-    WhatOutlookInserts...), told the scenario in OUTLOOKAI_LIVE_SIGNATURE_SETTINGS. With -SignatureDialog
-    as well, the guest task reads Outlook's own Signatures dialog before the suite instead -
-    guest\Measure-SignatureDialog.ps1, at Outlook's integrity level, closed as Cancel does - and the run
-    is narrowed to the dialog's test (..._TheSignaturesDialog...), told the reading in
-    OUTLOOKAI_LIVE_SIGNATURE_DIALOG. The two never share a run: opening the dialog under a setting
-    rewrites the accounts' own defaults (measured 2026-11-18), which the insert test must not meet. Only
-    from a frozen start, never on the Exchange VM and never with -GreenCheckpoint or -Filter: the
-    checkpoint restored at REST is what takes the setting away.
+    A SIGNATURE SETTING BEFORE OUTLOOK STARTS (-SignatureSettings). An administrator's signature policy, a default
+    deployed in Outlook's general mail settings and an account's own defaults are read by Outlook when it starts, and the
+    suite runs not elevated, where HKCU\Software\Policies cannot be written. So PREPARE runs
+    guest\Set-SignatureSettings.ps1 -Execute elevated in session 0, between the frozen-clock guard and Outlook's start: it
+    makes the setting, its test signatures and the hub account's own defaults, and says SET or the run stops. The run is
+    narrowed to the test that measures what Outlook then inserts (T2/LiveSignatureSettingsTests), told the scenario in
+    OUTLOOKAI_LIVE_SIGNATURE_SETTINGS. With -SignatureDialog as well, the guest task reads Outlook's own Signatures
+    dialog before the suite instead (guest\Measure-SignatureDialog.ps1, closed as Cancel does), and the run is narrowed
+    to the dialog's test, told the reading in OUTLOOKAI_LIVE_SIGNATURE_DIALOG. The two never share a run: opening the
+    dialog under a setting rewrites the accounts' own defaults, which the insert test must not meet. Only from a frozen
+    start, never on the Exchange VM and never with -GreenCheckpoint or -Filter: the checkpoint restored at REST is what
+    takes the setting away.
 
-    EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected
-    nothing; 2 BUILD - the commit did not build, stage or become TEST-READY; 3 INFRA - not tested
-    (lease, VM, guest calls, time); 4 REFUSED - the request itself, or no guest that can ever take it.
+    EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected nothing; 2 BUILD -
+    the commit did not build, stage or become TEST-READY; 3 INFRA - not tested (gate, lease, VM, guest calls, time);
+    4 REFUSED - the request itself, or no guest that can ever take it.
 
-    Run it in the background or with a timeout of an hour or more: a full run of the indexed guest
-    takes about 40 minutes. A caller stopped part-way leaves the guest leased until the lease
-    expires; the next run restores its checkpoint first anyway.
+    Run it in the background or with a timeout of an hour or more: a full run of the indexed guest takes about 40
+    minutes. A caller stopped part-way leaves the guest leased until the lease expires; the next run restores its
+    checkpoint first anyway.
 
 .PARAMETER VMName
     The guest: OutlookAI-Indexed or OutlookAI-Unindexed, or one of their clones (TestbedPool.ps1), or
@@ -171,11 +138,9 @@
     This or -Kind, never both and never neither: no default picks a guest.
 
 .PARAMETER Kind
-    Indexed or Unindexed: whichever guest of that kind is free - the source first, then its clones,
-    a clone only while the host has its memory and the reserve to spare (TestbedPool.ps1) - taken
-    once the payloads are built, when the run needs it. From that guest's frozen checkpoint, resting
-    on it again: -Checkpoint, -RestingCheckpoint, -GreenCheckpoint and -RestOnGreen name one
-    machine's checkpoints and need -VMName.
+    Indexed or Unindexed: whichever guest of that kind is free, the source first, then its clones (TestbedPool.ps1). It
+    is taken once the payloads are built, starts from its frozen checkpoint and rests on it again. -Checkpoint,
+    -RestingCheckpoint, -GreenCheckpoint and -RestOnGreen name one machine's checkpoints and need -VMName.
 
 .PARAMETER Ref
     The commit or branch to test. Default HEAD of -RepoPath.
@@ -191,12 +156,14 @@
     with '&'.
 
 .PARAMETER Checkpoint
-    The checkpoint the run starts from. Default the guest's resting checkpoint. A frozen one that is not
-    the usual one - CP-18B-OFFICE2021, Office LTSC 2021 on OutlookAI-Unindexed3 - is one that the guest's
-    frozenClocks record in testbed.json lists under otherCheckpoints; the guest rests on its usual one after.
+    The checkpoint the run starts from. Default the guest's resting checkpoint; the Exchange VM has no default and goes
+    on as the last run left it. A frozen checkpoint other than the usual one, as CP-18B-OFFICE2021 with Office LTSC 2021
+    on OutlookAI-Unindexed3, must be in the guest's frozenClocks record in testbed.json, under otherCheckpoints; the guest
+    rests on its usual one after.
 
 .PARAMETER RestingCheckpoint
-    The checkpoint the guest is left on. Default the guest's resting checkpoint.
+    The checkpoint the guest is left on. Default the guest's resting checkpoint; the Exchange VM has no default and is
+    saved as the run left it.
 
 .PARAMETER GreenCheckpoint
     When the run is GREEN, a checkpoint of that name is taken of the guest as the run left it, before
@@ -209,22 +176,19 @@
     Skips step 9a. For a narrowed run only: the frontier test fails on a hub nobody rebuilt.
 
 .PARAMETER WithAddIn
-    Installs the tested commit's add-in on the guest before Outlook starts, over the one its checkpoint
-    holds - for the tests that drive the add-in itself (T2 LivePaneTests, Q168 (b)); every other test
-    reads only the add-in's registry state, which any build writes the same. The add-in is built here by
-    Publish-AddInPayload.ps1, with its Q81 guards, installed as the guest's default task, elevated, and
-    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. The Outlook the
-    suite then works in is asked whether that add-in is connected and answers. A frozen-clock guest only.
-    Adds about three minutes.
+    Installs the tested commit's add-in on the guest before Outlook starts, over the one its checkpoint holds, for the
+    tests that drive the add-in itself (T2 LivePaneTests); every other test reads only the add-in's registry state, which
+    any build writes the same. Publish-AddInPayload.ps1 builds it here, with the guards that keep it out of this PC's
+    Outlook. It is installed as the guest's default task, elevated, and started once not elevated, which must end in
+    ADDIN-READY with Outlook closed again. The Outlook the suite then works in is asked whether that add-in is connected
+    and answers. A frozen-clock guest only. Adds about three minutes.
 
 .PARAMETER WithoutAddIn
-    Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
-    (LoadBehavior 3), off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook of the run
-    loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks
-    every inspector and puts its task pane on each one that is activated, so this is what tells its share of a
-    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so, and
-    each round of a hunting run says whether OUTLOOK.EXE has the .NET runtime the add-in needs. Until 2026-12-21
-    a hunting run's alone and called -HuntWithoutAddIn, which still works.
+    Turns OutlookAI's own add-in off for the run. Every Outlook guest's frozen checkpoint holds it installed and loading
+    (LoadBehavior 3); this writes LoadBehavior 0 before Outlook starts, so that no Outlook of the run loads it, and the
+    restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks every inspector and puts
+    its task pane on each one that is activated, so this tells its share of a measurement from Outlook's. A frozen-clock
+    guest only, and refused with -WithAddIn. The summary says so.
 
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
@@ -233,166 +197,40 @@
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
     SYSTEM account that stops, starts, ends and resets Windows Search and traces its queries when a test asks for it by
-    file (T2 LiveSearchRepairTests) - the suite itself runs NOT elevated and may do
-    none of that. An indexed guest from its frozen checkpoint only, which the restore at REST brings back whole; never
-    the Exchange VM, whose state is carried from run to run.
+    file. The suite itself runs not elevated and may do none of that. An indexed guest from its frozen checkpoint only,
+    which the restore at REST brings back whole; never the Exchange VM, whose state is carried from run to run.
 
 .PARAMETER SearchRepairs
-    For T2 LiveSearchRepairTests (question 260): -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1,
-    which makes two services that depend on Windows Search and lets a program ask for administrator rights without the
-    question Windows shows for it, which nobody can answer here. An indexed guest from its frozen checkpoint only, which
-    the restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
+    For T2 LiveSearchRepairTests: -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1, which makes
+    two services that depend on Windows Search and lets a program ask for administrator rights without the question
+    Windows shows for it, which nobody can answer there. An indexed guest from its frozen checkpoint only, which the
+    restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
     e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
 
-.PARAMETER ReleasedServer
-    A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
-    for the target framework that tree names, put on the guest in its own folder, and named to the suite in
-    OUTLOOKAI_LIVE_RELEASED_SERVER - so a test can drive the server a user reports a fault in, on the same Outlook as
-    the tested commit's (T2 LiveWindowPlaceMeasurementTests, 2026-12-21). Every other test keeps to the tested
-    commit's. Not with -HuntFirstChance, and never on the Exchange VM: a released server has only the write guards of
-    its own time.
-
 .PARAMETER ProveCrashDumps
-    After arming the crash dumps, proves them once in the run's own conditions - session 1, NOT
-    elevated, as Outlook runs: guest\Set-OutlookCrashDumps.ps1 -Prove crashes a throwaway probe
-    program (never Outlook) and waits for its full dump. Recorded in the summary; a failed proof does
-    not stop the run. Once per guest is enough - runbook section 4.6.
-
-.PARAMETER HuntFirstChance
-    THE HUNT for the crash of OUTLOOK.EXE in mso40uiwin32client.dll that left no dump twice on 2026-11-18
-    (runbook section 4.15; the coordinator's decision of that day). A debugger - guest\Watch-OutlookFirstChance.ps1,
-    THIS checkout's copy - is attached to every OUTLOOK.EXE of the suite's session and writes one full dump at the
-    first first-chance access violation in that module, and one at any second-chance exception; and the suite repeats
-    the tests the two crashes struck in, each leg in a dotnet test of its own, until -HuntRounds rounds, -HuntMinutes
-    minutes or a dump. Off by default: no other run ever has a debugger attached, and this one is refused on the
-    Exchange VM, with a filter, or with a signature step. The dumps land in dumps\<guest>\ beside the WER evidence,
-    the debugger's log in results\<guest>\first-chance.log.
-
-.PARAMETER HuntRounds
-    With -HuntFirstChance: at most this many rounds, every leg once each (default 20).
-
-.PARAMETER HuntMinutes
-    With -HuntFirstChance: no round starts after this many minutes of the suite (default 60).
-
-.PARAMETER HuntVariant
-    With -HuntFirstChance: what each round runs (the coordinator's direction of 2026-11-18, option (b); runbook
-    section 4.15). Legs, the default, runs the tests the crashes struck in, as before. LegsOtherFolder runs them too,
-    each round after a step that moves the main window to the Calendar. Every other value runs one leg a
-    round, T2.LiveHuntDerivedDraftTests, which makes derived drafts in a loop for -HuntLegMinutes or until Outlook ends,
-    one attempt line a draft: ProductLoop, the control - the product's reply_draft and forward_draft in the windowed
-    Outlook; OtherFolder - the same with the main window on the Calendar; NoWindow - the same in an Outlook COM started,
-    with no window; NoFormPage - the direct route made by the object model, without the "Message" form page the product
-    added until 2026-12-28; BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the
-    product's drafts beside a compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
-    again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
-    Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
-    makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the
-    coordinator's direction of 2026-12-15).
-
-.PARAMETER HuntLegMinutes
-    With a -HuntVariant other than Legs: the minutes of one leg, one dotnet test of the loop (default 10, at most
-    -HuntMinutes).
-
-.PARAMETER HuntShowEach
-    With a -HuntVariant other than Legs: every draft of the loop comes after a compose window shown and closed - a
-    reply or forward the object model made, opened in an inspector and promoted the product's own way (parked,
-    activated, hidden), closed discarding - as the typed-text tests read every draft before the product makes the
-    next. The loops without it, which make no window, never crashed (2026-11-18); every hunted crash struck after such
-    windows.
-
-.PARAMETER HuntTypeEach
-    -HuntShowEach with the window displayed on screen and typed into at Outlook's insertion point - Display and Word's
-    Selection.TypeText, as the typed-text tests do - before it is closed discarding. The promoted windows of
-    -HuntShowEach never crashed (2026-11-18); the typed-text tests, which display and type, did.
-
-.PARAMETER HuntPromoteAfter
-    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, as soon as it is made, is
-    re-opened by its EntryID, promoted the product's own way (parked, activated, hidden) and closed discarding - what
-    the typed-text tests do to read every draft of the product's. With -HuntTypeEach it is their sequence in a loop.
-
-.PARAMETER HuntReadAfter
-    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, and each draft AgentLoop's
-    update_draft revised, is re-opened by its EntryID as soon as it is made, its editor read directly with the inspector
-    never activated and Word's layout walked, and closed discarding - the way the live tests have read drafts since
-    2026-11-20, never promoted. Not with -HuntPromoteAfter. A suite run crashed Outlook that way on 2026-12-15 with
-    nothing promoted, as far as it recorded (runbook section 4.15).
-
-.PARAMETER HuntSignature
-    With a -HuntVariant whose loop makes the product's drafts: the loop makes the leg's test signature - through the
-    tested helper, prefixed OutlookAI-McpTest- - and names it on every one of the product's drafts: reply_draft,
-    forward_draft and AgentLoop's update_draft, which with the signature the draft already carries replaces that
-    region. Each attempt line says whether the product applied it and whether the direct read found it; a signature
-    missing in a leg's first cycle stops that leg. The suite run that crashed Outlook on 2026-12-15 crashed in the test
-    of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
-    guests, so without this the loop's drafts carry none. With ColdStarts it names the signature on each start's reply,
-    the draft the product promotes, and on its forward, and takes whether each was signed from the product's answer
-    alone: a person's account usually has a default signature, which the product inserts through the same code.
-
-.PARAMETER HuntUpdateBodyOnly
-    With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
-    signature, so the reply and the forward insert the test signature and the update keeps the one the reply has - what
-    update_draft's description tells an agent to do. Without it the update names the signature too, and the product
-    inserts it again; both crashes of 2026-12-15 with a signature struck at such an update (runbook section 4.15).
-
-.PARAMETER HuntSignatureWithoutPicture
-    With -HuntSignature: the leg's test signature is made without its picture - the same text and name, no 1x1 PNG and
-    no img - so Word inserts no picture and the product embeds none.
-
-.PARAMETER HuntKeepReplyOpen
-    With -HuntDisplayEach and -HuntVariant AgentLoop: the compose window the product displayed on the cycle's reply stays
-    open through the cycle's update_draft of that reply, and every window on the draft is closed after the update - the
-    tools' default flow, where an agent's update comes while the draft it just made is still on screen. Without it the
-    loop closes each window before its next call, as a person who closed it would (runbook section 4.15).
-
-.PARAMETER HuntOpenInOutlook
-    With -HuntKeepReplyOpen: the cycle's reply is made with display off and shown by the product's own open_in_outlook -
-    a window opened by the item's EntryID, by a call of its own - and that window stays open through the cycle's
-    update_draft. The update and the forward keep display on.
-
-.PARAMETER HuntReleaseAfterClose
-    With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
-    the typed-text tests release theirs and as the product's own compose does. Without it the loop releases the
-    document first and closes the window after, as the product's promotion read does.
-
-.PARAMETER HuntDisplayEach
-    With a -HuntVariant whose loop makes the product's drafts: each is made with display on - the draft tools' default,
-    which opens it in a compose window for the person to review - and the loop closes that window as the person would,
-    discarding nothing the product saved, before the next draft.
-
-.PARAMETER HuntAblate
-    With -HuntVariant Legs or LegsOtherFolder: the typed-text tests leave one of their steps out (the coordinator's
-    direction of 2026-11-18, after the variants) - new: no new mail beside the reply and the forward; layout: Word's
-    paragraphs never walked, in the typed window or in the product's drafts re-opened after; signature: the product's
-    second draft of each kind without the test signature, which is never made; source: the tests of a leg share one
-    source mail. T2.HuntPlan.ParseAblation reads it.
-
-.PARAMETER HuntTraceClr
-    With -HuntFirstChance: the .NET runtime's own exception events are traced on the guest for the suite - an ETW
-    session for Microsoft-Windows-DotNETRuntime's Exception keyword, started elevated before the suite, and at its end
-    the runtime's rundown, which names every method each .NET process has compiled - and tracerpt's XML of both is
-    fetched into results\<guest>\clr-events.xml. Windows' own logman and tracerpt; nothing is installed.
+    After arming the crash dumps, proves them once in the run's own conditions - session 1, not elevated, as Outlook
+    runs: guest\Set-OutlookCrashDumps.ps1 -Prove crashes a throwaway probe program, never Outlook, and waits for its full
+    dump. Recorded in the summary; a failed proof does not stop the run. Once per guest is enough - runbook section 4.6.
 
 .PARAMETER SignatureSettings
-    GroupPolicy (Q200 (a)), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for
-    replies only) or NoSetting (the control - the hub's own defaults and no setting): makes that
-    signature setting on the guest before Outlook starts, through
-    guest\Set-SignatureSettings.ps1 run elevated, reads Outlook's Signatures dialog before the suite, and
-    narrows the run to the tests that measure what Outlook then does. A frozen start of an Outlook guest
-    only; refused on the Exchange VM, with -GreenCheckpoint and with -Filter.
+    Makes one signature setting on the guest before Outlook starts, through guest\Set-SignatureSettings.ps1 run elevated,
+    and narrows the run to the test that measures what Outlook then inserts. GroupPolicy is an administrator's policy;
+    Preference a default deployed in Outlook's general mail settings; PreferenceNoOwnNew the same, with the hub's own
+    default for replies only; NoSetting the control, the hub's own defaults and no setting. A frozen start of an Outlook
+    guest only; refused on the Exchange VM, with -GreenCheckpoint and with -Filter.
 
 .PARAMETER SignatureDialog
-    With -SignatureSettings: read Outlook's own Signatures dialog before the suite, and run only the
-    dialog's test (Q156 (d), 2026-11-18). Without it the dialog stays unopened and the run measures what
-    Outlook inserts.
+    With -SignatureSettings: reads Outlook's own Signatures dialog before the suite, and runs only the dialog's test.
+    Without it the dialog stays unopened and the run measures what Outlook inserts.
 
 .PARAMETER SignatureValueKind
-    With -SignatureSettings: how its two registry values are written - ExpandString (REG_EXPAND_SZ, the
-    default; what Outlook was reported to honour) or String (REG_SZ).
+    With -SignatureSettings: how its two registry values are written - ExpandString (REG_EXPAND_SZ, the default, which
+    Outlook is reported to honour) or String (REG_SZ).
 
 .PARAMETER SharedMailboxSeeds
     The Exchange VM only, and the first of the two runs that measure a mailbox that is not one of the user's own accounts
-    (Q109, Q160, Q203 (d); Docs/live-tier-on-the-vm.md section 4.21): the run is the one test that puts tagged mails in the
-    test account and leaves them there for the second. The next run in the test account sweeps them by this run's marker.
+    (Docs/live-tier-on-the-vm.md section 4.21): the run is the one test that puts tagged mails in the test account and
+    leaves them there for the second. The next run in the test account sweeps them by this run's marker.
 
 .PARAMETER SharedMailboxName
     The second of those two: the VM on a SECOND Outlook profile, OutlookAI-Shared, that holds the real mailbox's account
@@ -434,6 +272,16 @@
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
     for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
+
+.PARAMETER RunTimeoutMinutes
+    How long the suite may run on the guest before it is ended (RUN, above). Default 120.
+
+.PARAMETER ResultsRoot
+    The folder the run's own folder is made in. Default <RepoPath>\.work\guest-live-runs, which git ignores.
+
+.PARAMETER SdkInstallerPath
+    The .NET SDK installer to stage. Default the one the testbed's media list names, under .work\media of the main
+    checkout.
 
 .PARAMETER SelfTest
     Checks the pure parts - the guest table, the filter, the lease decision, the TRX and console
