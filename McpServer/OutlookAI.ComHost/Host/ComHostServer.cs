@@ -254,7 +254,8 @@ namespace OutlookAI.ComHost.Host
             return outputs;
         }
 
-        private static ComHostResponse FromException(long id, Exception ex)
+        /// <summary>The answer for an operation that failed: what of <paramref name="ex"/> crosses the pipe.</summary>
+        internal static ComHostResponse FromException(long id, Exception ex)
         {
             return new ComHostResponse
             {
