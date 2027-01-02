@@ -52,9 +52,10 @@
 
       INDEXED        In scope, the same number of Outlook rows twice and at least -MinimumOutlookRows, nothing left in the
                      catalog's queues, and the catalog idle.
-      UNINDEXED      Twice no Outlook row and no mail, and a rule or the policy keeps Outlook out.
+      UNINDEXED      Twice no Outlook row and no mail, a rule or the policy keeps Outlook out, and no rule brings it in.
       SETTLING       No answer yet: the readings differ, the crawl goes on, there are too few rows, or there are rows under
-                     an exclusion. Wait and run -Verify again.
+                     an exclusion. Wait and run -Verify again. Also when the policy is set while a rule still brings Outlook
+                     in: that does not pass by waiting, run -Execute.
       NOT-IN-SCOPE   No Outlook row, and nothing keeps Outlook out, but no rule brings it in either. Waiting does not change
                      that. On the indexed guest, run -Enable -Execute.
       NO-INDEXER     Windows Search does not run, or did not answer one of the questions. That is a failure, though it looks
@@ -238,18 +239,31 @@ writes the crawl scope through it. Copy both files:
     Add-Type -TypeDefinition $source
 }
 
+# Asks the search service up to three times: in the first seconds after it started it can fail a question, with 0xC004365A
+# for one. Throws what it said to the last try.
+function Invoke-ServiceQuestion([scriptblock] $Question, [int] $PauseSeconds = 5) {
+    for ($attempt = 1; ; $attempt++) {
+        # ps51-native-stderr-ok: a script block with calls to the search service's API, no program
+        try { return (& $Question) }
+        catch { if ($attempt -ge 3) { throw } }
+        Start-Sleep -Seconds $PauseSeconds
+    }
+}
+
 # What the service says of this user's Outlook scope, with the policy and all rules applied, and every rule and root for
 # mapi it has. Does not throw: a service that cannot be reached is a reading too (Reached = $false).
 function Get-ScopeView {
     $url = Get-MapiScopeUrl
     try {
         Import-CrawlScopeInterop
-        $inc = [OutlookAI.Testbed.SearchScope.CrawlScope]::IncludedInCrawlScope($url)
-        $rules = @([OutlookAI.Testbed.SearchScope.CrawlScope]::ReadRules() | Where-Object { $_.Url -like 'mapi*' })
-        $roots = @([OutlookAI.Testbed.SearchScope.CrawlScope]::ReadRoots() | Where-Object { $_.Url -like 'mapi*' })
-        $reasonName = 'reason ' + $inc[1]
-        if ($ClusionReasonNames.ContainsKey([int]$inc[1])) { $reasonName = $ClusionReasonNames[[int]$inc[1]] }
-        return [pscustomobject]@{ Reached = $true; Url = $url; Included = ($inc[0] -ne 0); Reason = [int]$inc[1]; ReasonName = $reasonName; Rules = $rules; Roots = $roots; Error = $null }
+        return Invoke-ServiceQuestion {
+            $inc = [OutlookAI.Testbed.SearchScope.CrawlScope]::IncludedInCrawlScope($url)
+            $rules = @([OutlookAI.Testbed.SearchScope.CrawlScope]::ReadRules() | Where-Object { $_.Url -like 'mapi*' })
+            $roots = @([OutlookAI.Testbed.SearchScope.CrawlScope]::ReadRoots() | Where-Object { $_.Url -like 'mapi*' })
+            $reasonName = 'reason ' + $inc[1]
+            if ($ClusionReasonNames.ContainsKey([int]$inc[1])) { $reasonName = $ClusionReasonNames[[int]$inc[1]] }
+            [pscustomobject]@{ Reached = $true; Url = $url; Included = ($inc[0] -ne 0); Reason = [int]$inc[1]; ReasonName = $reasonName; Rules = $rules; Roots = $roots; Error = $null }
+        }
     }
     catch {
         return [pscustomobject]@{ Reached = $false; Url = $url; Included = $false; Reason = -1; ReasonName = 'unreadable'; Rules = @(); Roots = @(); Error = $_.Exception.Message }
@@ -257,28 +271,23 @@ function Get-ScopeView {
 }
 
 function Get-CatalogCounters {
-    # Three attempts: in the first seconds after a restart of the guest the service fails this with 0xC004365A.
-    $lastError = 'not attempted'
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        try {
-            Import-CrawlScopeInterop
-            $c = [OutlookAI.Testbed.SearchScope.CrawlScope]::ReadCounters()
-            $statusName = 'status ' + $c.Status
-            if ($CatalogStatusNames.ContainsKey([int]$c.Status)) { $statusName = $CatalogStatusNames[[int]$c.Status] }
-            return [pscustomobject]@{
-                Reached = $true; Status = $c.Status; StatusName = $statusName; PausedReason = $c.PausedReason
-                NumberOfItems = $c.NumberOfItems; Queued = ($c.IncrementalCount + $c.NotificationQueue + $c.HighPriorityQueue)
-                Incremental = $c.IncrementalCount; Notifications = $c.NotificationQueue; HighPriority = $c.HighPriorityQueue
-                IndexerVersion = $c.IndexerVersion; Error = $null
-            }
-        }
-        catch {
-            $lastError = $_.Exception.Message
-            if ($attempt -lt 3) { Start-Sleep -Seconds 5 }
+    try {
+        Import-CrawlScopeInterop
+        $c = Invoke-ServiceQuestion { [OutlookAI.Testbed.SearchScope.CrawlScope]::ReadCounters() }
+        $statusName = 'status ' + $c.Status
+        if ($CatalogStatusNames.ContainsKey([int]$c.Status)) { $statusName = $CatalogStatusNames[[int]$c.Status] }
+        return [pscustomobject]@{
+            Reached = $true; Status = $c.Status; StatusName = $statusName; PausedReason = $c.PausedReason
+            NumberOfItems = $c.NumberOfItems; Queued = ($c.IncrementalCount + $c.NotificationQueue + $c.HighPriorityQueue)
+            Incremental = $c.IncrementalCount; Notifications = $c.NotificationQueue; HighPriority = $c.HighPriorityQueue
+            IndexerVersion = $c.IndexerVersion; Error = $null
         }
     }
-    return [pscustomobject]@{ Reached = $false; Status = -1; StatusName = 'unreadable'; PausedReason = -1; NumberOfItems = -1; Queued = -1; Incremental = -1; Notifications = -1; HighPriority = -1; IndexerVersion = ''; Error = $lastError }
+    catch {
+        return [pscustomobject]@{ Reached = $false; Status = -1; StatusName = 'unreadable'; PausedReason = -1; NumberOfItems = -1; Queued = -1; Incremental = -1; Notifications = -1; HighPriority = -1; IndexerVersion = ''; Error = $_.Exception.Message }
+    }
 }
+
 # Writes the user rule for this user's Outlook, and when including also the search root it needs, if there is none.
 function Set-MapiScopeRule {
     param([Parameter(Mandatory = $true)] [bool] $Include)
@@ -555,9 +564,10 @@ function Get-Verdict {
     $mailSecond = ($Second.Mail.RowCount -gt 0)
     if ($mapiFirst -ne $mapiSecond -or $mailFirst -ne $mailSecond) { return 'SETTLING' }
 
-    # Kept out: by the policy, or by a user rule (2) or Group Policy rule (3) that the service reports.
-    $excluded = ($PolicyValue -eq 1) -or ((-not $Scope.Included) -and ($Scope.Reason -eq 2 -or $Scope.Reason -eq 3))
+    # The policy does not keep out what a rule brings in, so the service's own answer comes first. Kept out is: by a user
+    # rule (2) or Group Policy rule (3) that the service reports, or by the policy when no rule says anything.
     $inScope = [bool]$Scope.Included
+    $excluded = (-not $inScope) -and ($PolicyValue -eq 1 -or $Scope.Reason -eq 2 -or $Scope.Reason -eq 3)
 
     if (-not $mapiFirst -and -not $mailFirst) {
         if ($excluded) { return 'UNINDEXED' }
@@ -565,8 +575,8 @@ function Get-Verdict {
         return 'SETTLING'
     }
 
-    # Rows are there although Outlook is kept out, or no rule brings it in: they are from a crawl before that.
-    if ($excluded -or -not $inScope) { return 'SETTLING' }
+    # Rows are there although no rule brings Outlook in, or the policy is set: they are from a crawl before that.
+    if (-not $inScope -or $PolicyValue -eq 1) { return 'SETTLING' }
 
     # Indexed only when the crawl is done. At the end of one the catalog goes idle in the same minute in which its queue
     # is empty and the number of rows stops changing.
@@ -606,6 +616,8 @@ function Invoke-SelfTest {
         @('user exclude rule, no policy, no rows', (New-Reading), (New-Reading), $outUser, $null, $ok, 1, 'UNINDEXED'),
         @('policy exclusion reported by the service, no rows', (New-Reading), (New-Reading), $outPolicy, 1, $ok, 1, 'UNINDEXED'),
         @('included, no rows yet', (New-Reading), (New-Reading), $inUser, $null, $ok, 1, 'SETTLING'),
+        @('policy=1, but a user rule brings Outlook in, no rows', (New-Reading), (New-Reading), $inUser, 1, $ok, 1, 'SETTLING'),
+        @('policy=1, but a user rule brings Outlook in, rows', (New-Reading 1 1 1), (New-Reading 1 1 1), $inUser, 1, $ok, 1, 'SETTLING'),
         @('included, rows, same count, queues empty', (New-Reading 1 1 1 $true 20150), (New-Reading 1 1 1 $true 20150), $inUser, 0, $ok, 20000, 'INDEXED'),
         @('included, rows, count still moving', (New-Reading 1 1 1 $true 14186), (New-Reading 1 1 1 $true 20150), $inUser, $null, $ok, 1, 'SETTLING'),
         @('included, rows, same count, items still queued', (New-Reading 1 1 1 $true 20150), (New-Reading 1 1 1 $true 20150 12), $inUser, $null, $ok, 1, 'SETTLING'),
@@ -626,6 +638,18 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual $c[0] $c[7] $got
     }
 
+    # A service that has just started fails its first questions.
+    $tries = @{ Count = 0 }
+    $answer = Invoke-ServiceQuestion { $tries.Count++; if ($tries.Count -lt 3) { throw 'not yet' }; 'included' } 0
+    Assert-SelfTestEqual 'a question that fails twice is asked a third time' 'included' $answer
+    Assert-SelfTestThrows 'one that fails three times says so' { Invoke-ServiceQuestion { throw 'the service is gone' } 0 } 'the service is gone'
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
+    foreach ($name in @('Get-ScopeView', 'Get-CatalogCounters')) {
+        $asker = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+        $asks = @($asker.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-ServiceQuestion' }, $true))
+        Assert-SelfTestEqual "$name asks so" 1 $asks.Count
+    }
+
     # Nothing here may write the crawl scope's registry keys: only the API may. Looks at every line but the comments.
     $writers = '(New-ItemProperty|Set-ItemProperty|New-Item\b|Remove-ItemProperty|Remove-Item\b|Rename-ItemProperty)'
     $targets = '(WorkingSetRules|SearchRoots|DefaultRules|CrawlScopeManager|CsmRoot|\$rule\.KeyPath)'
@@ -641,7 +665,6 @@ function Invoke-SelfTest {
 
     # Every command this file calls must exist, here or in PowerShell. A call to a function that is gone fails only in the
     # run that makes it.
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref] $null, [ref] $null)
     $defined = @{}
     foreach ($fd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$fd.Name] = $true }
     $unknown = @()
@@ -923,6 +946,10 @@ switch ($verdict) {
         Say '  NOT AN ANSWER. A crawl is still running (the count moved or items are queued), or an'
         Say '  exclusion landed after a crawl and the old rows are still there, or the scope is included'
         Say '  and nothing has been crawled yet. The crawl needs Outlook RUNNING and NOT ELEVATED.'
+        if ($policy -eq 1 -and $scopeView.Included) {
+            Say '  Here the policy keeps Outlook out while a rule still brings it in, and the policy does not'
+            Say '  undo a rule. Waiting does not change that: run -Execute.'
+        }
         Say '  Wait and re-run -Verify. Rows under an exclusion go only if nothing restarts the service'
         Say '  while the indexer purges them; rows that outlived a restart: -Execute -RebuildCatalog.'
     }
