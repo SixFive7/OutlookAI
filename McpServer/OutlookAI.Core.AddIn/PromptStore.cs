@@ -302,7 +302,7 @@ namespace OutlookAI.Core.AddIn
             }, "prompt section");
         }
 
-        public bool ResetSection(PromptSection section)
+        private bool ResetSection(PromptSection section)
         {
             return Write(delegate
             {
@@ -631,11 +631,6 @@ namespace OutlookAI.Core.AddIn
         public static bool SetSection(PromptSection section, string text)
         {
             return _core.SetSection(section, text);
-        }
-
-        public static bool ResetSection(PromptSection section)
-        {
-            return _core.ResetSection(section);
         }
 
         private static PromptStoreCore CreateCore()

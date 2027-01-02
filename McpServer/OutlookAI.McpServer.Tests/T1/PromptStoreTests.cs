@@ -234,18 +234,6 @@ public sealed class PromptStoreTests
     }
 
     [Fact]
-    public void ResetSection_DeletesTheOverride()
-    {
-        (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
-        store.SetSection(PromptSection.SignatureSelection, "Pick the shortest one.");
-
-        Assert.True(store.ResetSection(PromptSection.SignatureSelection));
-
-        Assert.False(registry.Has(Sections, "SignatureSelection"));
-        Assert.Equal(PromptDefaults.SignatureSelection, store.GetSection(PromptSection.SignatureSelection));
-    }
-
-    [Fact]
     public void SectionValueNames_AreTheEnumNames()
     {
         (PromptStoreCore store, FakePromptRegistry registry) = NewStore();
@@ -581,7 +569,7 @@ public sealed class PromptStoreTests
 
         store.SaveButtons(Defaults());
         store.SetSection(PromptSection.Preamble, "You are terse.");
-        store.ResetSection(PromptSection.Preamble);
+        store.SetSection(PromptSection.Preamble, PromptDefaults.Preamble);
         store.RestoreDefaultButtons();
 
         Assert.Equal(4, raised);
@@ -624,7 +612,7 @@ public sealed class PromptStoreTests
         Assert.False(saved.Succeeded);
         Assert.Contains("could not be saved", saved.Message);
         Assert.False(store.SetSection(PromptSection.Preamble, "You are terse."));
-        Assert.False(store.ResetSection(PromptSection.Preamble));
+        Assert.False(store.SetSection(PromptSection.Preamble, PromptDefaults.Preamble));
         Assert.False(store.RestoreDefaultButtons());
         Assert.Equal(0, raised);
     }
