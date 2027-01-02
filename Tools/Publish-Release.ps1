@@ -92,8 +92,9 @@
     Publish-AddInPayload.ps1 holds it to its pinned SHA-256 and length.
 
 .PARAMETER WorkRoot
-    Where releases are built: <WorkRoot>\v<version>. A folder of that name from an earlier run is
-    replaced. Default .work\release, which git ignores.
+    Where releases are built: <WorkRoot>\v<version>. A folder of that name from an earlier run goes
+    aside first, as v<version>-before-<time>, because it is the record of what that run did. Default
+    .work\release, which git ignores.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to the folder above this script's.
@@ -784,6 +785,19 @@ function Get-ScriptParameterType {
     return $null
 }
 
+# An empty folder for this run. One that an earlier run of the same version left goes aside, whole, and its
+# new path is returned; '' when there was none.
+function New-ReleaseDirectory {
+    param([string] $Path, [DateTime] $Now)
+    $aside = ''
+    if (Test-Path -LiteralPath $Path) {
+        $aside = "$Path-before-$($Now.ToString('yyyyMMdd-HHmmss'))"
+        Rename-Item -LiteralPath $Path -NewName ([System.IO.Path]::GetFileName($aside))
+    }
+    [void](New-Item -ItemType Directory -Force -Path $Path)
+    return $aside
+}
+
 # The results folder Invoke-TestsOnBuildVm.ps1 names in its log ("results   <dir>").
 function Get-TestRunDirectory {
     param([string[]] $LogLines)
@@ -990,6 +1004,17 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a project without one gives nothing' $true ($null -eq (Get-PinnedThumbprint '<Project />'))
     Assert-SelfTestEqual 'the build VM run directory is read from its log' 'C:\r\.work\build-vm-runs\20261003-1' (Get-TestRunDirectory @('[12:00:00] == Invoke-TestsOnBuildVm: run x ==', '[12:00:01]   results   C:\r\.work\build-vm-runs\20261003-1'))
     Assert-SelfTestEqual 'a log without one gives nothing' $true ($null -eq (Get-TestRunDirectory @('nothing')))
+    $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('release-selftest-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $now = [DateTime]'2027-01-02T10:20:30'
+        $folder = Join-Path $scratch 'v1.2.3.4'
+        Assert-SelfTestEqual 'the first run of a version makes its folder' '' (New-ReleaseDirectory -Path $folder -Now $now)
+        [System.IO.File]::WriteAllText((Join-Path $folder 'release.json'), 'the first run')
+        $aside = New-ReleaseDirectory -Path $folder -Now $now
+        Assert-SelfTestEqual 'the next one keeps the record of the one before it, aside' "$folder-before-20270102-102030 the first run" "$aside $([System.IO.File]::ReadAllText((Join-Path $aside 'release.json')))"
+        Assert-SelfTestEqual 'and starts with an empty folder' 0 @(Get-ChildItem -LiteralPath $folder -Force).Count
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 
     Write-Host ''
     Write-Host '== the wiring: what the release runs exists, read and never run =='
@@ -1221,10 +1246,10 @@ $record.versionBump = $VersionBump
 $record.version = $version
 
 $outDir = Join-Path $WorkRoot $tag
-if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$earlierRun = New-ReleaseDirectory -Path $outDir -Now $started
 $logDir = New-Item -ItemType Directory -Force -Path (Join-Path $outDir 'logs')
 Say "  output     $outDir"
+if ($earlierRun) { Say "  an earlier run of $version stands in $earlierRun now" }
 
 # ---------------------------------------------------------------------------------------------
 Say ''
