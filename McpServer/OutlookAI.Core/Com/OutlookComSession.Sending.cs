@@ -473,8 +473,15 @@ namespace OutlookAI.Core.Com
                     // a draft that was sent, and saving that window would put the draft back.
                     object toSend = inWindow ?? item!;
                     string? onBehalfOf = OnBehalfOfToApply(sentOnBehalfOfName);
-                    string? ownName = onBehalfOf == null ? null : TryGetString(() => (string?)((dynamic)toSend).SentOnBehalfOfName) ?? string.Empty;
-                    ownAccount = TryGetSendUsingAccount(toSend);
+                    string? ownName = null;
+                    if (onBehalfOf != null && !ComObjects.TryRead(() => (string?)((dynamic)toSend).SentOnBehalfOfName ?? string.Empty, out ownName))
+                    {
+                        // Writing over it would lose it: it could not be put back when Outlook refuses the send.
+                        capturedError = DraftNotReadWholePrefix + ComDraftDelivery.NameInFrom;
+                        return null;
+                    }
+
+                    bool ownAccountRead = ComObjects.TryRead(() => (object?)((dynamic)toSend).SendUsingAccount, out ownAccount);
 
                     // Read it back: when it did not take, the default account would send.
                     SetSendUsingAccount(toSend, account!);
@@ -495,7 +502,7 @@ namespace OutlookAI.Core.Com
 
                     if (!string.Equals(readback, accountSmtp, StringComparison.OrdinalIgnoreCase))
                     {
-                        _ = PutFromBack(toSend, ownAccount, null);
+                        _ = PutFromBack(toSend, ownAccountRead, ownAccount, null);
                         capturedError = "SendIdentityVerificationFailed";
                         return null;
                     }
@@ -524,7 +531,7 @@ namespace OutlookAI.Core.Com
                         // When the draft still reads as unsent, Outlook did not hand it on, and the caller can say so.
                         capturedError = ReadsSentOrSubmitted(toSend) != false
                             ? SendCallFailedPrefix + DescribeComFailure(ex)
-                            : SendCallFailedDraftUnsentPrefix + DescribeComFailure(ex) + PutFromBack(toSend, ownAccount, ownName);
+                            : SendCallFailedDraftUnsentPrefix + DescribeComFailure(ex) + PutFromBack(toSend, ownAccountRead, ownAccount, ownName);
                         return null;
                     }
 
@@ -552,8 +559,10 @@ namespace OutlookAI.Core.Com
         /// Gives a mail that was not sent the From it had. A null is a part that was not changed, or that the mail did not
         /// have. Returns nothing when that was done, and otherwise the words to add to the failure.
         /// </summary>
-        private static string PutFromBack(object mail, object? account, string? onBehalfOf)
+        /// <param name="accountRead">Whether Outlook said which account the mail had.</param>
+        private static string PutFromBack(object mail, bool accountRead, object? account, string? onBehalfOf)
         {
+            const string NotPutBack = ", and the From of the draft was not put back: ask the user to check it before they send it from its window";
             try
             {
                 if (account != null)
@@ -566,11 +575,11 @@ namespace OutlookAI.Core.Com
                     ((dynamic)mail).SentOnBehalfOfName = onBehalfOf;
                 }
 
-                return string.Empty;
+                return accountRead ? string.Empty : NotPutBack;
             }
             catch (Exception ex) when (IsComCallFailure(ex))
             {
-                return ", and the From of the draft was not put back: ask the user to check it before they send it from its window";
+                return NotPutBack;
             }
         }
 
