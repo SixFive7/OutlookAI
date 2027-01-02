@@ -29,8 +29,9 @@
 // changes nothing and whose disposition is OPEN_EXISTING. Nor a COM class of any other ProgID, although
 // Outlook.Application starts Outlook when it is closed: that is what the COM host is for.
 // It cannot see a call through reflection (MethodInfo.Invoke), a function pointer from GetProcAddress,
-// a name put together while the program runs, or what another assembly does, such as a NuGet package
-// that writes a file. Only a reviewer finds those.
+// a COM class made from its CLSID (Type.GetTypeFromCLSID, a [ComImport] class), a name put together while
+// the program runs, or what another assembly does, such as a NuGet package that writes a file. Only a
+// reviewer finds those.
 //
 // This file is compiled twice. MSBuild compiles it into the task CheckRiskyCalls (RoslynCodeTaskFactory,
 // with the System.Reflection.Metadata that comes with MSBuild). The test project compiles it with
@@ -127,6 +128,7 @@ namespace OutlookAI.Build
             "System.IO.FileSystemInfo: CreateAsSymbolicLink Delete set_Attributes set_CreationTime set_CreationTimeUtc set_LastAccessTime set_LastAccessTimeUtc set_LastWriteTime set_LastWriteTimeUtc set_UnixFileMode",
             "System.IO.Directory: CreateDirectory CreateSymbolicLink CreateTempSubdirectory Delete Move SetCreationTime SetCreationTimeUtc SetLastAccessTime SetLastAccessTimeUtc SetLastWriteTime SetLastWriteTimeUtc",
             "System.IO.DirectoryInfo: Create CreateSubdirectory Delete MoveTo",
+            "System.IO.FileSystemAclExtensions: Create CreateDirectory",
             "System.IO.FileStream: .ctor~",
             "System.IO.StreamWriter: .ctor*",
             "System.IO.Path: GetTempFileName",

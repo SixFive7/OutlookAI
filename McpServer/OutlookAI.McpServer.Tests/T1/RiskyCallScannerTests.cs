@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using Microsoft.Win32.SafeHandles;
 using OutlookAI.Build;
 using Xunit;
@@ -33,6 +34,7 @@ public sealed class RiskyCallScannerTests
         { nameof(RiskyCallControls.DeletesInALambda), "file" },
         { nameof(RiskyCallControls.WritesInAnAsyncMethod), "file" },
         { nameof(RiskyCallControls.CreatesAFolderInALocalFunction), "file" },
+        { nameof(RiskyCallControls.CreatesAFolderWithItsOwnRights), "file" },
         { nameof(RiskyCallControls.OpensToWrite), "file" },
         { nameof(RiskyCallControls.OpensToReadInAModeItWasGiven), "file" },
         { nameof(RiskyCallControls.OpensWithFileOpenToReadAndWrite), "file" },
@@ -168,7 +170,7 @@ public sealed class RiskyCallScannerTests
         string[] assemblies =
         {
             "System.Private.CoreLib", "System.IO.Compression.ZipFile", "System.IO.MemoryMappedFiles", "System.Private.Xml",
-            "System.Private.Xml.Linq", "System.Drawing.Common", "System.Net.WebClient", "System.Diagnostics.TextWriterTraceListener",
+            "System.Private.Xml.Linq", "System.IO.FileSystem.AccessControl", "System.Drawing.Common", "System.Net.WebClient", "System.Diagnostics.TextWriterTraceListener",
             "Microsoft.VisualBasic.Core", "System.Data.OleDb", "System.Data.Common", "System.Diagnostics.Process",
         };
         const BindingFlags Everything = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -225,6 +227,8 @@ internal static class RiskyCallControls
 
         static void Make(string folder) => Directory.CreateDirectory(folder);
     }
+
+    internal static DirectoryInfo CreatesAFolderWithItsOwnRights(DirectorySecurity rights, string path) => rights.CreateDirectory(path);
 
     internal static FileStream OpensToWrite(string path) => new(path, FileMode.Create, FileAccess.Write);
 
