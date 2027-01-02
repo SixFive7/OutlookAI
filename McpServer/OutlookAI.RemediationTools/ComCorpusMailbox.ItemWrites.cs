@@ -245,30 +245,6 @@ public static partial class ComCorpusMailbox
         mail.Save();
     }
 
-    /// <summary>
-    /// Writes PR_MESSAGE_FLAGS on an item that has never been saved: MSGFLAG_UNSENT and MSGFLAG_SUBMIT cleared,
-    /// MSGFLAG_READ as asked. Like <see cref="ApplyMessageFlags"/> it derives the value from the current flags,
-    /// but it does not save. MAPI lets MSGFLAG_UNSENT change only before a message's first save, and an item
-    /// that is not unsent is one Outlook has no reason to file as a draft in the default store
-    /// (<see cref="CorpusPlacementMethod.InPlaceReceived"/>).
-    /// </summary>
-    private static void WriteFlagsBeforeFirstSave(dynamic mail, bool isRead)
-    {
-        dynamic? accessor = null;
-        try
-        {
-            accessor = mail.PropertyAccessor;
-            int current = TryReadStruct(() => (int)accessor!.GetProperty(PrMessageFlags)) ?? MsgFlagUnsent;
-            int wanted = current & ~MsgFlagSubmit & ~MsgFlagUnsent;
-            wanted = isRead ? (wanted | MsgFlagRead) : (wanted & ~MsgFlagRead);
-            accessor!.SetProperty(PrMessageFlags, wanted);
-        }
-        finally
-        {
-            Release(accessor);
-        }
-    }
-
     /// <summary><c>OlItemType.olPostItem</c>.</summary>
     private const int OlPostItem = 6;
 
@@ -293,7 +269,6 @@ public static partial class ComCorpusMailbox
         CorpusPlacementMethod placement,
         string subject,
         string body,
-        bool isRead,
         Action<dynamic>? compose,
         string targetStoreId,
         out string? entryId,
@@ -312,11 +287,6 @@ public static partial class ComCorpusMailbox
                 handle.Subject = subject;
                 handle.Body = body;
                 compose?.Invoke(handle);
-                if (CorpusPlacement.WritesFlagsBeforeSave(placement))
-                {
-                    WriteFlagsBeforeFirstSave(handle, isRead);
-                }
-
                 handle.Save();
                 entryId = TryRead<string>(() => (string)handle.EntryID);
                 savedStoreId = SavedItemStoreId(handle);

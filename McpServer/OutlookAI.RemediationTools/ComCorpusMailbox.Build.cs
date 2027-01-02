@@ -204,7 +204,6 @@ public static partial class ComCorpusMailbox
                                 placement,
                                 spec.Subject,
                                 plan.BuildBody(spec),
-                                spec.IsRead,
                                 compose,
                                 targetStoreId,
                                 out string? committedId,

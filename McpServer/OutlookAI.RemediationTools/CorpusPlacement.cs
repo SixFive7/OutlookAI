@@ -40,20 +40,6 @@ public enum CorpusPlacementMethod
     InPlaceOnly = 4,
 
     /// <summary>
-    /// Create in the target folder and write PR_MESSAGE_FLAGS (MSGFLAG_UNSENT cleared, MSGFLAG_READ as planned)
-    /// before the first save, then save. In no ladder: with Office LTSC 2024 its first save goes to the
-    /// profile's default store all the same, so on any other store even a probe of it writes outside the
-    /// target.
-    /// <para>
-    /// A new unsent mail item's first save is filed in the default store's Drafts, whichever store's folder
-    /// made it, and every rung above makes such an item. So on a store that is not the default each of them
-    /// writes into another store first, and one that fails between that save and its move leaves the item
-    /// there.
-    /// </para>
-    /// </summary>
-    InPlaceReceived = 5,
-
-    /// <summary>
     /// Create a post item (<c>olPostItem</c>) in the target folder and save it; change its message class to
     /// <c>IPM.Note</c> and save again; re-open it by EntryID, which hands back a mail item. The one rung for a
     /// store that is not the profile's default store.
@@ -64,7 +50,7 @@ public enum CorpusPlacementMethod
     /// commits them.
     /// </para>
     /// </summary>
-    PostAsNote = 6,
+    PostAsNote = 5,
 }
 
 /// <summary>The outcome of one attempt to place a throwaway item in a target folder.</summary>
@@ -156,9 +142,10 @@ public static class CorpusPlacement
     /// <summary>
     /// The rung for any other store, the case of every fixture population:
     /// <see cref="CorpusPlacementMethod.PostAsNote"/> alone, because it is the one that keeps its first save in
-    /// a store that is not the profile's default (Office LTSC 2024). Every rung of <see cref="Ladder"/>, and
-    /// <see cref="CorpusPlacementMethod.InPlaceReceived"/> too, files its item in the default store's Drafts
-    /// first, so a probe of it would write outside the target.
+    /// a store that is not the profile's default (Office LTSC 2024). Every rung of <see cref="Ladder"/> makes a
+    /// new unsent mail item, whose first save goes to the default store's Drafts whichever store's folder made
+    /// it, also when MSGFLAG_UNSENT is cleared before that save. So a probe of it would write outside the target,
+    /// and one that fails between that save and its move would leave its item there.
     /// </summary>
     public static readonly CorpusPlacementMethod[] NonDefaultStoreLadder =
     {
@@ -170,10 +157,6 @@ public static class CorpusPlacement
     /// </summary>
     public static IReadOnlyList<CorpusPlacementMethod> LadderFor(bool targetIsDefaultStore)
         => targetIsDefaultStore ? Ladder : NonDefaultStoreLadder;
-
-    /// <summary>Whether this rung writes the message flags before the item's first save.</summary>
-    public static bool WritesFlagsBeforeSave(CorpusPlacementMethod method)
-        => method == CorpusPlacementMethod.InPlaceReceived;
 
     /// <summary>
     /// Whether this rung makes a post and converts it to a mail item
@@ -193,8 +176,7 @@ public static class CorpusPlacement
 
     /// <summary>Whether this rung writes PR_MESSAGE_FLAGS to clear MSGFLAG_UNSENT.</summary>
     public static bool WritesSentFlag(CorpusPlacementMethod method)
-        => method is CorpusPlacementMethod.InPlaceWithSentFlag or CorpusPlacementMethod.DraftsThenMoveWithSentFlag
-            or CorpusPlacementMethod.InPlaceReceived;
+        => method is CorpusPlacementMethod.InPlaceWithSentFlag or CorpusPlacementMethod.DraftsThenMoveWithSentFlag;
 
     /// <summary>
     /// A rung is usable only when the item's parent is the target folder and the target folder's table returns

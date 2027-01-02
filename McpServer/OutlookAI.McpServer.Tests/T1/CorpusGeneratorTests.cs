@@ -684,16 +684,10 @@ public class CorpusGeneratorTests
     public void Placement_ANonDefaultStore_IsProbedOnlyWithTheRungMeasuredToStayInIt()
     {
         // In a store that is not the profile's default one, the first save of a new unsent mail lands in the default
-        // store's Drafts, also with InPlaceReceived. Only PostAsNote stays where it is aimed, so nothing else is
-        // tried there.
+        // store's Drafts. Only PostAsNote stays where it is aimed, so nothing else is tried there.
         Assert.Equal(CorpusPlacement.Ladder, CorpusPlacement.LadderFor(targetIsDefaultStore: true));
         Assert.Equal(new[] { CorpusPlacementMethod.PostAsNote }, CorpusPlacement.LadderFor(targetIsDefaultStore: false));
         Assert.Empty(CorpusPlacement.Ladder.Intersect(CorpusPlacement.NonDefaultStoreLadder));
-
-        // InPlaceReceived is in no ladder, and a result that names it is never chosen.
-        Assert.DoesNotContain(CorpusPlacementMethod.InPlaceReceived, CorpusPlacement.LadderFor(true));
-        Assert.DoesNotContain(CorpusPlacementMethod.InPlaceReceived, CorpusPlacement.LadderFor(false));
-        Assert.Equal(CorpusPlacementMethod.None, CorpusPlacement.Choose(new[] { PlacementProbe(CorpusPlacementMethod.InPlaceReceived) }));
 
         // The ladder of the default store.
         Assert.Equal(
@@ -714,19 +708,12 @@ public class CorpusGeneratorTests
             Assert.False(CorpusPlacement.RequiresMove(method));
         }
 
-        // InPlaceReceived writes PR_MESSAGE_FLAGS before the first save, which does not keep its item in the store.
-        Assert.True(CorpusPlacement.WritesFlagsBeforeSave(CorpusPlacementMethod.InPlaceReceived));
-        Assert.True(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.InPlaceReceived));
-        Assert.False(CorpusPlacement.CreatesAsPost(CorpusPlacementMethod.InPlaceReceived));
-
         // Outlook makes a post in the sent state, so PostAsNote has no flag to clear.
         Assert.True(CorpusPlacement.CreatesAsPost(CorpusPlacementMethod.PostAsNote));
-        Assert.False(CorpusPlacement.WritesFlagsBeforeSave(CorpusPlacementMethod.PostAsNote));
         Assert.False(CorpusPlacement.WritesSentFlag(CorpusPlacementMethod.PostAsNote));
 
         foreach (CorpusPlacementMethod method in CorpusPlacement.Ladder)
         {
-            Assert.False(CorpusPlacement.WritesFlagsBeforeSave(method));
             Assert.False(CorpusPlacement.CreatesAsPost(method));
         }
     }
@@ -734,7 +721,7 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_ARungWhoseFirstSaveLandedInAnotherStore_IsUnusable_WhateverElseItAchieved()
     {
-        CorpusPlacementProbe outside = PlacementProbe(CorpusPlacementMethod.InPlaceReceived) with { WroteOutsideTargetStore = true };
+        CorpusPlacementProbe outside = PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag) with { WroteOutsideTargetStore = true };
         Assert.False(CorpusPlacement.IsUsable(outside));
 
         // And Choose skips it for the next rung that stayed.
@@ -763,13 +750,13 @@ public class CorpusGeneratorTests
     [Fact]
     public void Placement_AnOutsideWrite_IsReportedByRung_EvenWhenAnotherRungVerified()
     {
-        CorpusPlacementProbe outside = PlacementProbe(CorpusPlacementMethod.InPlaceReceived) with { WroteOutsideTargetStore = true };
+        CorpusPlacementProbe outside = PlacementProbe(CorpusPlacementMethod.InPlaceWithSentFlag) with { WroteOutsideTargetStore = true };
         CorpusPlacementProbe post = PlacementProbe(CorpusPlacementMethod.PostAsNote);
 
         (bool proceed, string message) = CorpusPlacement.Decide(
             CorpusPlacementMethod.PostAsNote, 56, new[] { outside, post }, targetIsDefaultStore: false);
         Assert.True(proceed, message);
-        Assert.Contains("InPlaceReceived", message, StringComparison.Ordinal);
+        Assert.Contains("InPlaceWithSentFlag", message, StringComparison.Ordinal);
         Assert.Contains("OUTSIDE the target store", message, StringComparison.Ordinal);
         Assert.Contains("VERIFIED via PostAsNote", message, StringComparison.Ordinal);
 
@@ -796,7 +783,7 @@ public class CorpusGeneratorTests
     {
         // One whose first save went to another store, and the post that stayed: the build goes on with the post.
         CorpusPlacementProbe inPlace = new(
-            CorpusPlacementMethod.InPlaceReceived, "Inbox", false, false, false, null,
+            CorpusPlacementMethod.InPlaceWithSentFlag, "Inbox", false, false, false, null,
             "its first save landed in another store", true, WroteOutsideTargetStore: true, TargetVisible: true);
         CorpusPlacementProbe post = new(
             CorpusPlacementMethod.PostAsNote, "Inbox", true, true, true, "Inbox", null, true, false, true);

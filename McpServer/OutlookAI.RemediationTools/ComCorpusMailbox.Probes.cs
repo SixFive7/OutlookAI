@@ -118,7 +118,7 @@ public static partial class ComCorpusMailbox
             // in the store it is in.
             mail = CommitNewItem(
                 (object)ns, (object)items!, method, ProbeSubject(corpusId, "placement " + method), "placement probe",
-                isRead: true, compose: null, storeId, out entryId, out string? savedStoreId);
+                compose: null, storeId, out entryId, out string? savedStoreId);
             if (savedStoreId != null && !string.Equals(savedStoreId, storeId, StringComparison.OrdinalIgnoreCase))
             {
                 deleteFrom = savedStoreId;
@@ -270,7 +270,6 @@ public static partial class ComCorpusMailbox
                     items = (CorpusPlacement.CreatesInDrafts(placement) ? drafts : target)!.Items;
                     mail = CommitNewItem(
                         (object)ns!, (object)items!, placement, ProbeSubject(corpusId, "enrichment"), "enrichment probe",
-                        isRead: true,
                         compose: m =>
                         {
                             AddRecipients(m, planned);
@@ -649,7 +648,7 @@ public static partial class ComCorpusMailbox
             // there. RunOnePlacementProbe says more about both.
             mail = CommitNewItem(
                 (object)ns, (object)items!, placement, ProbeSubject(corpusId, "date " + method), "date fidelity probe",
-                isRead: true, compose: null, storeId, out entryId, out string? savedStoreId);
+                compose: null, storeId, out entryId, out string? savedStoreId);
             if (savedStoreId != null && !string.Equals(savedStoreId, storeId, StringComparison.OrdinalIgnoreCase))
             {
                 deleteFrom = savedStoreId;
