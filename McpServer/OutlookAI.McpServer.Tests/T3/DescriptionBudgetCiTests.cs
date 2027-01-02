@@ -31,6 +31,7 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// server exits before it answers. The pipe has to stay open, as in <see cref="McpStdioClient"/>.
 /// </para>
 /// </summary>
+[Collection(SharedServer.Collection)]
 public sealed class DescriptionBudgetCiTests
 {
     /// <summary>
@@ -79,10 +80,12 @@ public sealed class DescriptionBudgetCiTests
     private static int? BudgetFor(string surface) =>
         surface == "parameter" ? null : ClientTruncationBudget;
 
+    private readonly SharedServer _server;
     private readonly ITestOutputHelper _output;
 
-    public DescriptionBudgetCiTests(ITestOutputHelper output)
+    public DescriptionBudgetCiTests(SharedServer server, ITestOutputHelper output)
     {
+        _server = server;
         _output = output;
     }
 
@@ -91,12 +94,9 @@ public sealed class DescriptionBudgetCiTests
     /// parameter's, at any depth of the <c>inputSchema</c>. Only the first two have a limit.
     /// </summary>
     [Fact]
-    public async Task EveryDescriptionOnTheWire_FitsTheClientTruncationBudget()
+    public void EveryDescriptionOnTheWire_FitsTheClientTruncationBudget()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        JsonElement toolsResult = await client.RoundTripAsync("tools/list", new { });
-
-        IReadOnlyList<WireString> measured = CollectWireStrings(client.InitializeResult, toolsResult);
+        IReadOnlyList<WireString> measured = CollectWireStrings(_server.Client.InitializeResult, _server.ToolList);
 
         // A search that finds no descriptions any more would pass for ever. The numbers are far below the real ones, so that
         // only a broken search fails here.

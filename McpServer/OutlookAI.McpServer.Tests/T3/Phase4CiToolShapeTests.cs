@@ -6,33 +6,24 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The tools that make a draft as an AI app gets them: that they are there, and their refusals for bad arguments, which come
-/// before Outlook is asked. The drafts they make are in <see cref="Phase4LiveMcpToolShapeTests"/>.
+/// The refusals of the tools that make a draft for bad arguments, as an AI app gets them. They come before Outlook is asked, and
+/// each test goes by the words: every one of them has the same type. The drafts themselves are in
+/// <see cref="Phase4LiveMcpToolShapeTests"/>.
 /// </summary>
+[Collection(SharedServer.Collection)]
 public sealed class Phase4CiToolShapeTests
 {
-    [Fact]
-    public async Task ToolsList_AdvertisesAllFourDraftTools()
+    private readonly SharedServer _server;
+
+    public Phase4CiToolShapeTests(SharedServer server)
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        IReadOnlyList<string> names = await client.ListToolNamesAsync();
-
-        foreach (string expected in new[] { "new_draft", "reply_draft", "replyall_draft", "forward_draft" })
-        {
-            Assert.Contains(expected, names);
-        }
+        _server = server;
     }
 
     [Fact]
     public async Task NewDraft_BlankAccount_ReturnsStructuredErrorJson()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        // The first drafting call of every server is refused with the user's writing rules. This takes that one, so that the
-        // next meets the check of its arguments.
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("new_draft", new
+        JsonElement result = await _server.Client.CallToolAsync("new_draft", new
         {
             account = " ",
             to = "a@b.example",
@@ -49,10 +40,7 @@ public sealed class Phase4CiToolShapeTests
     [Fact]
     public async Task NewDraft_NoRecipients_ReturnsStructuredErrorJson()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("new_draft", new
+        JsonElement result = await _server.Client.CallToolAsync("new_draft", new
         {
             account = "someone@example.com",
             to = " ; ",
@@ -61,16 +49,15 @@ public sealed class Phase4CiToolShapeTests
             display = false,
         });
 
-        Assert.Equal("InvalidArgument", result.GetProperty("error").GetProperty("type").GetString());
+        JsonElement error = result.GetProperty("error");
+        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
+        Assert.StartsWith("to is required", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task ReplyDraft_UnknownHitId_ReturnsStructuredErrorJson()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("reply_draft", new
+        JsonElement result = await _server.Client.CallToolAsync("reply_draft", new
         {
             id = "h424242",
             body = "b",
@@ -85,26 +72,22 @@ public sealed class Phase4CiToolShapeTests
     [Fact]
     public async Task ReplyAllDraft_BlankBody_ReturnsStructuredErrorJson()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("replyall_draft", new
+        JsonElement result = await _server.Client.CallToolAsync("replyall_draft", new
         {
             id = "h1",
             body = " ",
             display = false,
         });
 
-        Assert.Equal("InvalidArgument", result.GetProperty("error").GetProperty("type").GetString());
+        JsonElement error = result.GetProperty("error");
+        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
+        Assert.StartsWith("A body is required", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task ForwardDraft_NoRecipients_ReturnsStructuredErrorJson()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("forward_draft", new
+        JsonElement result = await _server.Client.CallToolAsync("forward_draft", new
         {
             id = "h1",
             body = "b",
@@ -114,6 +97,6 @@ public sealed class Phase4CiToolShapeTests
 
         JsonElement error = result.GetProperty("error");
         Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("to", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("to is required", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 }

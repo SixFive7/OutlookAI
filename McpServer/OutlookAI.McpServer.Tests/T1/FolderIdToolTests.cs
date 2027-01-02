@@ -653,21 +653,6 @@ public sealed class FolderIdToolTests
     }
 
     [Fact]
-    public void FindFolder_CarriesTheReadOnlyAnnotations_OnItsAttribute()
-    {
-        // It returns candidates and never acts. T3/MoveArchiveCiToolShapeTests holds the same four on the wire.
-        ModelContextProtocol.Server.McpServerToolAttribute attribute = typeof(OutlookTools)
-            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-            .Select(m => System.Reflection.CustomAttributeExtensions.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>(m))
-            .Single(a => a?.Name == "find_folder")!;
-
-        Assert.True(attribute.ReadOnly);
-        Assert.False(attribute.Destructive);
-        Assert.True(attribute.Idempotent);
-        Assert.False(attribute.OpenWorld);
-    }
-
-    [Fact]
     public void TheToolsOwnArguments_AndNulls_PassUntouched()
     {
         Assert.Null(RetiredArguments.Refusal("search", Arguments(new { store_id = "S1", folder_id = "P1" })));

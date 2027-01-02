@@ -607,10 +607,11 @@ public sealed class LiveTierInventoryTests
     public void LiveCollections_ListsEveryCollectionThisAssemblyDeclares()
     {
         // A run is verified at the end of its last guarded collection. One that is missing from LiveCollections.All
-        // does not count as guarded, so a run that ends with it would never be verified.
+        // does not count as guarded, so a run that ends with it would never be verified. The tests that share a server
+        // reach no mailbox, and EveryLiveTestClass_SitsInAGuardedCollection keeps a live class out of that one.
         List<string> declared = typeof(LiveCollections).Assembly.GetTypes()
             .Select(t => Traits.SingleAttributeArgument(t, "CollectionDefinitionAttribute"))
-            .Where(name => name != null)
+            .Where(name => name != null && name != SharedServer.Collection)
             .Select(name => name!)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();

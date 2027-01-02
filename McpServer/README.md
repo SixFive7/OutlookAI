@@ -1908,8 +1908,8 @@ the fields. What it holds to, pinned by `T1/AuditLogToolTests`:
   `newEntryId`. A hit id is refused: it belongs to one session.
 
 Five tools have MCP annotations, which mark them read-only: `audit_log`, `find_folder`, `list_contacts`,
-`read_contacts` and `wait_for_result`. The stdio tier pins only what `tools/list` says of `audit_log`
-(`T3/AuditLogCiToolShapeTests`): its server would read the real log of the PC, so `McpStdioClient` refuses the call.
+`read_contacts` and `wait_for_result`. `T3/SoakToolSurfaceCiTests` holds that those five and no others have them. No test
+over stdio calls `audit_log`: the server would read the real log of the PC, so `McpStdioClient` refuses the call.
 
 ### Environment variables
 

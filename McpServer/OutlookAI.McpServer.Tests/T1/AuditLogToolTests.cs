@@ -21,20 +21,6 @@ public sealed class AuditLogToolTests
     // ================================================================== how it is marked
 
     [Fact]
-    public void TheTool_CarriesTheReadOnlyAnnotations_OnItsAttribute()
-    {
-        // A client goes by these to tell which tools change nothing. T3/AuditLogCiToolShapeTests checks them as they are
-        // sent.
-        McpServerToolAttribute attribute = ToolMethod().GetCustomAttribute<McpServerToolAttribute>()!;
-
-        Assert.Equal("audit_log", attribute.Name);
-        Assert.True(attribute.ReadOnly);
-        Assert.False(attribute.Destructive);
-        Assert.True(attribute.Idempotent);
-        Assert.False(attribute.OpenWorld);
-    }
-
-    [Fact]
     public void TheTool_DoesNotTeachTheMutationOutcome_AndSaysItIsReadOnly()
     {
         string description = ToolMethod().GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()!.Description;

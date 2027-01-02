@@ -67,29 +67,12 @@ public sealed class McpStdioConformanceTests
             // 2. The notification that the client is ready, which gets no answer.
             await SendAsync(server, new { jsonrpc = "2.0", method = "notifications/initialized" }, cts.Token);
 
-            // 3. tools/list: the tools by name.
+            // 3. tools/list. SoakToolSurfaceCiTests holds which tools there are.
             JsonElement list = await RoundTripAsync(server, id: 2, method: "tools/list", parameters: new { }, cts.Token);
             var names = list.GetProperty("result").GetProperty("tools").EnumerateArray()
                 .Select(t => t.GetProperty("name").GetString())
                 .ToList();
-            foreach (string expected in new[]
-                     {
-                         "search", "thread", "read", "save_attachment", "list_accounts", "list_folders", "find_folder",
-                         "create_folder", "list_signatures",
-                         "manage_signature", "move_mail", "archive_mail", "open_in_outlook", "goto_folder", "show_search_results",
-                         "new_draft", "reply_draft", "replyall_draft", "forward_draft",
-                         "update_draft", "discard_draft",
-                         "send", "outlook_health", "audit_log", "fix_search",
-                         "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
-                     })
-            {
-                Assert.Contains(expected, names);
-            }
-
-            foreach (string deleted in new[] { "echo", "index_status", "health" })
-            {
-                Assert.DoesNotContain(deleted, names);
-            }
+            Assert.Contains("list_signatures", names);
 
             // 4. tools/call, with list_signatures: what it answers is put together in OutlookAI.Core, so the call goes
             // through the whole server, and it only reads the folder of signatures and the registry. It never reaches

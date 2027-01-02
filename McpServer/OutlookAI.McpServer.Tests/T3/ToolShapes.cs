@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
 using System.Text.Json;
-using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// What the tests over the wire read of a tool: its entry in the list, that an argument may be left out, its answer as it came,
-/// and the JSON in that answer. They import it with <c>using static</c>. No tool is named here and nothing is declared to
+/// What the tests over the wire read of a tool: its entry in the list, the type of an argument, its answer as it came, and the
+/// JSON in that answer. They import it with <c>using static</c>. No tool is named here and nothing is declared to
 /// <see cref="McpStdioClient"/>: <c>T1/LiveTierInventoryTests</c> looks for both in the compiled code of the test classes.
 /// </summary>
 internal static class ToolShapes
@@ -27,19 +26,17 @@ internal static class ToolShapes
         throw new InvalidOperationException($"tool '{name}' is not advertised");
     }
 
-    /// <summary>Holds that none of these arguments is required.</summary>
-    public static void AssertOptional(JsonElement schema, string toolName, params string[] parameterNames)
+    /// <summary>
+    /// The type of an argument as its schema gives it: <c>string</c>, <c>integer</c>, <c>object</c>, and <c>string[]</c> for a list
+    /// of texts. One that may be null has <c>null</c> beside its type, which is left out here.
+    /// </summary>
+    public static string TypeOf(JsonElement argument)
     {
-        if (!schema.TryGetProperty("required", out JsonElement required))
-        {
-            return;
-        }
-
-        string[] requiredNames = required.EnumerateArray().Select(r => r.GetString()!).ToArray();
-        foreach (string parameterName in parameterNames)
-        {
-            Assert.DoesNotContain(parameterName, requiredNames, StringComparer.Ordinal);
-        }
+        JsonElement type = argument.GetProperty("type");
+        string name = type.ValueKind == JsonValueKind.Array
+            ? type.EnumerateArray().Select(t => t.GetString()!).First(t => t != "null")
+            : type.GetString()!;
+        return name == "array" ? TypeOf(argument.GetProperty("items")) + "[]" : name;
     }
 
     /// <summary>The <c>result</c> of a tool call as the server sent it, an error too.</summary>

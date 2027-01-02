@@ -13,15 +13,21 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// anything. The id of a real mail, which the server would write down, is only given to the check itself, without a server.
 /// </para>
 /// </summary>
+[Collection(SharedServer.Collection)]
 public sealed class StdioClientAuditLogGuardTests
 {
+    private readonly SharedServer _server;
+
+    public StdioClientAuditLogGuardTests(SharedServer server)
+    {
+        _server = server;
+    }
+
     [Fact]
     public async Task AnUndeclaredClient_RefusesADiscardWhoseIdIsNotAHitId_BeforeSendingIt()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => client.CallToolAsync("discard_draft", new { id = "not-a-hit-id" }));
+            () => _server.Client.CallToolAsync("discard_draft", new { id = "not-a-hit-id" }));
 
         // The refusal names the tool, the log and the way out, so that whoever meets it moves the test and keeps the check.
         Assert.Contains("discard_draft", refused.Message, StringComparison.Ordinal);
@@ -34,10 +40,8 @@ public sealed class StdioClientAuditLogGuardTests
     public async Task AnUndeclaredClient_RefusesAuditLog_BeforeSendingIt()
     {
         // The server itself refuses a hit id here, so the real log is not read even if this client sent the call.
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => client.CallToolAsync("audit_log", new { entry_id = "h12" }));
+            () => _server.Client.CallToolAsync("audit_log", new { entry_id = "h12" }));
 
         Assert.Contains("audit_log", refused.Message, StringComparison.Ordinal);
         Assert.Contains("audit log", refused.Message, StringComparison.Ordinal);
@@ -48,9 +52,7 @@ public sealed class StdioClientAuditLogGuardTests
     public async Task AnUndeclaredClient_StillSendsADiscardOfAHitId()
     {
         // A new server knows no hit, so this call ends before anything is written. Tests without Outlook are built on that.
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("discard_draft", new { id = "h424242" });
+        JsonElement result = await _server.Client.CallToolAsync("discard_draft", new { id = "h424242" });
 
         Assert.Equal("InvalidArgument", result.GetProperty("error").GetProperty("type").GetString());
     }

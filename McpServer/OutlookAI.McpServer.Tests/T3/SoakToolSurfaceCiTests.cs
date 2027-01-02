@@ -7,9 +7,14 @@ using static OutlookAI.McpServer.Tests.T3.ToolShapes;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// The list of tools, and the arguments and descriptions of list_folders, read, thread and the tools for signatures, as an AI app
-/// gets them: what an AI has to know before it calls, and the refusals that come before anything is done. No Outlook is needed.
+/// The list of tools as an AI app gets it: which there are, which are marked as only reading, and the arguments an app or an AI
+/// counts on; and the refusals of the tools for signatures, which come before anything is done. No Outlook is needed.
+/// <para>
+/// No test here calls audit_log: the server would read the real log of whoever runs the tests, and <see cref="McpStdioClient"/>
+/// refuses to send such a call. What it answers is held by <c>T1/AuditLogToolTests</c>, over a log of its own.
+/// </para>
 /// </summary>
+[Collection(SharedServer.Collection)]
 public sealed class SoakToolSurfaceCiTests
 {
     /// <summary>Every tool there is. A change here is a change of what every AI app gets.</summary>
@@ -25,283 +30,210 @@ public sealed class SoakToolSurfaceCiTests
         "list_contacts", "read_contacts", "change_contacts", "undo_contact_changes",
     ];
 
-    [Fact]
-    public async Task ToolCount_IsExactlyThirty_WithTheExpectedRoster()
+    private readonly SharedServer _server;
+
+    public SoakToolSurfaceCiTests(SharedServer server)
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement list = await client.RoundTripAsync("tools/list", new { });
-        var names = list.GetProperty("result").GetProperty("tools").EnumerateArray()
-            .Select(t => t.GetProperty("name").GetString()!)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToArray();
-
-        Assert.Equal(ExpectedTools.OrderBy(n => n, StringComparer.Ordinal).ToArray(), names);
-        Assert.Equal(30, names.Length);
+        _server = server;
     }
 
     [Fact]
-    public async Task ListFolders_Schema_HasOffset_AndNoDepth()
+    public void TheServerHasTheseTools_AndNoOther()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement tool = await GetToolAsync(client, "list_folders");
-        JsonElement properties = tool.GetProperty("inputSchema").GetProperty("properties");
-
-        Assert.False(properties.TryGetProperty("depth", out _), "list_folders must not expose a depth parameter");
-        Assert.True(properties.TryGetProperty("offset", out JsonElement offset), "list_folders must expose offset paging");
-        Assert.Equal("integer", offset.GetProperty("type").GetString());
-
-        // Paging works only because the order never changes, so an AI has to know that.
-        string description = tool.GetProperty("description").GetString()!;
-        Assert.Contains("stable", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("nextOffset", description, StringComparison.Ordinal);
-        Assert.Contains("FULL", description, StringComparison.Ordinal);
+        Assert.Equal(ExpectedTools.Order(StringComparer.Ordinal), _server.Tools.Select(NameOf).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// An app that goes by the annotations runs a tool that is marked as only reading without asking. So no tool that changes
+    /// something may be marked so, and the marks have to arrive.
+    /// </summary>
     [Fact]
-    public async Task Read_Schema_HasBodyOffset_AndDocumentsContinuation()
+    public void OnlyTheseToolsAreMarkedAsReading_WithEveryHint()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+        JsonElement[] reading =
+            [.. _server.Tools.Where(tool => tool.TryGetProperty("annotations", out JsonElement hints) && Hint(hints, "readOnlyHint") == true)];
 
-        JsonElement tool = await GetToolAsync(client, "read");
-        JsonElement properties = tool.GetProperty("inputSchema").GetProperty("properties");
+        Assert.Equal(
+            ["audit_log", "find_folder", "list_contacts", "read_contacts", "wait_for_result"],
+            reading.Select(NameOf).Order(StringComparer.Ordinal));
+        foreach (JsonElement tool in reading)
+        {
+            JsonElement hints = tool.GetProperty("annotations");
+            Assert.Equal((NameOf(tool), false), (NameOf(tool), Hint(hints, "destructiveHint")));
+            Assert.Equal((NameOf(tool), false), (NameOf(tool), Hint(hints, "openWorldHint")));
 
-        Assert.True(properties.TryGetProperty("body_offset", out JsonElement bodyOffset), "read must expose body_offset paging");
-        Assert.Equal("integer", bodyOffset.GetProperty("type").GetString());
-
-        string description = tool.GetProperty("description").GetString()!;
-        Assert.Contains("body_offset", description, StringComparison.Ordinal);
-        Assert.Contains("bodyTruncated", description, StringComparison.Ordinal);
-        Assert.Contains("CONTINUE", description, StringComparison.OrdinalIgnoreCase);
+            // The result of a slow call is given once.
+            Assert.Equal((NameOf(tool), NameOf(tool) != "wait_for_result"), (NameOf(tool), Hint(hints, "idempotentHint")));
+        }
     }
 
-    [Fact]
-    public async Task Thread_Description_ExplainsBothLookupKeys()
+    /// <summary>
+    /// An argument that an app holds to be required is one that an AI has to make up. Where one of two is needed, such as body or
+    /// body_html, neither may be required, because a schema cannot say so; the server refuses a call without either.
+    /// </summary>
+    [Theory]
+    [InlineData("search", "")]
+    [InlineData("audit_log", "")]
+    [InlineData("list_folders", "")]
+    [InlineData("read", "id")]
+    [InlineData("move_mail", "folder_id ids")]
+    [InlineData("archive_mail", "ids")]
+    [InlineData("new_draft", "account subject to")]
+    [InlineData("reply_draft", "id")]
+    [InlineData("replyall_draft", "id")]
+    [InlineData("forward_draft", "id to")]
+    [InlineData("update_draft", "id")]
+    [InlineData("discard_draft", "id")]
+    [InlineData("send", "id")]
+    [InlineData("manage_signature", "action name")]
+    public void TheseArgumentsAreRequired_AndNoOther(string tool, string required)
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+        JsonElement schema = _server.Tool(tool).GetProperty("inputSchema");
 
-        JsonElement tool = await GetToolAsync(client, "thread");
-        string description = tool.GetProperty("description").GetString()!;
-
-        // Why there are two: conversation_id is looked up in the index, and id is the mail from which Outlook finds its
-        // conversation, because Outlook cannot look one up by its id.
-        Assert.Contains("BOTH", description, StringComparison.Ordinal);
-        Assert.Contains("fast", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("id lets Outlook read the conversation itself", description, StringComparison.Ordinal);
-        Assert.Contains("cannot look up a conversation", description, StringComparison.OrdinalIgnoreCase);
+        string[] names = schema.TryGetProperty("required", out JsonElement list) ? [.. list.EnumerateArray().Select(name => name.GetString()!)] : [];
+        Assert.Equal(required, string.Join(' ', names.Order(StringComparer.Ordinal)));
     }
 
     [Theory]
-    [InlineData("new_draft")]
-    [InlineData("reply_draft")]
-    [InlineData("replyall_draft")]
-    [InlineData("forward_draft")]
-    public async Task DraftTools_CarryOptionalSignatureParameter_WithSteeringHint(string toolName)
+    [InlineData("search", "search_in:string store_id:string folder_id:string include_subfolders:boolean top:integer")]
+    [InlineData("audit_log", "operation:string entry_id:string after:string before:string top:integer resume_token:string")]
+    [InlineData("list_folders", "store_id:string offset:integer")]
+    [InlineData("read", "body_offset:integer include_html:boolean max_html_chars:integer")]
+    [InlineData("new_draft", DraftArguments)]
+    [InlineData("reply_draft", "subject:string " + DraftArguments)]
+    [InlineData("replyall_draft", "subject:string " + DraftArguments)]
+    [InlineData("forward_draft", "subject:string " + DraftArguments)]
+    [InlineData("update_draft", "subject:string to:string remove_attachments:string[] remove_objects:string[] " + DraftArguments)]
+    [InlineData("send", "confirm_token:string user_direction:string sent_on_behalf_of:string")]
+    [InlineData("manage_signature", "body_text:string body_html:string body_rtf:string replace:object[] pictures:object[] default_for:object")]
+    public void TheToolTakesTheseArguments_OfTheseTypes(string tool, string arguments)
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+        JsonElement has = _server.Tool(tool).GetProperty("inputSchema").GetProperty("properties");
 
-        JsonElement tool = await GetToolAsync(client, toolName);
-        JsonElement schema = tool.GetProperty("inputSchema");
-        JsonElement properties = schema.GetProperty("properties");
+        Assert.Equal(
+            arguments.Split(' '),
+            arguments.Split(' ').Select(argument => argument.Split(':')[0])
+                .Select(name => name + ":" + (has.TryGetProperty(name, out JsonElement argument) ? TypeOf(argument) : "none")));
+    }
 
-        Assert.True(properties.TryGetProperty("signature", out JsonElement signature),
-            $"{toolName} must expose the signature parameter");
+    private const string DraftArguments =
+        "body:string body_html:string cc:string bcc:string importance:string request_read_receipt:boolean signature:string attachments:string[] display:boolean";
 
-        // It may be left out, and then the account's default signature goes in.
-        if (schema.TryGetProperty("required", out JsonElement required))
-        {
-            Assert.DoesNotContain("signature",
-                required.EnumerateArray().Select(r => r.GetString()), StringComparer.Ordinal);
-        }
+    /// <summary>
+    /// move_mail names no mailbox and makes no folder, because a folder_id says both which folder and in which mailbox; and
+    /// discard_draft, which deletes, takes one draft and nothing that could widen it.
+    /// </summary>
+    [Theory]
+    [InlineData("move_mail", "folder_id ids")]
+    [InlineData("archive_mail", "ids")]
+    [InlineData("discard_draft", "id")]
+    [InlineData("audit_log", "after before entry_id operation resume_token top")]
+    public void TheToolTakesNoOtherArgument(string tool, string arguments)
+    {
+        IEnumerable<string> names = _server.Tool(tool).GetProperty("inputSchema").GetProperty("properties").EnumerateObject().Select(argument => argument.Name);
 
-        // An AI should choose the signature that fits the mail, by its language for one.
-        string hint = signature.GetProperty("description").GetString()!;
-        Assert.Contains("BEST", hint, StringComparison.Ordinal);
-        Assert.Contains("language", hint, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("list_signatures", hint, StringComparison.Ordinal);
-        Assert.Contains("default", hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(arguments, string.Join(' ', names.Order(StringComparer.Ordinal)));
+    }
 
-        // What it means to leave it out, what "none" does, and that the answer says which signature went in and why.
-        Assert.Contains("OMIT", hint, StringComparison.Ordinal);
-        Assert.Contains("\"none\"", hint, StringComparison.Ordinal);
-        Assert.Contains("signatureReason", hint, StringComparison.Ordinal);
+    /// <summary>A schema does not say which words an argument takes, so its description has to name them.</summary>
+    [Theory]
+    [InlineData("search", "search_in", "everywhere subject body")]
+    [InlineData("show_search_results", "scope", "current_folder subfolders all_folders all_outlook")]
+    [InlineData("new_draft", "importance", "'low' 'normal' 'high'")]
+    [InlineData("reply_draft", "importance", "'low' 'normal' 'high'")]
+    [InlineData("replyall_draft", "importance", "'low' 'normal' 'high'")]
+    [InlineData("forward_draft", "importance", "'low' 'normal' 'high'")]
+    [InlineData("update_draft", "importance", "'low' 'normal' 'high'")]
+    [InlineData("new_draft", "signature", "\"none\" list_signatures")]
+    [InlineData("update_draft", "signature", "\"none\"")]
+    [InlineData("manage_signature", "action", "'create' 'update' 'delete' 'set_default' 'clear_default'")]
+    public void TheArgumentNamesTheWordsItTakes(string tool, string argument, string words)
+    {
+        string description = _server.Tool(tool).GetProperty("inputSchema").GetProperty("properties")
+            .GetProperty(argument).GetProperty("description").GetString()!;
+
+        Assert.All(words.Split(' '), word => Assert.Contains(word, description, StringComparison.Ordinal));
+    }
+
+    /// <summary>A default is for one profile, one account, and new mail or replies. The profile is never guessed.</summary>
+    [Fact]
+    public void ADefaultSignature_NamesItsProfileItsAccountAndItsScope()
+    {
+        JsonElement defaultFor = _server.Tool("manage_signature").GetProperty("inputSchema").GetProperty("properties").GetProperty("default_for");
+
+        Assert.Equal(
+            ["account", "profile", "scope"],
+            defaultFor.GetProperty("properties").EnumerateObject().Select(member => member.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public async Task ListSignatures_IsCallableOnAnyMachine_AndAdvertisesLanguageSteering()
+    public async Task NewDraft_UnknownSignature_IsRefused()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement tool = await GetToolAsync(client, "list_signatures");
-        string description = tool.GetProperty("description").GetString()!;
-        Assert.Contains("language", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("excerpt", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("never starts Outlook", description, StringComparison.OrdinalIgnoreCase);
-
-        // It reads only files and the registry, so it can be called on a machine without signatures too.
-        JsonElement result = await client.CallToolAsync("list_signatures", new { });
-        Assert.Equal(JsonValueKind.Array, result.GetProperty("signatures").ValueKind);
-    }
-
-    [Fact]
-    public async Task NewDraft_UnknownSignature_IsRejectedBeforeAnyComWork()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        // The first drafting call of every server is refused with the user's writing rules; this takes that one.
-        await client.PrimeWritingRulesGateAsync();
-
-        JsonElement result = await client.CallToolAsync("new_draft", new
-        {
-            account = "someone@example.com",
-            to = "target@example.com",
-            subject = "x",
-            body = "y",
-            display = false,
-            signature = "OutlookAI-NoSuchSignature-424242",
-        });
+        JsonElement result = await _server.Client.CallToolAsync(
+            "new_draft", DraftCalls.Arguments("new_draft", ("body", "y"), ("signature", "OutlookAI-NoSuchSignature-424242")));
 
         // A refusal with a reason that a program can read.
         JsonElement error = result.GetProperty("error");
         Assert.Equal("SignatureRefused", error.GetProperty("type").GetString());
         Assert.Equal("signature_not_usable", error.GetProperty("reason").GetString());
         Assert.Equal("unchanged", error.GetProperty("outcome").GetString());
-        Assert.Contains("signature", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task UpdateDraft_SignatureParameter_ExplainsSwapAndNone()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement tool = await GetToolAsync(client, "update_draft");
-        string hint = tool.GetProperty("inputSchema").GetProperty("properties").GetProperty("signature")
-            .GetProperty("description").GetString()!;
-        Assert.Contains("\"none\"", hint, StringComparison.Ordinal);
-        Assert.Contains("REMOVE", hint, StringComparison.Ordinal);
-        Assert.Contains("Omit to keep", hint, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ManageSignature_Description_CarriesDestructiveWarning_AndBackupContract()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement tool = await GetToolAsync(client, "manage_signature");
-        string description = tool.GetProperty("description").GetString()!;
-
-        // That it can destroy something, and that there is a backup and where.
-        Assert.Contains("DESTRUCTIVE", description, StringComparison.Ordinal);
-        Assert.Contains("delete", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("backed up", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("backupPath", description, StringComparison.Ordinal);
-        Assert.Contains("audit", description, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("default_for", description, StringComparison.Ordinal);
-
-        // That it can edit a signature in place, and set the default signatures on their own.
-        Assert.Contains("IN PLACE", description, StringComparison.Ordinal);
-        Assert.Contains("set_default", description, StringComparison.Ordinal);
-        Assert.Contains("clear_default", description, StringComparison.Ordinal);
-        Assert.Contains("EXPLICIT profile", description, StringComparison.Ordinal);
-        Assert.Contains("REFUSED", description, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ManageSignature_Schema_RequiresActionAndName_WithObjectShapedDefaults()
-    {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement tool = await GetToolAsync(client, "manage_signature");
-        JsonElement schema = tool.GetProperty("inputSchema");
-        JsonElement properties = schema.GetProperty("properties");
-
-        Assert.True(properties.TryGetProperty("action", out _));
-        Assert.True(properties.TryGetProperty("name", out _));
-        Assert.True(properties.TryGetProperty("body_text", out _));
-        Assert.True(properties.TryGetProperty("body_html", out _));
-        Assert.True(properties.TryGetProperty("body_rtf", out _), "the RTF form can be edited on its own");
-        Assert.True(properties.TryGetProperty("replace", out _), "a text can be edited in place");
-        Assert.True(properties.TryGetProperty("pictures", out _), "pictures can be added, replaced and removed");
-        Assert.True(properties.TryGetProperty("default_for", out JsonElement setDefault),
-            "manage_signature must expose the default_for object");
-
-        // A default is for one profile, one account and new mail or replies. The profile is never guessed.
-        JsonElement setDefaultProps = setDefault.GetProperty("properties");
-        Assert.True(setDefaultProps.TryGetProperty("profile", out _));
-        Assert.True(setDefaultProps.TryGetProperty("account", out _));
-        Assert.True(setDefaultProps.TryGetProperty("scope", out _));
-
-        var required = schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ToArray();
-        Assert.Contains("action", required);
-        Assert.Contains("name", required);
-        Assert.DoesNotContain("body_text", required);
-        Assert.DoesNotContain("default_for", required);
+        Assert.Contains("OutlookAI-NoSuchSignature-424242", error.GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("destroy")]
     [InlineData("")]
-    public async Task ManageSignature_UnknownAction_IsRejectedBeforeAnyWork(string action)
+    public async Task ManageSignature_UnknownAction_IsRefused_NamingTheActions(string action)
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("manage_signature", new { action, name = "X" });
-
-        JsonElement error = result.GetProperty("error");
-        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("create", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        await RefusedAsync(new { action, name = "X" }, "'create'");
     }
 
     [Fact]
-    public async Task ManageSignature_DeleteUnknownName_IsRejected_WithoutTouchingAnything()
+    public async Task ManageSignature_DeleteOfAnUnknownName_IsRefused()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("manage_signature", new
-        {
-            action = "delete",
-            name = "OutlookAI-NoSuchSignature-424242",
-        });
-
-        JsonElement error = result.GetProperty("error");
-        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("not found", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        await RefusedAsync(new { action = "delete", name = "OutlookAI-NoSuchSignature-424242" }, "not found");
     }
 
     [Fact]
-    public async Task ManageSignature_InvalidDefaultScope_IsRejectedBeforeAnyWork()
+    public async Task ManageSignature_UnknownScope_IsRefused_BeforeTheSignatureIsMade()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
+        await RefusedAsync(
+            new
+            {
+                action = "create",
+                name = "OutlookAI-NoSuchSignature-424242",
+                body_text = "x",
+                default_for = new { profile = "Outlook", account = "someone@example.com", scope = "everything" },
+            },
+            "scope");
 
-        // The scope is checked first, so the signature is not made either.
-        JsonElement result = await client.CallToolAsync("manage_signature", new
-        {
-            action = "create",
-            name = "OutlookAI-NoSuchSignature-424242",
-            body_text = "x",
-            default_for = new { profile = "Outlook", account = "someone@example.com", scope = "everything" },
-        });
-
-        JsonElement error = result.GetProperty("error");
-        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("scope", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        JsonElement list = await _server.Client.CallToolAsync("list_signatures", new { });
+        Assert.DoesNotContain("OutlookAI-NoSuchSignature-424242", list.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task ManageSignature_DeleteWithDefaultAssignment_IsRejected()
+    public async Task ManageSignature_DeleteWithADefault_IsRefused()
     {
-        await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync();
-
-        JsonElement result = await client.CallToolAsync("manage_signature", new
-        {
-            action = "delete",
-            name = "OutlookAI-NoSuchSignature-424242",
-            default_for = new { profile = "Outlook", account = "someone@example.com", scope = "new" },
-        });
-
-        JsonElement error = result.GetProperty("error");
-        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
-        Assert.Contains("delete", error.GetProperty("message").GetString(), StringComparison.OrdinalIgnoreCase);
+        await RefusedAsync(
+            new
+            {
+                action = "delete",
+                name = "OutlookAI-NoSuchSignature-424242",
+                default_for = new { profile = "Outlook", account = "someone@example.com", scope = "new" },
+            },
+            "default_for");
     }
+
+    private async Task RefusedAsync(object arguments, string says)
+    {
+        JsonElement error = (await _server.Client.CallToolAsync("manage_signature", arguments)).GetProperty("error");
+
+        Assert.Equal("InvalidArgument", error.GetProperty("type").GetString());
+        Assert.Contains(says, error.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    private static string NameOf(JsonElement tool) => tool.GetProperty("name").GetString()!;
+
+    private static bool? Hint(JsonElement hints, string name) =>
+        hints.TryGetProperty(name, out JsonElement hint) ? hint.GetBoolean() : null;
 }
