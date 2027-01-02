@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
@@ -85,7 +86,7 @@ namespace OutlookAI.Core.AddIn
             {
                 if (key == null)
                 {
-                    throw new InvalidOperationException("Could not open HKCU\\" + keyPath + " for writing.");
+                    throw new IOException("Could not open HKCU\\" + keyPath + " for writing.");
                 }
 
                 key.SetValue(valueName, value, KindOf(value));
@@ -197,6 +198,10 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The names of a key's values; none also when they cannot be read.</summary>
         public static IReadOnlyList<string> TryValueNames(this IWindowsRegistry registry, string keyPath) =>
             Try(() => registry.ValueNames(keyPath), Array.Empty<string>(), "list", keyPath, string.Empty);
+
+        /// <summary>The names of the keys right below a key; none also when they cannot be read.</summary>
+        public static IReadOnlyList<string> TryKeyNames(this IWindowsRegistry registry, string keyPath) =>
+            Try(() => registry.KeyNames(keyPath), Array.Empty<string>(), "list", keyPath, string.Empty);
 
         private static T Try<T>(Func<T> call, T refused, string what, string keyPath, string valueName)
         {

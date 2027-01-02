@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -284,18 +283,8 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The install folder setup recorded (<c>HKCU\Software\OutlookAI\InstallDir</c>), or null.</summary>
         public static string? InstalledDirectory()
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.AppKeyPath))
-                {
-                    string? dir = key?.GetValue(AddInServerContract.InstallDirValueName) as string;
-                    return string.IsNullOrWhiteSpace(dir) ? null : dir;
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                return null;
-            }
+            string? dir = WindowsRegistry.Live.TryReadText(AddInServerContract.AppKeyPath, AddInServerContract.InstallDirValueName);
+            return string.IsNullOrWhiteSpace(dir) ? null : dir;
         }
 
         /// <summary><c>status</c>: what every app holds.</summary>
@@ -690,8 +679,7 @@ namespace OutlookAI.Core.AddIn
                     return;
                 }
 
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath, writable: true))
-                    key?.DeleteValue(AddInServerContract.McpClientLastOutcomeValueName, throwOnMissingValue: false);
+                WindowsRegistry.Live.Delete(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpClientLastOutcomeValueName);
             }
             catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -701,43 +689,30 @@ namespace OutlookAI.Core.AddIn
 
         private static void Write(McpClientPassReport report)
         {
-            using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(KeyPath(report.Client)))
-            {
-                if (key == null)
-                    return;
-                key.SetValue(AddInServerContract.McpClientNameValueName, report.Name, RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastPassValueName, McpClientPassReport.Word(report.Pass), RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastOutcomeValueName, McpClientPassReport.Word(report.Outcome), RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastActionValueName, report.Action ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastDetailValueName, report.Detail, RegistryValueKind.String);
-                if (report.Log == report.Detail)
-                    key.DeleteValue(AddInServerContract.McpClientLastLogValueName, throwOnMissingValue: false);
-                else
-                    key.SetValue(AddInServerContract.McpClientLastLogValueName, report.Log, RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastCommandValueName, report.Command ?? "", RegistryValueKind.String);
-                key.SetValue(AddInServerContract.McpClientLastPassUtcValueName, DateTime.SpecifyKind(report.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
-            }
+            IWindowsRegistry registry = WindowsRegistry.Live;
+            string keyPath = KeyPath(report.Client);
+            registry.Write(keyPath, AddInServerContract.McpClientNameValueName, report.Name);
+            registry.Write(keyPath, AddInServerContract.McpClientLastPassValueName, McpClientPassReport.Word(report.Pass));
+            registry.Write(keyPath, AddInServerContract.McpClientLastOutcomeValueName, McpClientPassReport.Word(report.Outcome));
+            registry.Write(keyPath, AddInServerContract.McpClientLastActionValueName, report.Action ?? "");
+            registry.Write(keyPath, AddInServerContract.McpClientLastDetailValueName, report.Detail);
+            if (report.Log == report.Detail)
+                registry.Delete(keyPath, AddInServerContract.McpClientLastLogValueName);
+            else
+                registry.Write(keyPath, AddInServerContract.McpClientLastLogValueName, report.Log);
+            registry.Write(keyPath, AddInServerContract.McpClientLastCommandValueName, report.Command ?? "");
+            registry.Write(keyPath, AddInServerContract.McpClientLastPassUtcValueName, DateTime.SpecifyKind(report.Utc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture));
         }
 
         /// <summary>The last report recorded for every app that has one.</summary>
         public static IReadOnlyList<McpClientPassReport> ReadAll()
         {
             var reports = new List<McpClientPassReport>();
-            try
+            foreach (string client in WindowsRegistry.Live.TryKeyNames(AddInServerContract.McpClientsKeyPath))
             {
-                using (RegistryKey? clients = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath))
-                {
-                    foreach (string client in clients?.GetSubKeyNames() ?? Array.Empty<string>())
-                    {
-                        McpClientPassReport? report = Read(client);
-                        if (report != null)
-                            reports.Add(report);
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP client records: " + ex.Message);
+                McpClientPassReport? report = Read(client);
+                if (report != null)
+                    reports.Add(report);
             }
 
             return reports;
@@ -752,34 +727,24 @@ namespace OutlookAI.Core.AddIn
         /// <summary>The last report recorded for <paramref name="client"/>, or null when there is none.</summary>
         public static McpClientPassReport? Read(string client)
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath(client)))
-                {
-                    if (key == null)
-                        return null;
-                    McpClientPass? pass = McpClientPassReport.ParsePass(key.GetValue(AddInServerContract.McpClientLastPassValueName) as string);
-                    McpClientOutcome? outcome = McpClientPassReport.ParseOutcome(key.GetValue(AddInServerContract.McpClientLastOutcomeValueName) as string);
-                    if (!pass.HasValue || !outcome.HasValue)
-                        return null;
-                    DateTime.TryParse(key.GetValue(AddInServerContract.McpClientLastPassUtcValueName) as string, CultureInfo.InvariantCulture,
-                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime utc);
-                    return new McpClientPassReport(
-                        client,
-                        Blank(key.GetValue(AddInServerContract.McpClientNameValueName) as string) ?? client,
-                        pass.Value,
-                        outcome.Value,
-                        Blank(key.GetValue(AddInServerContract.McpClientLastActionValueName) as string),
-                        key.GetValue(AddInServerContract.McpClientLastDetailValueName) as string ?? "",
-                        Blank(key.GetValue(AddInServerContract.McpClientLastCommandValueName) as string),
-                        utc,
-                        Blank(key.GetValue(AddInServerContract.McpClientLastLogValueName) as string));
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
+            string? Text(string valueName) => WindowsRegistry.Live.TryReadText(KeyPath(client), valueName);
+
+            McpClientPass? pass = McpClientPassReport.ParsePass(Text(AddInServerContract.McpClientLastPassValueName));
+            McpClientOutcome? outcome = McpClientPassReport.ParseOutcome(Text(AddInServerContract.McpClientLastOutcomeValueName));
+            if (!pass.HasValue || !outcome.HasValue)
                 return null;
-            }
+            DateTime.TryParse(Text(AddInServerContract.McpClientLastPassUtcValueName), CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime utc);
+            return new McpClientPassReport(
+                client,
+                Blank(Text(AddInServerContract.McpClientNameValueName)) ?? client,
+                pass.Value,
+                outcome.Value,
+                Blank(Text(AddInServerContract.McpClientLastActionValueName)),
+                Text(AddInServerContract.McpClientLastDetailValueName) ?? "",
+                Blank(Text(AddInServerContract.McpClientLastCommandValueName)),
+                utc,
+                Blank(Text(AddInServerContract.McpClientLastLogValueName)));
         }
 
         private static string KeyPath(string client)

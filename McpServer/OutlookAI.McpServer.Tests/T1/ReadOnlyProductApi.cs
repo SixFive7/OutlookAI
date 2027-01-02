@@ -279,10 +279,7 @@ internal static class ReadOnlyProductApi
         // What RegisterAI last said about each app: OutlookAI's own record, under HKCU\Software\OutlookAI\Mcp\Clients. An
         // outlook_health that finds it older than ten minutes answers from it at once and has it read again in the background, by
         // RegisterAI's status verb, which only reads each app's entry. No mail, no Outlook setting, no app's configuration.
-        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.CreateSubKey"] =
-            "creates OutlookAI's own key for the RegisterAI status reading, in a refresh a stale outlook_health call "
-            + "starts on the thread pool; no mail and no Outlook setting",
-        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|RegistryKey.SetValue"] =
+        ["OutlookAI.Core.AddIn.RegistryMcpClientStatusStore.Write|QuietRegistry.TryWrite"] =
             "writes one value of OutlookAI's own RegisterAI status reading, in a refresh a stale outlook_health call "
             + "starts on the thread pool; no mail and no Outlook setting",
 

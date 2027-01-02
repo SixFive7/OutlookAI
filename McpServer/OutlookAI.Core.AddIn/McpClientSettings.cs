@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -122,21 +121,15 @@ namespace OutlookAI.Core.AddIn
             int? legacy = null, toolsWithoutAsking = null;
             try
             {
-                using (RegistryKey? mcp = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpKeyPath, writable: false))
-                    legacy = mcp?.GetValue(AddInServerContract.McpGlobalRegistrationValueName) as int?;
-                using (RegistryKey? clients = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath, writable: false))
+                legacy = WindowsRegistry.Live.Read(AddInServerContract.McpKeyPath, AddInServerContract.McpGlobalRegistrationValueName) as int?;
+                toolsWithoutAsking = WindowsRegistry.Live.Read(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpToolsWithoutAskingValueName) as int?;
+                foreach (string client in WindowsRegistry.Live.KeyNames(AddInServerContract.McpClientsKeyPath))
                 {
-                    toolsWithoutAsking = clients?.GetValue(AddInServerContract.McpToolsWithoutAskingValueName) as int?;
-                    foreach (string client in clients?.GetSubKeyNames() ?? Array.Empty<string>())
-                    {
-                        using (RegistryKey? key = clients!.OpenSubKey(client, writable: false))
-                        {
-                            if (key?.GetValue(AddInServerContract.McpClientRegisteredValueName) is int value)
-                                registered[client] = value;
-                            if (key?.GetValue(AddInServerContract.McpClientRemovalOwedValueName) is int still && still != 0)
-                                owed.Add(client);
-                        }
-                    }
+                    string keyPath = AddInServerContract.McpClientsKeyPath + "\\" + client;
+                    if (WindowsRegistry.Live.Read(keyPath, AddInServerContract.McpClientRegisteredValueName) is int value)
+                        registered[client] = value;
+                    if (WindowsRegistry.Live.Read(keyPath, AddInServerContract.McpClientRemovalOwedValueName) is int still && still != 0)
+                        owed.Add(client);
                 }
             }
             catch (Exception ex) when (toShow && !(ex is OutOfMemoryException))
@@ -193,36 +186,12 @@ namespace OutlookAI.Core.AddIn
         /// <summary>Deletes one value. True too when there is none.</summary>
         private static bool Delete(string keyPath, string valueName)
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
-                    key?.DeleteValue(valueName, throwOnMissingValue: false);
-                return true;
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                System.Diagnostics.Debug.WriteLine("MCP client setting delete: " + ex.Message);
-                return false;
-            }
+            return WindowsRegistry.Live.TryDelete(keyPath, valueName);
         }
 
         private static bool Write(string keyPath, string valueName, bool on)
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(keyPath))
-                {
-                    if (key == null)
-                        return false;
-                    key.SetValue(valueName, on ? 1 : 0, RegistryValueKind.DWord);
-                    return true;
-                }
-            }
-            catch (Exception ex) when (!(ex is OutOfMemoryException))
-            {
-                System.Diagnostics.Debug.WriteLine("MCP client setting write: " + ex.Message);
-                return false;
-            }
+            return WindowsRegistry.Live.TryWrite(keyPath, valueName, on ? 1 : 0);
         }
     }
 }

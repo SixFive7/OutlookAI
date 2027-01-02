@@ -3,9 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Threading;
-using Microsoft.Win32;
 
 namespace OutlookAI.Core.AddIn
 {
@@ -32,31 +30,18 @@ namespace OutlookAI.Core.AddIn
         public bool TryRead(out McpClientStatusReading reading, out DateTime readUtc)
         {
             reading = null!;
-            readUtc = default(DateTime);
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath))
-                {
-                    if (key == null)
-                        return false;
-                    if (!DateTime.TryParse(key.GetValue(AddInServerContract.McpClientsStatusReadUtcValueName) as string, CultureInfo.InvariantCulture,
-                            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out readUtc))
-                        return false;
-
-                    string? problem = McpClientRecord.Blank(key.GetValue(AddInServerContract.McpClientsStatusProblemValueName) as string);
-                    string? log = McpClientRecord.Blank(key.GetValue(AddInServerContract.McpClientsStatusLogValueName) as string);
-                    RegisterAiDocument? document = null;
-                    if (problem == null && !RegisterAiDocument.TryParse(key.GetValue(AddInServerContract.McpClientsStatusDocumentValueName) as string ?? "", out document, out _))
-                        return false;
-
-                    reading = new McpClientStatusReading(document, problem == null ? null : new RegisterAiProblem(problem, log));
-                    return true;
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
+            if (!DateTime.TryParse(Text(AddInServerContract.McpClientsStatusReadUtcValueName), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out readUtc))
                 return false;
-            }
+
+            string? problem = McpClientRecord.Blank(Text(AddInServerContract.McpClientsStatusProblemValueName));
+            string? log = McpClientRecord.Blank(Text(AddInServerContract.McpClientsStatusLogValueName));
+            RegisterAiDocument? document = null;
+            if (problem == null && !RegisterAiDocument.TryParse(Text(AddInServerContract.McpClientsStatusDocumentValueName) ?? "", out document, out _))
+                return false;
+
+            reading = new McpClientStatusReading(document, problem == null ? null : new RegisterAiProblem(problem, log));
+            return true;
         }
 
         /// <inheritdoc/>
@@ -64,24 +49,11 @@ namespace OutlookAI.Core.AddIn
         {
             if (reading == null)
                 return;
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.CreateSubKey(AddInServerContract.McpClientsKeyPath))
-                {
-                    if (key == null)
-                        return;
-                    key.SetValue(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "", RegistryValueKind.String);
-                    key.SetValue(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "", RegistryValueKind.String);
-                    key.SetValue(AddInServerContract.McpClientsStatusLogValueName, reading.Log == reading.Problem ? "" : reading.Log ?? "", RegistryValueKind.String);
-                    // Last, so that a reader in the middle of these writes does not find the new time on half a reading.
-                    key.SetValue(AddInServerContract.McpClientsStatusReadUtcValueName,
-                        DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture), RegistryValueKind.String);
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP client status write: " + ex.Message);
-            }
+            // The time last, and only after the rest: a reader in the middle then does not find the new time on half a reading.
+            _ = Write(AddInServerContract.McpClientsStatusDocumentValueName, reading.Document?.Text ?? "")
+                && Write(AddInServerContract.McpClientsStatusProblemValueName, reading.Problem ?? "")
+                && Write(AddInServerContract.McpClientsStatusLogValueName, reading.Log == reading.Problem ? "" : reading.Log ?? "")
+                && Write(AddInServerContract.McpClientsStatusReadUtcValueName, DateTime.SpecifyKind(readUtc, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture));
         }
 
         /// <inheritdoc/>
@@ -96,18 +68,12 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         public static void Invalidate()
         {
-            try
-            {
-                using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(AddInServerContract.McpClientsKeyPath, writable: true))
-                {
-                    key?.DeleteValue(AddInServerContract.McpClientsStatusReadUtcValueName, throwOnMissingValue: false);
-                }
-            }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is IOException || ex is UnauthorizedAccessException)
-            {
-                System.Diagnostics.Debug.WriteLine("MCP client status invalidate: " + ex.Message);
-            }
+            WindowsRegistry.Live.TryDelete(AddInServerContract.McpClientsKeyPath, AddInServerContract.McpClientsStatusReadUtcValueName);
         }
+
+        private static string? Text(string valueName) => WindowsRegistry.Live.TryReadText(AddInServerContract.McpClientsKeyPath, valueName);
+
+        private static bool Write(string valueName, string value) => WindowsRegistry.Live.TryWrite(AddInServerContract.McpClientsKeyPath, valueName, value);
     }
 
     /// <summary>What a caller may show of the last reading, and whether a new one is being taken.</summary>
