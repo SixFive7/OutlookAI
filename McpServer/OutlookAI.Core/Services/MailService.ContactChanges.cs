@@ -754,9 +754,17 @@ namespace OutlookAI.Core.Services
                 return (shown, null);
             }
 
-            List<string> notDone = left.Where(e => !e.Done).Select(e => Number(e.Entry)).ToList();
+            string Those(string what, Func<ContactChangeView, bool> which)
+            {
+                List<string> those = left.Where(which).Select(e => Number(e.Entry)).ToList();
+                return those.Count == 0 ? string.Empty : what + string.Join(", ", those) + ". ";
+            }
+
+            string apart = Those("Not done: ", e => e.Outcome == MutationOutcome.Unchanged)
+                + Those("Not known whether it was done, so look before you do it again: ", e => e.Outcome == MutationOutcome.Unknown)
+                + Those("Done, but look at it: ", e => e.Done && e.Error != null);
             return (shown, Number(left.Count) + " entries, from entry " + Number(left[0].Entry) + " on, do not fit in this answer. "
-                + (notDone.Count == 0 ? "All of them were done." : "Not done: " + string.Join(", ", notDone) + ". The others were done.")
+                + (apart.Length == 0 ? "All of them were done." : apart + "The others were done.")
                 + " list_contacts gives every contact as it is now.");
         }
 
