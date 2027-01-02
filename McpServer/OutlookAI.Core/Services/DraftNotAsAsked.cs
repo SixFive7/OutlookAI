@@ -9,11 +9,11 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// What a draft tool answers when the draft it saved is not what was asked: reading it back out of the mailbox found
-    /// another text, no signature, no quoted mail, another subject, other recipients or fewer attachments
-    /// (<see cref="DraftReadBack"/>; question 223 (a), 2026-12-28). It is an error, and the draft is not opened: a draft
-    /// reported as made is one that is right. The answer and the log name the parts, never what is in them; the answer also
-    /// names the files Outlook refused to attach, by the names the caller gave.
+    /// What a draft tool answers when the draft it saved is not what was asked: reading it back out of the mailbox
+    /// found another text, no signature, no quoted mail, another subject, other recipients or fewer attachments
+    /// (<see cref="DraftReadBack"/>). It is an error, and a new draft is not opened, so that a draft reported as made
+    /// is always one that is right. The answer and the log name the parts that differ, never what is in them. For a new
+    /// draft the answer also names the files Outlook refused to attach.
     /// </summary>
     public static class DraftNotAsAsked
     {
@@ -21,8 +21,8 @@ namespace OutlookAI.Core.Services
         public const string Reason = "draft_not_as_asked";
 
         /// <summary>
-        /// The failure of a tool that makes a draft, already logged under <c>&lt;operation&gt;_refused</c>, or null when
-        /// <paramref name="comError"/> is another one.
+        /// The failure of a tool that makes a draft, already logged under <c>&lt;operation&gt;_refused</c>; null when
+        /// <paramref name="comError"/> is another failure.
         /// </summary>
         internal static Exception? OfACreatedDraft(string operation, string? comError, string? entryId)
         {
@@ -49,7 +49,7 @@ namespace OutlookAI.Core.Services
             return new DraftRefusedException(Reason, DescribeUpdated(different, onScreen));
         }
 
-        /// <summary>What new_draft, reply_draft, replyall_draft and forward_draft say. Pure, so T1 pins it.</summary>
+        /// <summary>What new_draft, reply_draft, replyall_draft and forward_draft say.</summary>
         internal static string DescribeCreated(string parts, IReadOnlyList<string> refusedFiles, string? entryId)
         {
             return "The draft was saved, but reading it back showed that it is NOT WHAT WAS ASKED. What differs: " + parts + "."
@@ -60,9 +60,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What update_draft says. Pure, so T1 pins it. A text that differs in a draft on the screen can be what the person
-        /// typed there after the new text was written and before the save, and the same body again would throw that away: so
-        /// the person is asked first (2026-12-31). What was typed is not known here, and the log says nothing of it.
+        /// What update_draft says. In a draft that is open on the screen, a text that differs can be what the person
+        /// typed after the new text was written and before the save. Writing the same body again would throw that away,
+        /// so the person is asked first. That it may have been typed is not in the log.
         /// </summary>
         internal static string DescribeUpdated(string parts, bool onScreen)
         {

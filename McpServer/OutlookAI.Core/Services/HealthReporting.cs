@@ -11,59 +11,41 @@ using Microsoft.Win32;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 
-// The one definition of everything the add-in and this server have to agree about: the HKCU keys
-// the add-in writes and this file reads.
-// Core's AddIn\AddInServerContract.cs, which the add-in takes them from too (Q163 (a), Q167 (a)),
-// so these are not copies of the add-in's constants - they are the add-in's constants.
+// These are the add-in's own constants, not copies of them.
 using Contract = global::OutlookAI.Core.AddIn.AddInServerContract;
 using AddInServerContract = global::OutlookAI.Core.AddIn.AddInServerContract;
 
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Probe + mapping helpers behind the <c>health</c> tool (Phase 7). The pure
-    /// mapping functions are T1-tested; the machine probes are small, content-free and
-    /// never throw (health must always produce a report). Registry-only where possible:
-    /// the tuning summary reads the add-in's HKCU state directly so the server stays
-    /// decoupled from add-in code.
+    /// What outlook_health reads and how it says it. Everything that reads the machine catches its own errors, because
+    /// outlook_health always has to answer.
     /// </summary>
     public static class HealthReporting
     {
-        /// <summary>
-        /// Registry path of the add-in's tuning state. NOT a copy of the add-in's constant - the
-        /// same one, <see cref="AddInServerContract.TuningKeyPath"/>, which the add-in writes with,
-        /// so there is nothing here to keep in step.
-        /// </summary>
         public const string TuningKeyPath = Contract.TuningKeyPath;
 
-        /// <summary>
-        /// The value name this file reads out of both Search keys below - NOT a copy of the
-        /// add-in's: it is <see cref="AddInServerContract.DisableServerAssistedSearchValueName"/>,
-        /// so the name the tuning service writes and the name read back here are one constant.
-        /// </summary>
         public const string DisableServerAssistedSearchValueName =
             Contract.DisableServerAssistedSearchValueName;
 
         /// <summary>
-        /// The keys Outlook takes DisableServerAssistedSearch from (D22), for the Office major this machine has. The user's own
-        /// is the one OutlookAI Settings writes. A policy comes before it, so a report that passed a policy over would call a
-        /// machine tuned whose organization has turned local search off.
+        /// The keys Outlook takes DisableServerAssistedSearch from. OutlookAI Settings writes the user's own; a policy
+        /// goes before it, and without it a PC whose organization turned local search off would be reported as tuned.
         /// </summary>
         public static readonly OfficeSettingKeys OutlookSearchKeys = OfficeSettingKeys.OutlookSearch();
 
-        /// <summary>uiSearchBackend value: Outlook UI search queries the local SystemIndex - the same corpus agent search uses.</summary>
+        /// <summary>Outlook's own search box asks the index of this PC, the one the search tool asks.</summary>
         public const string UiSearchBackendLocal = "local";
 
-        /// <summary>uiSearchBackend value: Outlook UI search goes through the Exchange service search (server-capped, differently ranked - may diverge from agent search).</summary>
+        /// <summary>
+        /// Outlook's own search box asks the Exchange server, which limits and orders its results in another way.
+        /// </summary>
         public const string UiSearchBackendServerAssisted = "server-assisted";
 
         private const string WSearchServiceKeyPath = @"SYSTEM\CurrentControlSet\Services\WSearch";
         private const string OutlookAppPathKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE";
 
-        /// <summary>
-        /// Maps a Windows service Start registry value to a compact mode name (pure,
-        /// T1-pinned): 2 automatic, 3 manual, 4 disabled.
-        /// </summary>
+        /// <summary>The name of a Windows service's Start value.</summary>
         public static string DescribeServiceStartMode(int? startValue)
         {
             switch (startValue)
@@ -82,9 +64,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Builds the tuning summary from a value reader (pure mapping, T1-tested with a
-        /// fabricated reader; production passes a registry-backed one). A missing
-        /// Initialized value means the add-in never ran its tuning service here.
+        /// The tuning summary, from a function that reads one value. Without an Initialized value the add-in never set
+        /// anything on this PC.
         /// </summary>
         public static TuningHealthView ReadTuningState(Func<string, object?> readValue)
         {
@@ -93,8 +74,6 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(readValue));
             }
 
-            // Every value name below comes from the shared contract file the add-in's
-            // OutlookTuningService writes with, so a rename cannot land on one side only.
             if (AsBool(readValue(Contract.TuningInitializedValueName)) != true)
             {
                 return new TuningHealthView { Managed = false };
@@ -117,9 +96,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Reads the tuning summary from the live HKCU registry state. Also stamps the
-        /// EFFECTIVE UI search backend - a live-registry fact independent of desired
-        /// state, reported even when the add-in never initialized tuning here.
+        /// The tuning summary from the registry. Which search Outlook's search box uses is in it also when the add-in
+        /// never set anything here.
         /// </summary>
         public static TuningHealthView ReadTuningStateFromRegistry()
         {
@@ -143,10 +121,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Which search Outlook's own search box uses (D22 coupling made visible, D35): "local" when
-        /// DisableServerAssistedSearch is in force - the box then queries the same SystemIndex corpus agent search uses -
-        /// "server-assisted" when it is absent or 0, Outlook's default (UI results server-capped and differently ranked, so
-        /// they can diverge from agent search). <paramref name="readDword"/> reads a number by key and value name.
+        /// Which search Outlook's own search box uses: <see cref="UiSearchBackendLocal"/> while
+        /// DisableServerAssistedSearch is in force, and <see cref="UiSearchBackendServerAssisted"/> when it is absent
+        /// or 0, which is Outlook's default. <paramref name="readDword"/> reads a number by key and value name.
         /// </summary>
         public static string ReadUiSearchBackend(Func<string, string, int?> readDword)
         {
@@ -158,7 +135,7 @@ namespace OutlookAI.Core.Services
         /// <summary>The same from the live registry. Never throws.</summary>
         public static string ReadUiSearchBackendFromRegistry() => ReadUiSearchBackend(TryReadCurrentUserDword);
 
-        /// <summary>HKCU DWORD read that treats absent keys/values/non-DWORD data and failures as null.</summary>
+        /// <summary>A DWORD under HKCU; null when it is absent, of another type or cannot be read.</summary>
         private static int? TryReadCurrentUserDword(string keyPath, string valueName)
         {
             try
@@ -174,7 +151,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>WSearch service Start value from HKLM (null when unreadable/absent).</summary>
+        /// <summary>The Start value of the Windows Search service; null when it is absent or cannot be read.</summary>
         public static int? TryReadWSearchStartValue()
         {
             try
@@ -190,13 +167,17 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Whether a process with the given image name (no extension) is running (null = probe failed).</summary>
+        /// <summary>Whether a process with this name (without .exe) runs; null when Windows did not say.</summary>
         public static bool? TryIsProcessRunning(string processName) => TryProcessIds(processName) is int[] ids ? ids.Length > 0 : (bool?)null;
 
-        /// <summary>The process with the given image name (no extension); null when there is none, more than one, or the probe failed.</summary>
+        /// <summary>
+        /// The process with this name (without .exe); null when there is none or more than one, or Windows did not say.
+        /// </summary>
         public static int? TryProcessId(string processName) => TryProcessIds(processName) is int[] ids && ids.Length == 1 ? ids[0] : (int?)null;
 
-        /// <summary>The ids of the processes with the given image name (no extension), of every session; null when the probe failed.</summary>
+        /// <summary>
+        /// The ids of the processes with this name (without .exe), in every session; null when Windows did not say.
+        /// </summary>
         internal static int[]? TryProcessIds(string processName)
         {
             try
@@ -221,10 +202,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether the running OUTLOOK.EXE is HEADLESS - no main window, tray icon only
-        /// (SF-3: the D17 autostart state; empirically mapped 2026-07-23). Null when
-        /// Outlook is not running or the probe failed; false when a window exists (a
-        /// user session, or a headless one promoted by a normal launch).
+        /// Whether the running Outlook has no main window and is in the tray only, as when OutlookAI started it. Null
+        /// when Outlook does not run or Windows did not say.
         /// </summary>
         public static bool? TryGetOutlookHeadless()
         {
@@ -255,12 +234,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// outlook_health's sessions block (Q118 (a)), from a registry snapshot - pure, so T1 pins it. Only sessions
-        /// whose process <paramref name="isRunning"/> still finds, attached to <paramref name="runningOutlook"/>, are
-        /// listed; <paramref name="comHostPid"/> marks this server's own. Who started the running Outlook comes from
-        /// <paramref name="startedNote"/>, the start record's note, through <see cref="OutlookStartRecord.StarterOf"/>
-        /// - the one answer the start block gives too (227 (c)). Null when Outlook is not running and the snapshot
-        /// holds nothing for it. <paramref name="problem"/> is set when a pin is left with no session to close it.
+        /// outlook_health's sessions block: the sessions whose process <paramref name="isRunning"/> still finds and
+        /// that are attached to <paramref name="runningOutlook"/>. Null when Outlook does not run.
+        /// <paramref name="comHostPid"/> marks this server's own session, and <paramref name="startedNote"/> tells who
+        /// started Outlook (<see cref="OutlookStartRecord.StarterOf"/>, as in the start block).
+        /// <paramref name="problem"/> is set when a hidden window holds Outlook open and no session is left to close
+        /// it.
         /// </summary>
         public static OutlookSessionsHealthView? DescribeOutlookSessions(
             SessionRegistryState? state,
@@ -341,7 +320,7 @@ namespace OutlookAI.Core.Services
             return view;
         }
 
-        /// <summary>The running OUTLOOK.EXE's stamp, or null when none runs or its start time cannot be read.</summary>
+        /// <summary>The running Outlook; null when none runs or its start time cannot be read.</summary>
         public static ProcessStamp? TryGetRunningOutlook()
         {
             try
@@ -365,7 +344,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Registry DWORD (boxed int) to bool: nonzero true, zero false, anything else null.</summary>
+        /// <summary>True for a DWORD other than zero, false for zero, null for anything else.</summary>
         private static bool? AsBool(object? value)
         {
             if (value is int number)
@@ -377,8 +356,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Installed classic-Outlook build via the App Paths registration + file version
-        /// (no COM - works with Outlook closed; null when not installed/readable).
+        /// The version of the installed classic Outlook, from its program file, so that it works while Outlook is
+        /// closed. Null when it is not installed or cannot be read.
         /// </summary>
         public static string? TryGetOutlookVersion()
         {
@@ -410,9 +389,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The <c>problems</c> line for an Outlook older than OutlookAI supports, by the version its own program carries; null for
-        /// one it supports, and when the version could not be read. Outlook 2013 keeps its accounts, signatures and settings where
-        /// nothing here looks, so the answers about them would come back empty without a word.
+        /// The <c>problems</c> line for an Outlook older than OutlookAI supports; null for one it supports, and when
+        /// the version could not be read. Outlook 2013 keeps its accounts, signatures and settings where OutlookAI does
+        /// not look, so answers about them would be empty without a word.
         /// </summary>
         public static string? UnsupportedOutlook(string? version)
         {
@@ -425,15 +404,15 @@ namespace OutlookAI.Core.Services
         // ===== The registration in the AI apps =====
 
         /// <summary>
-        /// The registration.registerAi block (Q246, Q250, Q252): the apps a person switched off in OutlookAI
-        /// Settings, what RegisterAI says every app it knows holds under OutlookAI's name, at most
-        /// <see cref="McpClientStatusCache.MaxAge"/> old, and each app's last check. <b>It never runs RegisterAI</b>
-        /// (the coordinator's rule of 2026-12-15, under the maintainer's): agents call outlook_health often and
-        /// on a budget of seconds, and a RegisterAI run starts an app's own program. The reading comes from <see cref="McpClientStatusCache"/>, which
-        /// every process of the user shares; when it is older, or there is none, one is started in the
-        /// background and the block says so, and the next call has it. The install folder is the one setup
-        /// recorded, else the one this server runs from when it sits in an install's <c>McpServer</c>
-        /// folder. Never throws.
+        /// The registration.registerAi block: the apps a person switched off in OutlookAI Settings, what every app that
+        /// RegisterAI knows holds under OutlookAI's name, and each app's last check.
+        /// <para>
+        /// It never waits for RegisterAI, which starts programs of the apps: outlook_health has to answer within
+        /// seconds. What the apps hold comes from <see cref="McpClientStatusCache"/>, which every process of the user
+        /// shares. When that is older than <see cref="McpClientStatusCache.MaxAge"/> or there is none, a reading starts
+        /// in the background, the block says so, and the next call has it. The install folder is the one setup
+        /// recorded, or else the one this server runs from.
+        /// </para>
         /// </summary>
         public static RegisterAiHealthView ReadRegisterAi(string? runningFrom)
         {
@@ -449,8 +428,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// What outlook_health says while the .NET runtime that the installed mail server needs is not on this PC, or null:
-        /// the server that answers can be another one than the installed one, or run on a .NET of its own.
+        /// What outlook_health says while the .NET runtime that the installed mail server needs is not on this PC, or
+        /// null. The server that answers can be another one than the installed one, or run on a .NET of its own.
         /// </summary>
         /// <param name="installDir">The install folder setup recorded, or null.</param>
         public static string? MissingRuntime(string? installDir, Func<bool> runtimeAvailable)
@@ -479,7 +458,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>The block from its inputs (pure, T1-pinned).</summary>
+        /// <summary>The block, from what was read.</summary>
         public static RegisterAiHealthView ReadRegisterAi(
             string? installDir,
             string? registerAiPath,
@@ -554,8 +533,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The install folder a server path sits in: <c>{app}</c> for <c>{app}\McpServer\OutlookAI.McpServer.exe</c>,
-        /// and null for a server anywhere else - a developer build's output, say.
+        /// The install folder a server path is in: <c>{app}</c> for <c>{app}\McpServer\OutlookAI.McpServer.exe</c>, and
+        /// null for a server anywhere else, such as a build's output.
         /// </summary>
         public static string? InstallDirOf(string? serverPath)
         {
@@ -575,8 +554,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Path of the executable hosting this process, a registered one or a build's. Not
-        /// Environment.ProcessPath: that does not exist on net48, and Core compiles for both targets (R10).
+        /// The program this process runs from. Not Environment.ProcessPath, which .NET Framework 4.8 does not have and
+        /// Core is built for too.
         /// </summary>
         public static string? CurrentProcessPath()
         {

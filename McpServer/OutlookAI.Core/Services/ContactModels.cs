@@ -37,10 +37,8 @@ namespace OutlookAI.Core.Services
         /// <summary>Its path, to read.</summary>
         public string Folder { get; set; } = string.Empty;
 
-        /// <summary>The name of its mailbox, to read.</summary>
         public string? Store { get; set; }
 
-        /// <summary>The mailbox's ID.</summary>
         public string? StoreId { get; set; }
 
         /// <summary>True for another person's or a shared mailbox.</summary>
@@ -83,13 +81,11 @@ namespace OutlookAI.Core.Services
                 : notRead.Select(n => new NotReadView { Store = n.StoreDisplayName, Folder = n.FolderPath, Reason = n.Reason }).ToList();
         }
 
-        /// <summary>The mailbox.</summary>
         public string? Store { get; set; }
 
         /// <summary>The folder; absent when it is the whole mailbox.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>Why.</summary>
         public string Reason { get; set; } = string.Empty;
     }
 
@@ -124,10 +120,8 @@ namespace OutlookAI.Core.Services
         /// <summary>The folder's path, to read.</summary>
         public string? Folder { get; set; }
 
-        /// <summary>The name of its mailbox, to read.</summary>
         public string? Store { get; set; }
 
-        /// <summary>The mailbox's ID.</summary>
         public string? StoreId { get; set; }
 
         /// <summary>True for another person's or a shared mailbox.</summary>
@@ -155,7 +149,6 @@ namespace OutlookAI.Core.Services
         /// <summary>What save_attachment takes.</summary>
         public int Index { get; set; }
 
-        /// <summary>The file's name.</summary>
         public string? Name { get; set; }
 
         /// <summary>Its size in bytes.</summary>
@@ -193,7 +186,6 @@ namespace OutlookAI.Core.Services
         /// <summary>The last day it can be undone.</summary>
         public string? UndoUntil { get; set; }
 
-        /// <summary>How many of the entries were done.</summary>
         public int Done { get; set; }
 
         /// <summary>What became of each entry, in the order asked.</summary>
@@ -215,7 +207,6 @@ namespace OutlookAI.Core.Services
         /// <summary>What the entry asked; in an undo, what is undone.</summary>
         public string Action { get; set; } = string.Empty;
 
-        /// <summary>Whether it was done.</summary>
         public bool Done { get; set; }
 
         /// <summary>For one that was not done, or not to the end: unchanged, applied or unknown.</summary>
@@ -227,7 +218,7 @@ namespace OutlookAI.Core.Services
         /// <summary>In an undo: whose contact it is.</summary>
         public string? Contact { get; set; }
 
-        /// <summary>The contact's id from here on.</summary>
+        /// <summary>The contact's ID from here on: a move or a new creation gives it another one.</summary>
         public string? Id { get; set; }
 
         /// <summary>Its mark from here on.</summary>
@@ -284,16 +275,12 @@ namespace OutlookAI.Core.Services
         /// <summary>The run it undid itself.</summary>
         public string? Undoes { get; set; }
 
-        /// <summary>How many contacts it created.</summary>
         public int Created { get; set; }
 
-        /// <summary>How many it changed.</summary>
         public int Changed { get; set; }
 
-        /// <summary>How many it moved.</summary>
         public int Moved { get; set; }
 
-        /// <summary>How many it deleted.</summary>
         public int Deleted { get; set; }
 
         /// <summary>How many entries it was cut off in, so that what became of them is not known.</summary>
@@ -315,7 +302,6 @@ namespace OutlookAI.Core.Services
         /// <summary>The last day the undoing can be undone.</summary>
         public string? UndoUntil { get; set; }
 
-        /// <summary>How many of the entries were undone.</summary>
         public int Done { get; set; }
 
         /// <summary>What became of each entry, the last one first, which is the order they are undone in.</summary>

@@ -6,51 +6,40 @@ using System.Collections.Generic;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Per-process cache of FULLY extracted plain-text mail bodies, keyed by EntryID
-    /// (soak fix D37). Purpose: true body paging - read's body_offset windows are
-    /// served from the one-time extraction instead of re-transferring the whole body
-    /// over COM for every window. Policy: an offset-0 read always extracts fresh (and
-    /// refreshes the cache), so plain re-reads keep today's always-fresh semantics;
-    /// only offset&gt;0 continuation reads are served from the snapshot the paging
-    /// session started with. Bounded (entries + total chars + TTL - T1-pinned) and
-    /// thread-safe.
+    /// The whole plain-text bodies of the last mails read, by EntryID. Reading a long mail in parts takes the body
+    /// through COM once: a read from the start always takes it from Outlook again and stores it here, and the reads of
+    /// the later parts are answered from that copy, so that all parts are of one text. Thread-safe.
     /// </summary>
     public sealed class BodyCache
     {
-        /// <summary>Maximum cached bodies (oldest evicted first).</summary>
+        /// <summary>The oldest goes first.</summary>
         public const int MaxEntries = 8;
 
-        /// <summary>Maximum total cached characters across all entries (the newest entry always fits).</summary>
+        /// <summary>Over all entries together. The newest entry always fits.</summary>
         public const int MaxTotalChars = 8_000_000;
 
-        /// <summary>
-        /// Maximum age served to continuation reads. Generous - it only guards a paging
-        /// session against arbitrarily stale snapshots; offset-0 reads always refresh.
-        /// </summary>
+        /// <summary>The longest time after the read from the start that a later part is served from the copy.</summary>
         public static readonly TimeSpan TimeToLive = TimeSpan.FromMinutes(15);
 
         private readonly object _lock = new object();
         private readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private readonly Func<DateTime> _utcNow;
 
-        /// <summary>Creates a cache on the system clock.</summary>
         public BodyCache()
             : this(null)
         {
         }
 
         /// <summary>
-        /// Creates a cache with an injectable clock (T1 expiry tests). The default is
-        /// <see cref="MonotonicClock"/>, not <see cref="DateTime.UtcNow"/>: the only thing
-        /// this clock is asked for is the AGE of an entry, and on the wall clock a backwards
-        /// jump would hold a 15-minute paging snapshot open for the size of the jump.
+        /// A cache with a clock of its own, for the tests. The default is <see cref="MonotonicClock"/> and not
+        /// <see cref="DateTime.UtcNow"/>: when the system clock is set back, an entry would otherwise stay valid for
+        /// that much longer.
         /// </summary>
         public BodyCache(Func<DateTime>? utcNow)
         {
             _utcNow = utcNow ?? (() => MonotonicClock.UtcNow);
         }
 
-        /// <summary>Number of cached bodies (diagnostics/tests).</summary>
         public int Count
         {
             get
@@ -63,8 +52,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Returns the cached full body for an EntryID, or false when absent/expired
-        /// (an expired entry is evicted on the spot).
+        /// The whole body of a mail; false when there is none, or it is older than <see cref="TimeToLive"/>.
         /// </summary>
         public bool TryGet(string entryId, out string body, out string origin)
         {
@@ -95,8 +83,7 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Stores (or refreshes) the full body of an EntryID, then evicts oldest-first
-        /// while over the entry/char bounds - never the entry just inserted.
+        /// Stores the whole body of a mail, and drops the oldest others while the cache is over its limits.
         /// </summary>
         public void Put(string entryId, string body, string origin)
         {
@@ -133,7 +120,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Drops one entry (e.g. after an operation known to change the body).</summary>
+        /// <summary>Drops one entry, for a mail whose body changed.</summary>
         public void Invalidate(string entryId)
         {
             if (string.IsNullOrEmpty(entryId))
@@ -160,8 +147,7 @@ namespace OutlookAI.Core.Services
                 total += pair.Value.Body.Length;
             }
 
-            // The just-inserted body may alone exceed the char bound - it still stays
-            // (the cache exists to page exactly such giants); everything else goes.
+            // A body larger than the whole limit stays while it is the newest: such mails are what the cache is for.
             return total > MaxTotalChars && _entries.Count > 1 && HasOtherEntry(keepKey);
         }
 

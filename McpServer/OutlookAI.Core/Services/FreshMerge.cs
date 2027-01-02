@@ -11,20 +11,17 @@ using OutlookAI.Core.IndexSearch;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Pure logic behind fresh-mode merging: matching the words searched for in
-    /// gap-swept items (the sweep has no CONTAINS engine, so <see cref="SearchWords"/> does it
-    /// here, over the fields the index searches) and boundary de-duplication between index
-    /// hits and swept items. Unit-tested in T1; no COM, no I/O.
+    /// Puts the mail that Outlook has and the index has not yet beside what the index found: whether a mail read
+    /// through Outlook matches the search, and which of them the index has already.
     /// </summary>
     public static class FreshMerge
     {
         /// <summary>
-        /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields
-        /// as the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>) - so a hit does not vanish once the
-        /// index has taken the mail in. One can appear then: the index alone reads the text inside
-        /// attachments, and an answer says of how many mails that was not searched. Null is that only the index can say, as in
-        /// <see cref="MatchesSender"/> and <see cref="MatchesRecipient"/>: it goes by the mail's language whether <c>école</c> finds
-        /// <c>l'école</c>.
+        /// Whether a mail read through Outlook holds the words searched for, by the same rule and in the same fields as
+        /// the index (<see cref="SearchWords"/>, <see cref="WsSqlBuilder.SearchedColumns"/>), so that a hit stays one
+        /// once the index has taken the mail in. The index alone reads the text inside attachments, and an answer says
+        /// of how many mails that was not searched. Null when only the index can say: whether <c>école</c> finds
+        /// <c>l'école</c> goes by the mail's language.
         /// </summary>
         public static bool? MatchesWords(ComMailBrief item, SearchWords? words, SearchIn searchIn)
         {
@@ -61,13 +58,19 @@ namespace OutlookAI.Core.Services
             return words.MatchedBy(Folded(fields));
         }
 
-        /// <summary>Whether a mail read through Outlook is from <paramref name="sender"/>, as the index is asked (<see cref="IndexQuery.Sender"/>).</summary>
+        /// <summary>
+        /// Whether a mail read through Outlook is from <paramref name="sender"/>, as the index is asked
+        /// (<see cref="IndexQuery.Sender"/>). Null as in <see cref="MatchesWords"/>.
+        /// </summary>
         public static bool? MatchesSender(ComMailBrief item, SearchWords? sender)
         {
             return sender == null ? true : sender.MatchedByPeople(Folded(SenderNames(item)), Folded(SenderAddresses(item)));
         }
 
-        /// <summary>Whether a mail read through Outlook is to <paramref name="recipient"/>, as the index is asked (<see cref="IndexQuery.Recipient"/>).</summary>
+        /// <summary>
+        /// Whether a mail read through Outlook is to <paramref name="recipient"/>, as the index is asked
+        /// (<see cref="IndexQuery.Recipient"/>). Null as in <see cref="MatchesWords"/>.
+        /// </summary>
         public static bool? MatchesRecipient(ComMailBrief item, SearchWords? recipient)
         {
             return recipient == null ? true : recipient.MatchedByPeople(
@@ -76,9 +79,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether a mail read through Outlook is one the search is after, or could still be one: a word or a person it does not
-        /// show may stand in what Outlook did not give of it, or only the index can say. Such a mail is not "no match" but not checked,
-        /// and a search may not pass over it without a word.
+        /// Whether a mail read through Outlook matches or could match: what is not seen in it can stand in what Outlook
+        /// did not give of it, or only the index can say. A search may not pass over such a mail without a word.
         /// </summary>
         public static bool MayMatch(ComMailBrief item, SearchWords? words, SearchIn searchIn, SearchWords? sender, SearchWords? recipient)
         {
@@ -94,7 +96,7 @@ namespace OutlookAI.Core.Services
                 return true;
             }
 
-            // Read without its fields, as no search reads one: there is nothing to say of them.
+            // Read without its fields, which no search does.
             if (item.SearchFields == null)
             {
                 return false;
@@ -136,9 +138,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// True when a swept item is the same message as an index hit: same store, same
-        /// leaf folder (Sent vs Inbox copies of a self-send must stay distinct), same
-        /// subject, received at the same time.
+        /// Whether a mail read through Outlook is the same as an index hit: the same store, folder, subject and time of
+        /// arrival. The folder counts because a mail to oneself is in Sent Items and in the Inbox.
         /// </summary>
         public static bool IsDuplicate(ComMailBrief item, IndexHit hit)
         {
@@ -152,7 +153,8 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(hit));
             }
 
-            // By the stores' ids where both are known: one mail to two people whose mailboxes carry one name is two mails.
+            // By the stores' ids where both are known: one mail to two people whose mailboxes have one name is two
+            // mails.
             bool sameStore = string.IsNullOrEmpty(item.StoreId) || string.IsNullOrEmpty(hit.StoreEntryId)
                 ? string.Equals(item.StoreDisplayName, ResolveHitStore(hit), StringComparison.OrdinalIgnoreCase)
                 : string.Equals(item.StoreId, hit.StoreEntryId, StringComparison.OrdinalIgnoreCase);
@@ -173,13 +175,18 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Filters swept items down to the ones NOT already present among the index
-        /// hits. <paramref name="duplicateCount"/> reports how many were dropped. A mail in the index stands for one mail
-        /// and no more: a program that sends the same mail twice in a few seconds makes two, and when the index has one of
-        /// them the other is new. The two of one size belong together.
-        /// <paramref name="alsoRead"/> is mail that was read beside them and is not known to be a hit: the index can have found one of it, by the text
-        /// of an attachment for one, and that hit then stands for no mail of <paramref name="sweptItems"/>. Where nothing tells the two apart the hit is
-        /// taken for that one, because a mail that is shown twice is better than one that is not shown.
+        /// The mails of <paramref name="sweptItems"/> that are not among the index's hits, and in
+        /// <paramref name="duplicateCount"/> how many were left out.
+        /// <para>
+        /// A hit stands for one mail. When a program sends the same mail twice in a few seconds and the index has one
+        /// of them, the other one is new; of two such mails the one with the hit's size belongs to it.
+        /// </para>
+        /// <para>
+        /// <paramref name="alsoRead"/> is mail that was read beside them and is not known to match. The index can have
+        /// found one of those, by the text of an attachment for example, and that hit then stands for no mail of
+        /// <paramref name="sweptItems"/>. Where nothing tells the two apart, the hit is taken for that one: a mail
+        /// shown twice is better than one not shown.
+        /// </para>
         /// </summary>
         public static IReadOnlyList<ComMailBrief> SelectFreshOnly(
             IReadOnlyList<ComMailBrief> sweptItems,
@@ -201,7 +208,7 @@ namespace OutlookAI.Core.Services
             List<ComMailBrief> items = sweptItems.Where(item => seenEntryIds.Add(item.EntryId)).ToList();
             List<ComMailBrief> others = (alsoRead ?? Array.Empty<ComMailBrief>()).Where(item => seenEntryIds.Add(item.EntryId)).ToList();
 
-            // The rows of a mail's attachments are that mail's, and have a size of their own. The order of equals stays.
+            // The rows of a mail's attachments are that mail's, and have sizes of their own. The order of equals stays.
             var pairs = others.Concat(items)
                 .SelectMany(item => indexHits
                     .Where(hit => IsDuplicate(item, hit))
@@ -226,8 +233,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Store display name a hit belongs to under the delegate rule (/1/ subtree
-        /// items live in the store named by the first folder segment).
+        /// The display name of the store a hit is in. The index keeps another person's mailbox under the user's own, as
+        /// store type 1 with the mailbox's name as the first folder.
         /// </summary>
         public static string? ResolveHitStore(IndexHit hit)
         {

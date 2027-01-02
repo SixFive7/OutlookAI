@@ -9,44 +9,44 @@ using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.Core.Services
 {
-    /// <summary>How a store + folder + include_subfolders request was turned into index predicates.</summary>
+    /// <summary>How a mailbox, a folder and include_subfolders became conditions of an index query.</summary>
     public enum FolderScopeKind
     {
-        /// <summary>No folder given: the whole store subtree (a bare recursive SCOPE).</summary>
+        /// <summary>No folder was given: the whole mailbox.</summary>
         WholeStore = 0,
 
-        /// <summary>Primary store, subfolders included: today's recursive SCOPE on the folder URL.</summary>
+        /// <summary>
+        /// A folder of a primary store with its subfolders: the folder's URL as SCOPE, which takes in what is below it.
+        /// </summary>
         PrimaryRecursive = 1,
 
-        /// <summary>Primary store, subfolders excluded: folder SCOPE + one folder-path equality.</summary>
+        /// <summary>
+        /// A folder of a primary store without its subfolders: its SCOPE and one equality on the folder path.
+        /// </summary>
         PrimaryNonRecursive = 2,
 
         /// <summary>
-        /// Delegate store: the delegate STORE ROOT scope plus folder-path equalities on
-        /// FLAT leaf names - the only shape that reaches a delegate subfolder at all.
+        /// Folders of another person's mailbox: the SCOPE of that whole mailbox and equalities on the folders' own
+        /// names, the only shape that reaches a subfolder there.
         /// </summary>
         DelegateFlat = 3,
 
         /// <summary>
-        /// Delegate store, subfolders requested but the leaf set could not be narrowed
-        /// (no folder tree available, or the set exceeded
-        /// <see cref="FolderScopeResolver.DelegateFolderOrSetCap"/>): the query widened to
-        /// the whole delegate store - a SUPERSET of what was asked, never a subset. What stands
-        /// outside the folder asked for is no hit (<see cref="SearchCheck.SearchedPlaces"/>).
+        /// A folder of another person's mailbox with its subfolders, whose names are not known or are more than
+        /// <see cref="FolderScopeResolver.DelegateFolderOrSetCap"/>: the query takes the whole mailbox, and what stands
+        /// outside the folder is no hit (<see cref="SearchCheck.SearchedPlaces"/>).
         /// </summary>
         DelegateWidened = 4,
 
         /// <summary>
-        /// The store exists in the PROFILE but the local index has no scope that addresses
-        /// it, so there is nothing to query it with. A search refuses then, unless the store holds no
-        /// mail; see <see cref="FolderScopeResolver.ForUnindexedStore"/>.
+        /// The profile has the store and the index has no address for it
+        /// (<see cref="FolderScopeResolver.ForUnindexedStore"/>). A search refuses then, unless the store holds no
+        /// mail.
         /// </summary>
         StoreNotIndexed = 5,
     }
 
-    /// <summary>
-    /// The index predicates one store+folder request resolves to. Data only.
-    /// </summary>
+    /// <summary>The conditions of an index query for one mailbox or folder.</summary>
     public sealed class FolderScopeResolution
     {
         internal FolderScopeResolution(
@@ -68,100 +68,72 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The SCOPE predicate value, or null when the index cannot address this store at
-        /// all (<see cref="FolderScopeKind.StoreNotIndexed"/>).
-        /// <para>
-        /// NULLABLE ON PURPOSE, and it is the whole point of that kind. Null here means
-        /// "do not query the index tier"; it must never be read as "query it without a
-        /// SCOPE", because an unscoped query answers a store-scoped request with the whole
-        /// profile's mail. Callers branch on <see cref="IndexAddressable"/> rather than
-        /// null-coalescing this to anything.
-        /// </para>
+        /// The SCOPE, or null when the index has no address for the store. A query without a SCOPE would search every
+        /// mailbox of the profile, so look at <see cref="IndexAddressable"/> first and ask the index nothing when it is
+        /// false.
         /// </summary>
         public string? Scope { get; }
 
         /// <summary>
-        /// The whole-store SCOPE this folder lives under, for a question about the store. Null
-        /// under <see cref="FolderScopeKind.StoreNotIndexed"/>, where there is no such scope.
+        /// The SCOPE of the whole store the folder is in, for a question about the store; null like
+        /// <see cref="Scope"/>.
         /// </summary>
         public string? StoreScope { get; }
 
-        /// <summary>Folder-path equalities ORed with the scope; null = recursive scope only.</summary>
+        /// <summary>
+        /// The folder paths that may match, besides the SCOPE; null when the SCOPE is the only condition.
+        /// </summary>
         public IReadOnlyList<string>? FolderPaths { get; }
 
-        /// <summary>Which shape was chosen.</summary>
         public FolderScopeKind Kind { get; }
 
-        /// <summary>True when the scope addresses a delegate (<c>/1/</c>) store.</summary>
+        /// <summary>True for another person's mailbox, which the index keeps under <c>/1/</c>.</summary>
         public bool IsDelegateStore { get; }
 
-        /// <summary>The store-relative folder path the caller asked for (null = whole store).</summary>
+        /// <summary>
+        /// The names of the folder that was asked for, joined by <c>/</c>, for reading; null for the whole store.
+        /// </summary>
         public string? RequestedFolder { get; }
 
         /// <summary>
-        /// True when the delegate folder tree WAS read and is short of the mailbox's real
-        /// folder set, because the COM walk hit its absolute cap or its depth guard (gap
-        /// G4). The leaf names built from it are then incomplete, and the flat delegate
-        /// namespace matches by name - so a query bound by them would leave folders out: the
-        /// query is not bound by them then, and what stands elsewhere is no hit.
+        /// True when the folder walk of another person's mailbox stopped at its limit or its depth, so that names are
+        /// missing in <see cref="FolderPaths"/>. The caller then leaves those out of the query, which would miss
+        /// folders, and what stands elsewhere is no hit.
         /// </summary>
         public bool FolderTreeTruncated { get; }
 
-        /// <summary>
-        /// Whether the index tier can be asked about this scope at all. False only for
-        /// <see cref="FolderScopeKind.StoreNotIndexed"/>, where the caller must SKIP the
-        /// index query rather than run it unscoped.
-        /// </summary>
+        /// <summary>Whether the index can be asked about this store.</summary>
         public bool IndexAddressable => Kind != FolderScopeKind.StoreNotIndexed;
     }
 
     /// <summary>
-    /// Turns a store scope + store-relative folder path + <c>include_subfolders</c> into
-    /// the index-tier predicates. Pure logic - no COM, no index, fully unit-testable; the
-    /// caller supplies the delegate store's COM folder paths when it has them.
+    /// Turns a mailbox, a folder and <c>include_subfolders</c> into the conditions of an index query. It asks neither
+    /// Outlook nor the index.
     /// <para>
-    /// ⚠ THE DELEGATE (<c>/1/</c>) INDEX NAMESPACE IS FLAT (measured 2026-07-27). A
-    /// delegate folder is indexed as <c>&lt;host&gt;/1/&lt;delegate&gt;/&lt;LEAF NAME&gt;</c>
-    /// with every intermediate COM folder dropped, and its
-    /// <c>System.ItemFolderPathDisplay</c> is flattened the same way. Building a NESTED
-    /// delegate URL - what this code used to do - addresses a folder that does not exist,
-    /// so it returned 0 rows, silently, for every delegate subfolder (~3,900 items across
-    /// 15 subfolders on this profile). The fix: scope to the delegate STORE ROOT and match
-    /// the flat leaf path (verified exact against COM: 590/590 and 140/140, rounded).
+    /// <b>The index files another person's mailbox flat.</b> A folder there has the address
+    /// <c>&lt;host&gt;/1/&lt;mailbox&gt;/&lt;name of the folder&gt;</c>, with every folder between left out, and its
+    /// <c>System.ItemFolderPathDisplay</c> is as flat. An address with the folders between finds nothing, without an
+    /// error. So the SCOPE is the whole mailbox and the folders are matched by name.
     /// </para>
     /// <para>
-    /// Primary stores keep full nesting in both the URL and the display path, so they use
-    /// the folder URL as the scope and narrow with one equality when subfolders are
-    /// excluded.
+    /// A primary store has the folders between in both, so there the folder's own address is the SCOPE.
     /// </para>
     /// </summary>
     public static class FolderScopeResolver
     {
         /// <summary>
-        /// Most folder-path equalities the delegate recursive shape will OR together
-        /// before it gives up and widens to the whole delegate store.
-        /// <para>
-        /// MEASURED (read-only ADODB battery, 2026-07-27, delegate store root, agent-sized
-        /// TOP 26 + ORDER BY, warm best-of-3): bare SCOPE 43 ms; OR-set x10 53 ms; x20
-        /// 59 ms; x40 71 ms; x80 101 ms - and the provider FAILS OUTRIGHT
-        /// ("Catastrophic failure", 0x8000FFFF) between 95 and 100 literals. 40 keeps the
-        /// worst case around +28 ms while leaving a 2.4x margin to the hard ceiling; the
-        /// real delegate mailboxes here index 11 and 23 distinct folder paths in total, so
-        /// the cap is never reached in practice.
-        /// </para>
+        /// The most folder paths one query for another person's mailbox matches; with more it takes the whole mailbox.
+        /// Measured against Windows Search: a query takes 43 ms without them, 71 ms with 40 and 101 ms with 80, and
+        /// between 95 and 100 the provider fails with 0x8000FFFF.
         /// </summary>
         public const int DelegateFolderOrSetCap = 40;
 
         /// <summary>
-        /// Resolves a PRIMARY (store-type 0) store scope: the whole store without a folder; otherwise the folder's URL
-        /// is the scope and, when <paramref name="includeSubfolders"/> is false, one folder-path equality narrows it to that
-        /// folder alone (its attachment rows included - they inherit the parent's folder display path).
+        /// The scope of a primary store: the whole store without a folder, and otherwise the folder's own address.
         /// <para>
-        /// The folder is given as its NAMES from the store's top down, what Outlook reports for a folder opened by its ID
-        /// (Q131-Q136). Each is encoded on its own, the way the INDEX spells it (<see cref="MapiUrlSegment.Encode"/>):
-        /// <c>% / \ * ?</c> percent-encoded, nothing else touched. So <c>50% off</c> is scoped as <c>.../0/50%25 off</c>, and the
-        /// folder <c>a/b</c> as <c>.../a%2Fb</c> and never as two folders. <see cref="FolderScopeResolution.RequestedFolder"/> is
-        /// the names joined by <c>/</c>, for reading only.
+        /// The folder is given as its names from the store's top down, as Outlook has them. Each is written the way the
+        /// index writes it (<see cref="MapiUrlSegment.Encode"/>), on its own: <c>50% off</c> becomes <c>.../0/50%25
+        /// off</c>, and the folder <c>a/b</c> becomes <c>.../a%2Fb</c>, which is one folder and not two.
         /// </para>
         /// </summary>
         public static FolderScopeResolution ForPrimaryStoreSegments(
@@ -182,13 +154,10 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// A folder found by its OWN index row (Q132 (i)): <paramref name="folderRowUrl"/> is the URL the
-        /// index files the folder under, read off the row whose <c>System.ProviderItemID</c> is the node id
-        /// its ID carries - so it is spelled the index's way already, and it is where the index has the
-        /// folder's mail NOW, a rename or move the index has not re-filed yet included (measured: a row and
-        /// its folder's items move together, never at both paths and never at neither). Its names, for the
-        /// non-recursive bound and for reading, are the URL's segments decoded. Refused when the URL is not
-        /// a folder of <paramref name="storePrefix"/>.
+        /// The scope of a folder by the address of its own row in the index, <paramref name="folderRowUrl"/>. That is
+        /// where the index has the folder's mail now: when a folder is renamed or moved, its row and its mail go to the
+        /// new address together, some time after Outlook. Throws when the address is not one of a folder of
+        /// <paramref name="storePrefix"/>.
         /// </summary>
         public static FolderScopeResolution ForIndexedFolder(string storePrefix, string folderRowUrl, bool includeSubfolders)
         {
@@ -209,22 +178,18 @@ namespace OutlookAI.Core.Services
             return BuildPrimary(storePrefix.TrimEnd('/'), encoded, names, includeSubfolders);
         }
 
-        /// <summary>The names of a folder joined by <c>/</c> - how a folder is shown, never read back.</summary>
+        /// <summary>How a folder is shown. It is never read back, because a name can hold <c>/</c>.</summary>
         public static string JoinNames(IReadOnlyList<string>? names)
         {
             return names == null ? string.Empty : string.Join("/", names);
         }
 
         /// <summary>
-        /// The one builder of a primary store's folder scope, from the folder's segments spelled the
-        /// index's way and the same segments as names.
+        /// The scope of a folder of a primary store, from its names and from the same names as the index writes them.
         /// <para>
-        /// A folder whose name ENDS with whitespace (Outlook keeps such a name, and the index keeps the
-        /// space in the URL and the display path - measured on guest one, runbook section 8 item 30 of the
-        /// Q99 follow-up): its own URL as a SCOPE ends with that space, which the index does not match. So
-        /// the recursive scope keeps its separator, and the non-recursive one is the parent's scope
-        /// narrowed by the folder's display path, which holds the space exactly; a parent whose own name
-        /// ends with whitespace is scoped with its separator too.
+        /// The index does not match a SCOPE that ends in white space, and a folder's name can end in it. So with
+        /// subfolders the address of such a folder gets its <c>/</c>, and without them the SCOPE is the folder above
+        /// it, and the folder path, which holds the space, does the rest.
         /// </para>
         /// </summary>
         private static FolderScopeResolution BuildPrimary(
@@ -241,8 +206,8 @@ namespace OutlookAI.Core.Services
 
             if (!MapiItemUrl.TryBuildFolderPathDisplay(scope, out string? displayPath) || displayPath == null)
             {
-                // Unreachable for a well-formed store prefix; degrade to the recursive
-                // scope rather than dropping the folder bound altogether.
+                // Without the equality the folder's subfolders are in the answer too; without the SCOPE the whole
+                // mailbox would be.
                 return new FolderScopeResolution(
                     FolderScopeKind.PrimaryRecursive, scope, storePrefix, null, false, requested);
             }
@@ -266,35 +231,19 @@ namespace OutlookAI.Core.Services
                 false, requested);
         }
 
-        /// <summary>Whether a folder name ends with whitespace, which a SCOPE ending there does not match.</summary>
+        /// <summary>Whether the index would not match a SCOPE that ends in this name.</summary>
         private static bool EndsWithWhitespace(string name)
         {
             return name.Length > 0 && char.IsWhiteSpace(name[name.Length - 1]);
         }
 
         /// <summary>
-        /// Resolves a store the PROFILE has and the local index cannot address: a PST, an
-        /// archive-only data file, a fresh install, a machine where Windows Search is off,
-        /// excluded or still building. There is no scope and no folder bound, because the
-        /// index holds nothing to bound.
-        /// <para>
-        /// It resolves rather than throws, because what is wrong with the store is for the search check to say, with what
-        /// repairs it - and a store without any mail is answered. Before, the scope was resolved against the index alone, so a
-        /// store Outlook lists was refused as unknown (measured 2026-08-18: a clean machine whose only data file was not in
-        /// the Windows Search index).
-        /// </para>
-        /// <para>
-        /// A store that is in NEITHER the index nor the profile still throws, from the
-        /// caller: that is the case this cannot be reached for, and telling the two apart
-        /// is why the caller asks Outlook before it gets here.
-        /// </para>
+        /// A store the profile has and the index has no address for: a data file that is not indexed, or any store
+        /// while Windows Search is off or still building. It is no error here, because the search check says what is
+        /// wrong and what repairs it, and answers for a store without mail. A store the profile does not have is
+        /// refused by the caller.
         /// </summary>
-        /// <param name="folder">
-        /// The store-relative folder the caller asked for, kept so the payload can report
-        /// what was requested. It bounds the check of new mail, which the caller drives from the request
-        /// directly; it cannot bound an index query that is not being made, which is why no
-        /// <c>include_subfolders</c> is taken here.
-        /// </param>
+        /// <param name="folder">The folder that was asked for, which the answer names.</param>
         public static FolderScopeResolution ForUnindexedStore(string? folder)
         {
             return new FolderScopeResolution(
@@ -307,34 +256,25 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Resolves a DELEGATE (store-type 1) store scope. The scope is ALWAYS the
-        /// delegate store root - nested delegate URLs do not exist in the index - and the
-        /// folder bound is expressed as flat leaf-path equalities.
+        /// The scope of another person's mailbox: always the whole mailbox, with the folders as paths to match
+        /// (<see cref="FolderScopeResolver"/> says why).
         /// <para>
-        /// The folder and the tree are given as NAMES from the store's top down - what Outlook reports for a folder opened by its
-        /// ID (Q131-Q136) and what the folder walk reads (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). A name
-        /// may hold <c>/</c> and may begin or end with a space, so the folder's leaf and its subtree are decided name by name,
-        /// never by splitting or trimming a joined path: the leaf of <c>Parent</c> &gt; <c>a/b</c> is <c>a/b</c>, the name the flat
-        /// delegate namespace files it under. Unmeasured on Exchange, where delegate mailboxes live: it applies to a delegate's
-        /// folder what the primary-store measurement found, that the index's display path holds each name as it is
-        /// (<c>Docs/live-tier-on-the-vm.md</c> section 8 items 26 and 30).
+        /// Folders are given as their names from the mailbox's top down and compared name by name, because a name can
+        /// hold <c>/</c> and can begin or end with a space. That the index keeps such names unchanged was measured in a
+        /// primary store, not in another person's mailbox.
         /// </para>
         /// </summary>
         /// <param name="delegateStoreScope">
         /// <c>mapi16://{SID}/&lt;host&gt;($hash)/1/&lt;delegate&gt;</c>.
         /// </param>
-        /// <param name="folderSegments">The folder, or null for the whole delegate store.</param>
-        /// <param name="includeSubfolders">Whether the COM subtree below the folder is in scope.</param>
+        /// <param name="folderSegments">The folder, or null for the whole mailbox.</param>
         /// <param name="comFolderSegments">
-        /// Every folder of the delegate store as COM sees it. Null when Outlook could not be reached - the recursive
-        /// request then widens rather than silently narrowing.
+        /// Every folder of the mailbox, as Outlook has them
+        /// (<see cref="OutlookAI.Core.Com.ComFolderPathList.Segments"/>). Null when Outlook did not give them: a
+        /// question with subfolders then takes the whole mailbox, because their names are not known.
         /// </param>
         /// <param name="comFolderPathsTruncated">
-        /// True when that walk was cut short by its own cap or depth guard, so the paths are
-        /// a PREFIX of the mailbox's folder set rather than all of it (gap G4). It changes no
-        /// scope here - a short list is still the best bound available, and widening on it
-        /// would answer with the whole delegate mailbox - but it rides out on the resolution
-        /// so the search does not bind its query by an incomplete tree.
+        /// True when the folder walk stopped before its end (<see cref="FolderScopeResolution.FolderTreeTruncated"/>).
         /// </param>
         public static FolderScopeResolution ForDelegateStoreSegments(
             string delegateStoreScope,
@@ -351,8 +291,6 @@ namespace OutlookAI.Core.Services
             string root = delegateStoreScope.TrimEnd('/');
             if (folderSegments == null || folderSegments.Count == 0)
             {
-                // The whole delegate store: the root scope already covers every flat
-                // folder, so no filter is needed and the flag cannot change the answer.
                 return new FolderScopeResolution(
                     FolderScopeKind.WholeStore, root, root, null, true, null, comFolderPathsTruncated);
             }
@@ -380,9 +318,8 @@ namespace OutlookAI.Core.Services
 
             if (comFolderSegments == null)
             {
-                // No folder tree, so the subtree's leaf names are unknown. Widening to the
-                // delegate store root over-returns; narrowing to the single leaf would
-                // silently drop the subfolders that were explicitly asked for.
+                // The names of the subfolders are not known. Too much is put right later; the one name alone would
+                // leave out the subfolders that were asked for.
                 return new FolderScopeResolution(
                     FolderScopeKind.DelegateWidened, root, root, null, true, normalized);
             }
@@ -411,9 +348,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Leaf names of the requested folder and every COM descendant, de-duplicated
-        /// case-insensitively (two descendants sharing a name collapse to one equality -
-        /// the index cannot separate them anyway).
+        /// The names of the folder and of everything below it, each once whatever its case: the index cannot tell two
+        /// folders of one name apart here.
         /// </summary>
         private static List<string> SubtreeLeafNames(
             IReadOnlyList<IReadOnlyList<string>> comFolderSegments,
@@ -440,10 +376,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Whether <paramref name="path"/> lies strictly below <paramref name="folder"/>: longer, and equal
-        /// to it name for name, case-insensitively - the string prefix <c>folder + "/"</c> this used to be,
-        /// without a name holding <c>/</c> matching across a boundary it does not have (the folder
-        /// <c>a/b</c> is not below the folder <c>a</c>).
+        /// Whether <paramref name="path"/> lies below <paramref name="folder"/>, name by name: <c>a/b</c> as one
+        /// folder's name is not below <c>a</c>.
         /// </summary>
         private static bool IsBelow(IReadOnlyList<string> path, IReadOnlyList<string> folder)
         {

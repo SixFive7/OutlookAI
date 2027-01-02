@@ -13,12 +13,10 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// One <c>update_draft</c> whose outcome nobody can state, plus the pre-image a repeat
-    /// of the same request needs to finish it.
+    /// One <c>update_draft</c> whose outcome nobody can state, with what a repeat of it needs to finish it.
     /// </summary>
     public sealed class DraftUpdateIntent
     {
-        /// <summary>Creates the record.</summary>
         public DraftUpdateIntent(string key, string entryId, ComDraftUpdateResume preImage, DateTime issuedUtc)
         {
             Key = key;
@@ -27,85 +25,63 @@ namespace OutlookAI.Core.Services
             IssuedUtc = issuedUtc;
         }
 
-        /// <summary>Idempotence key: this draft plus this exact request.</summary>
+        /// <summary>This draft and this exact request (<see cref="DraftUpdateIntents.KeyFor"/>).</summary>
         public string Key { get; }
 
-        /// <summary>The draft the request was aimed at.</summary>
         public string EntryId { get; }
 
-        /// <summary>The draft's state before the first attempt touched it.</summary>
+        /// <summary>The draft before the first attempt touched it.</summary>
         public ComDraftUpdateResume PreImage { get; }
 
-        /// <summary>When the intent was recorded (monotonic clock - it is only ever used as an age).</summary>
+        /// <summary>By <see cref="MonotonicClock"/>: only its age counts.</summary>
         public DateTime IssuedUtc { get; }
     }
 
     /// <summary>
-    /// The record that makes <c>update_draft</c> re-entrant: what a call INTENDED to do,
-    /// written down before it was attempted, so a repeat of the same request completes the
-    /// remaining steps instead of performing the whole thing a second time.
+    /// What a call of <c>update_draft</c> was going to do, written down before it starts. When the answer stays out, a
+    /// repeat of the same request finishes the remaining steps, and nothing is done twice.
     /// <para>
-    /// <b>Why it lives in this process and not on the draft.</b> The failure being
-    /// defended against is the operation deadline expiring and the supervisor killing the
-    /// COM host child. The child dies; THIS process does not. A marker written on the item
-    /// itself would travel with the draft and be visible to a second server, but it can
-    /// only be written by the process that dies - so it is exactly as unreliable as the
-    /// thing it records - it needs a second mutation to clear, which is one more window
-    /// for the same kill, and it puts server bookkeeping on the user's own mail, which is
-    /// a line this product does not cross (the same instinct that makes discard a soft
-    /// delete and signatures untouchable).
+    /// <b>Why it is in this process and not on the draft.</b> What goes wrong is that the time limit runs out and the
+    /// COM host process is ended, and only that process can write to the draft. A mark on the draft would be lost in
+    /// the same way, would need a second write to take it off, and would put the server's bookkeeping in the user's
+    /// mail.
     /// </para>
     /// <para>
-    /// <b>Why it is not persisted.</b> A server restart empties it, exactly like
-    /// <see cref="ServerDraftRegistry"/>. A fresh
-    /// process did not observe the pre-image and cannot vouch for it; resuming from a
-    /// record it inherited would be asserting the state of a draft it never read. When the
-    /// record is gone the caller simply gets the pre-existing answer - the outcome is
-    /// unknown, check the draft - which is a smaller guarantee, never a wrong one.
+    /// <b>Why it is not kept on disk.</b> A server that starts has not read the draft as it was before, so it cannot go
+    /// on from there. Without a record the caller hears that the outcome is unknown and that the draft is to be read.
     /// </para>
     /// <para>
-    /// <b>What counts as a repeat.</b> Only a request that is byte-for-byte the same
-    /// request, against the same draft, while the earlier attempt's outcome is still
-    /// unknown. Two identical calls are NOT automatically a retry: a call that ANSWERED
-    /// (updated, or refused) settles its intent, so a second identical call after it runs
-    /// as a fresh update. And any other update to the same draft drops the pending record,
-    /// because the pre-image then describes a draft that no longer exists.
+    /// <b>What counts as a repeat.</b> Exactly the same request for the same draft, while the outcome of the earlier
+    /// attempt is unknown. A call that answered, with an update or a refusal, settles its record, so the same call
+    /// after it is a new update. Any other update of the draft drops the record, because the draft is then another one
+    /// than it describes.
     /// </para>
     /// </summary>
     public sealed class DraftUpdateIntents
     {
         /// <summary>
-        /// How long an unresolved intent may still be resumed.
-        /// <para>
-        /// It bounds a genuine hazard rather than tidiness: the pre-image describes the
-        /// draft as it was, and the longer it sits the more likely the user has edited that
-        /// draft in Outlook themselves - at which point completing the interrupted update
-        /// would be reasoning from a state that no longer holds. Ten minutes is twice the
-        /// deadline of the calls <c>update_draft</c> makes (<c>OperationDeadlineMs</c>, 300 s)
-        /// and well short of a working session, so it covers "the agent retried the call that
-        /// just failed" and nothing else.
-        /// </para>
+        /// How long a record can still be used. The longer it stands, the more likely the user has changed the draft in
+        /// Outlook, and finishing the update would then start from a draft that is gone. Ten minutes is twice the time
+        /// limit of the calls <c>update_draft</c> makes (<see cref="ComOperationBudgets.OperationDeadlineMs"/>), so it
+        /// covers an agent that repeats the call that just failed.
         /// </summary>
         public static readonly TimeSpan DefaultTimeToLive = TimeSpan.FromMinutes(10);
 
-        /// <summary>Maximum unresolved intents held; the oldest is evicted beyond it.</summary>
+        /// <summary>The oldest record goes when there are more.</summary>
         public const int Capacity = 32;
 
         private readonly object _lock = new object();
         private readonly Dictionary<string, DraftUpdateIntent> _pending = new Dictionary<string, DraftUpdateIntent>(StringComparer.Ordinal);
         private readonly Func<DateTime> _utcNow;
 
-        /// <summary>Creates a store with the default time-to-live.</summary>
         public DraftUpdateIntents()
             : this(DefaultTimeToLive, null)
         {
         }
 
         /// <summary>
-        /// Creates a store with an explicit time-to-live and optional test clock. The
-        /// default is <see cref="MonotonicClock"/> rather than <see cref="DateTime.UtcNow"/>
-        /// for the reason that class states: only the AGE of a record is ever meant here,
-        /// and a backwards wall-clock jump would keep every stale intent resumable.
+        /// A store with its own time limit and clock, for the tests. The default clock is <see cref="MonotonicClock"/>:
+        /// when the system clock is set back, <see cref="DateTime.UtcNow"/> would keep old records usable.
         /// </summary>
         public DraftUpdateIntents(TimeSpan timeToLive, Func<DateTime>? utcNowProvider = null)
         {
@@ -118,10 +94,9 @@ namespace OutlookAI.Core.Services
             _utcNow = utcNowProvider ?? (() => MonotonicClock.UtcNow);
         }
 
-        /// <summary>How long an unresolved intent stays resumable.</summary>
         public TimeSpan TimeToLive { get; }
 
-        /// <summary>Number of unresolved intents (test/diagnostic aid).</summary>
+        /// <summary>For the tests.</summary>
         public int PendingCount
         {
             get
@@ -134,20 +109,12 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Derives the idempotence key for one update request. THE SERVER DERIVES IT; the
-        /// caller supplies nothing.
+        /// What makes one request the same as another. The server works it out, so that a repeat is known for one
+        /// without the caller doing anything: the caller is often an agent that sends the failed call again. A key from
+        /// the caller could also give two different requests one identity.
         /// <para>
-        /// The send path's confirm code is caller-supplied because its whole purpose is to
-        /// tie a human's yes to what they were shown. Re-entrancy wants the opposite: it has to
-        /// work when the caller does nothing special, because the caller that most needs it
-        /// is an agent re-issuing the call that just failed. A caller-supplied key would
-        /// also let two DIFFERENT requests claim the same identity, which is a worse
-        /// failure than the one it prevents.
-        /// </para>
-        /// <para>
-        /// Everything that reaches Outlook is folded in, in a fixed order, so any
-        /// difference at all - one changed character of body, one more recipient, a
-        /// different file - is a different request rather than a resumption of this one.
+        /// Everything the request asks is in it, in a fixed order, so that one changed character of the text, one more
+        /// recipient or another file makes another request.
         /// </para>
         /// </summary>
         public static string KeyFor(
@@ -184,9 +151,7 @@ namespace OutlookAI.Core.Services
             Append(canonical, "signaturePath", signature?.FilePath);
             Append(canonical, "signatureNone", signature != null && signature.None ? "1" : null);
 
-            // Attachment paths and removal names keep their REQUEST ORDER: the plan a repeat
-            // computes consumes them in that order, so two requests differing only in ordering
-            // are genuinely different requests here.
+            // In the order of the request: a repeat uses them up in that order, so another order is another request.
             AppendList(canonical, "attach", attachmentPaths);
             AppendList(canonical, "remove", removeNames);
             canonical.Append("display=").Append(display ? "1" : "0").Append('\n');
@@ -195,9 +160,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Records an intent BEFORE its first attempt runs, dropping any other unresolved
-        /// intent for the same draft - once a different update touches the draft, an older
-        /// pre-image describes a state that is gone.
+        /// Records a request before its first attempt, and drops the other records of the same draft: after another
+        /// update they describe a draft that is gone.
         /// </summary>
         public void Begin(string key, string entryId, ComDraftUpdateResume preImage)
         {
@@ -229,9 +193,8 @@ namespace OutlookAI.Core.Services
                     _ = _pending.Remove(stale);
                 }
 
-                // An existing record for the SAME key keeps its original pre-image: it
-                // describes the draft before anything was applied, and re-reading it now
-                // would capture the interrupted attempt's own damage.
+                // A record of the same request stays as it is: it holds the draft before anything was done to it, and
+                // reading the draft again would take in what the interrupted attempt did.
                 if (_pending.ContainsKey(key))
                 {
                     return;
@@ -248,9 +211,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The pre-image to resume from, or null when this is not a repeat of an
-        /// unresolved attempt. Does NOT consume the record: an interrupted retry has to
-        /// stay resumable, and only an answer settles it.
+        /// The draft as it was before the first attempt, or null when this is not a repeat. The record stays, because
+        /// the repeat can be interrupted too; only an answer settles it.
         /// </summary>
         public ComDraftUpdateResume? Resume(string key, string entryId)
         {
@@ -274,7 +236,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>Settles an intent: the call answered, so nothing is left outstanding.</summary>
+        /// <summary>The call answered, so there is nothing left to finish.</summary>
         public void Settle(string key)
         {
             if (string.IsNullOrWhiteSpace(key))
@@ -288,10 +250,7 @@ namespace OutlookAI.Core.Services
             }
         }
 
-        /// <summary>
-        /// Drops every unresolved intent for a draft. Called when the draft is discarded or
-        /// its id is re-keyed: a pre-image outlives neither.
-        /// </summary>
+        /// <summary>Drops every record of a draft, because it was discarded or has another EntryID now.</summary>
         public void Forget(string? entryId)
         {
             if (string.IsNullOrWhiteSpace(entryId))
@@ -320,10 +279,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Appends one optional value, PRESENCE FIRST. An absent argument and a supplied one
-        /// mean different things to update_draft - "leave this alone" against "set it to
-        /// this" - so a sentinel value the caller could also have typed would let one hash as
-        /// the other. A leading 0/1 makes that impossible for any value at all.
+        /// Adds one value, with first whether it was given: for update_draft "leave this alone" and "set it to this"
+        /// are different requests, whatever text the caller gives.
         /// </summary>
         private static void Append(StringBuilder canonical, string label, string? value)
         {
@@ -332,7 +289,7 @@ namespace OutlookAI.Core.Services
             _ = canonical.Append('\n');
         }
 
-        /// <summary>Appends an optional list, on the same presence-first rule and for the same reason.</summary>
+        /// <summary>Adds a list, with first whether it was given.</summary>
         private static void AppendList(StringBuilder canonical, string label, IReadOnlyList<string>? values)
         {
             if (values == null)

@@ -14,53 +14,42 @@ using OutlookAI.Core.Interop;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// Everything <c>save_attachment</c> writes to disk, and the check that keeps it inside
-    /// OutlookAI's own download folder (Q198 (a), decided by the maintainer 2026-11-18). Nothing else
-    /// in the product writes an attachment to a file: the folder check, making the folder, choosing a
-    /// name no file has, the write itself and the clean-up after a write that failed all happen here,
-    /// so this is the one class a rule about where files may be written has to allow for it (decision
-    /// 173 (b)).
+    /// Everything <c>save_attachment</c> writes to disk, and the check that keeps it inside OutlookAI's own download
+    /// folder. All of it stands in this one class, because the build allows only listed classes to write files.
     /// <para>
-    /// <b>Why only that folder.</b> The sender of a mail chooses an attachment's content and its
-    /// name, and the agent that reads the mail chooses the folder. A mail could talk an agent into
-    /// saving its attachment into the Startup folder, where Windows opens it at the next sign-in.
-    /// So a save goes into <see cref="DownloadFolder"/> or a folder inside it and nowhere else. An
-    /// agent that needs the file elsewhere copies it with its own file tools, under their own
-    /// permission rules - and every refusal says so.
+    /// <b>Why only that folder.</b> The sender of a mail chooses an attachment's content and name, and the agent that
+    /// reads the mail chooses the folder. A mail could talk an agent into saving its attachment into the Startup
+    /// folder, where Windows opens it at the next sign-in. So a save goes into <see cref="DownloadFolder"/> or a folder
+    /// inside it, and a refusal tells the agent to copy the file elsewhere with its own file tools, under their own
+    /// permission rules.
     /// </para>
     /// <para>
-    /// <b>How a folder is checked.</b> First on its text, before the disk is asked anything: a
-    /// network share or device path (<c>\\server\share</c>, <c>\\?\</c>, <c>\\.\</c>), a path
-    /// relative to the current drive or folder (<c>\x</c>, <c>C:x</c>), a <c>:</c> that is not a
-    /// drive's (an alternate data stream), a character no folder name can have, a name ending in a
-    /// dot or a space (Windows drops those, so the folder made would not be the one named) and a
-    /// device name (<see cref="WindowsFileNames"/>) are refused. <c>.</c> and <c>..</c> are resolved
-    /// as Windows resolves them, on the text. Then on the path Windows itself reports: the deepest
-    /// folder of the path that exists is opened and asked for its final path
-    /// (<c>GetFinalPathNameByHandle</c>), which resolves every junction, symbolic link and 8.3 short
-    /// name in it, and the rest of the path is put back on. That is compared with the download
-    /// folder's own final path, found the same way. A folder a link leads out of is outside, however
-    /// it is spelled; one that is really inside is inside, however it is spelled.
+    /// <b>How a folder is checked.</b> First on its text, before the disk is asked anything: a network share or device
+    /// path (<c>\\server\share</c>, <c>\\?\</c>, <c>\\.\</c>), a path relative to the current drive or folder
+    /// (<c>\x</c>, <c>C:x</c>), a <c>:</c> that is not a drive's (an alternate data stream), a character no folder name
+    /// can have, a name ending in a dot or a space (Windows drops those, so the folder made would not be the one named)
+    /// and a device name (<see cref="WindowsFileNames"/>) are refused. <c>.</c> and <c>..</c> are resolved on the text,
+    /// as Windows does. Then on the path Windows itself reports: the deepest folder of the path that exists is opened
+    /// and asked for its final path (<c>GetFinalPathNameByHandle</c>), which resolves every junction, symbolic link and
+    /// 8.3 short name, and the rest of the path is put back on. That is compared with the download folder's own final
+    /// path, found the same way.
     /// </para>
     /// <para>
-    /// <b>The write.</b> The folder is checked again on the disk right before anything is written,
-    /// made, and checked a third time once it exists, and the file is written there under its final
-    /// path, not under the spelling the agent gave. The name is the attachment's own, made safe by
-    /// <see cref="SafeFileName"/>, and it never replaces anything: the name is claimed by creating an
-    /// empty file that must not already exist (<c>CREATE_NEW</c>), without following a link of that
-    /// name, and Outlook then writes the attachment into that file. A name already taken - by a file,
-    /// a folder or a link - gets " (2)", " (3)" and so on. A write that fails leaves the empty file
-    /// removed and a partly written one in place, and the caller is told where it is.
+    /// <b>The write.</b> The folder is made, and checked again on the disk before a byte goes into it. The file is
+    /// written under the folder's final path, not under the spelling the agent gave. Its name is the attachment's own,
+    /// made safe by <see cref="SafeFileName"/>, and it never replaces anything: the name is claimed by creating an
+    /// empty file that must not exist yet, without following a link of that name, and Outlook then writes the
+    /// attachment into that file. A name already taken, by a file, a folder or a link, gets " (2)", " (3)" and so on.
+    /// When a write fails, an empty file is removed and a partly written one stays, and the caller is told where it is.
     /// </para>
     /// <para>
-    /// <b>What it does not stop</b>: a program already running as the user that swaps a folder for a
-    /// junction in the instant between the last check and the write. Such a program can write to the
-    /// Startup folder itself, so it gains nothing from this one.
+    /// <b>What it does not stop</b>: a program already running as the user that swaps a folder for a junction between
+    /// the last check and the write. Such a program can write to the Startup folder itself.
     /// </para>
     /// </summary>
     public static class AttachmentFileWriter
     {
-        /// <summary>The longest path Windows' ordinary file calls take - 260 with the terminating null.</summary>
+        /// <summary>The longest path Windows' ordinary file calls take: 260 with the terminating null.</summary>
         public const int MaxPathChars = WindowsFileNames.MaxPathChars;
 
         /// <summary>The room a folder must leave for a file name, so a saved file stays within <see cref="MaxPathChars"/>.</summary>
@@ -81,27 +70,20 @@ namespace OutlookAI.Core.Services
         /// <summary>The name a file gets when the attachment's own is empty, or nothing of it is left once made safe.</summary>
         public const string FallbackFileName = "attachment";
 
-        // Never in a folder name; ':' and the separators are dealt with separately, and characters
-        // below U+0020 are refused wherever they appear.
+        // Never in a folder name. ':' , the separators and the characters below U+0020 are refused separately.
         private const string InvalidPathCharacters = "\"<>|?*";
 
-        // Never in a saved file's name: the path characters, ':' (an alternate data stream), and both
-        // separators - the sender's name is one name, never a path.
+        // Never in a saved file's name: the sender's name is one name, never a path or an alternate data stream.
         private const string InvalidNameCharacters = "\"<>|?*:\\/";
 
         private const char Separator = '\\';
 
-        /// <summary>
-        /// OutlookAI's download folder: <c>%LOCALAPPDATA%\OutlookAI\scratch\attachments</c>. Every
-        /// attachment <c>save_attachment</c> saves is in it or in a folder inside it.
-        /// </summary>
         public static string DownloadFolder => Path.Combine(SharedState.Root, "scratch", "attachments");
 
         /// <summary>
-        /// The folder a save into <paramref name="targetDirectory"/> would write to - its final path,
-        /// as Windows reports it - or <see cref="AttachmentFolderRefusedException"/> when it is not
-        /// inside <see cref="DownloadFolder"/>. Reads the disk and writes nothing: a folder that does
-        /// not exist yet is not made.
+        /// The folder a save into <paramref name="targetDirectory"/> would write to, as Windows' final path, or
+        /// <see cref="AttachmentFolderRefusedException"/> when it is not inside <see cref="DownloadFolder"/>. Reads the
+        /// disk and writes nothing: a folder that does not exist yet is not made.
         /// </summary>
         /// <param name="targetDirectory">
         /// Null or blank for the download folder itself; a relative path for a folder inside it; or a
@@ -113,26 +95,25 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Writes <paramref name="attachment"/> - an Outlook <c>Attachment</c> - into
-        /// <paramref name="targetDirectory"/>, under its own file name made safe, and returns the file's
-        /// final path and its size (0 when the size could not be read back). Refuses a folder outside
-        /// <see cref="DownloadFolder"/> before anything is written, makes a folder that is missing, and
-        /// never replaces a file.
+        /// Writes <paramref name="attachment"/>, an Outlook <c>Attachment</c>, into <paramref name="targetDirectory"/>
+        /// under its own file name made safe, and returns the file's final path and its size (0 when the size could not
+        /// be read back). Makes a folder that is missing, and never replaces a file.
         /// </summary>
-        /// <param name="attachment">The attachment; its <c>FileName</c> is read and its <c>SaveAsFile</c> called.</param>
         /// <param name="targetDirectory">As <see cref="CheckFolder"/>.</param>
-        /// <param name="left">Told the path of the file that a write that failed left behind. Not called when it left none.</param>
+        /// <param name="left">
+        /// Told the path of the file that a failed write left behind. Not called when it left none.
+        /// </param>
         public static (string Path, long SizeBytes) Save(object attachment, string? targetDirectory, Action<string>? left = null)
         {
             return Save(attachment, targetDirectory, left, DownloadFolder, WindowsProbe.Instance);
         }
 
         /// <summary>
-        /// The sender's file name, made one name Windows stores as written: every character a file name
-        /// cannot hold - the separators, <c>:</c>, <c>* ? " &lt; &gt; |</c>, control characters and the
-        /// Unicode direction controls that can make <c>exe.pdf</c> read as <c>fdp.exe</c> - becomes
-        /// <c>_</c>; leading and trailing spaces and trailing dots go, which Windows would drop anyway;
-        /// a device name gets a leading <c>_</c>; and nothing left becomes <see cref="FallbackFileName"/>.
+        /// The sender's file name, made one name Windows stores as written. Every character a file name cannot hold
+        /// becomes <c>_</c>: the separators, <c>:</c>, <c>* ? " &lt; &gt; |</c>, control characters, and the Unicode
+        /// direction controls that can make <c>exe.pdf</c> read as <c>fdp.exe</c>. Leading and trailing spaces and
+        /// trailing dots go, which Windows would drop anyway; a device name gets a leading <c>_</c>; nothing left
+        /// becomes <see cref="FallbackFileName"/>.
         /// </summary>
         public static string SafeFileName(string? attachmentFileName)
         {
@@ -156,10 +137,13 @@ namespace OutlookAI.Core.Services
             return WindowsFileNames.IsReservedDeviceName(name) ? "_" + name : name;
         }
 
-        /// <summary>The disk as Windows answers - what the product asks, and what T1's real-disk tests ask too.</summary>
+        /// <summary>The real disk, for the tests that pass a download folder of their own.</summary>
         internal static IFolderProbe WindowsDisk => WindowsProbe.Instance;
 
-        /// <summary>The check and the write, against any download folder and any way of asking the disk - T1's seam.</summary>
+        /// <summary>
+        /// The check and the write, with the download folder and the way the disk is asked as parameters, for the
+        /// tests.
+        /// </summary>
         internal static (string Path, long SizeBytes) Save(
             object attachment, string? targetDirectory, Action<string>? left, string downloadFolder, IFolderProbe probe)
         {
@@ -171,7 +155,8 @@ namespace OutlookAI.Core.Services
             ResolvedFolder resolved = Resolve(targetDirectory, downloadFolder, probe);
             string folder = resolved.Folder;
 
-            // The check stands next to the write it guards, whatever Resolve answered.
+            // Resolve has refused such a folder already; repeated here so that the write never stands without its
+            // check.
             if (!IsWithin(folder, resolved.DownloadFolder))
             {
                 throw Refuse(targetDirectory, "is outside OutlookAI's download folder", resolved.DownloadFolder);
@@ -179,8 +164,8 @@ namespace OutlookAI.Core.Services
 
             Directory.CreateDirectory(folder);
 
-            // Made or found: where it is NOW, before a byte goes into it. A folder of the path that a
-            // junction replaced since the check is caught here, and nothing is written into it.
+            // A folder of the path that a junction replaced since the check is caught here, before anything is written
+            // into it.
             string made = probe.FinalPath(folder);
             if (!IsWithin(made, resolved.DownloadFolder))
             {
@@ -211,7 +196,9 @@ namespace OutlookAI.Core.Services
             return (path, MeasureSaved(path));
         }
 
-        /// <summary>The check alone, against any download folder and any way of asking the disk - T1's seam.</summary>
+        /// <summary>
+        /// The check alone, with the download folder and the way the disk is asked as parameters, for the tests.
+        /// </summary>
         internal static ResolvedFolder Resolve(string? targetDirectory, string downloadFolder, IFolderProbe probe)
         {
             if (downloadFolder == null)
@@ -256,9 +243,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// True when <paramref name="path"/> is <paramref name="folder"/> or inside it. Both are final
-        /// paths; case is ignored as Windows ignores it, and a sibling that merely starts with the same
-        /// letters (<c>attachments-old</c>) is not inside.
+        /// True when <paramref name="path"/> is <paramref name="folder"/> or inside it. Both are final paths. A sibling
+        /// that only starts with the same letters (<c>attachments-old</c>) is not inside.
         /// </summary>
         internal static bool IsWithin(string path, string folder)
         {
@@ -272,9 +258,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// <paramref name="stem"/> and <paramref name="ending"/> within <paramref name="budget"/>
-        /// characters: the stem is shortened when it must, never in the middle of a surrogate pair, and
-        /// never so that it ends in a dot or a space.
+        /// <paramref name="stem"/> and <paramref name="ending"/> within <paramref name="budget"/> characters. The stem
+        /// is shortened when it must be, never in the middle of a surrogate pair, and never so that it ends in a dot or
+        /// a space.
         /// </summary>
         internal static string Fit(string stem, string ending, int budget)
         {
@@ -286,8 +272,7 @@ namespace OutlookAI.Core.Services
             int keep = budget - ending.Length;
             if (keep < 1)
             {
-                // An ending this long is not an extension worth keeping (SplitExtension caps it), so
-                // this is the whole name being cut.
+                // No room for the ending and a character of the stem, so the name is cut as a whole.
                 return Fit(stem + ending, string.Empty, budget);
             }
 
@@ -299,8 +284,8 @@ namespace OutlookAI.Core.Services
 
         private static string Lexical(string asked, string homePrefix, List<string> homeParts, string home)
         {
-            // The two prefixes first: \\?\ and \\.\ hold characters the scan below refuses too, and
-            // "a device path" is the answer that says what is wrong with them.
+            // These two first: \\?\ holds characters the scan below refuses too, and "a device path" says what is
+            // wrong.
             string path = asked.Replace('/', Separator);
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
             {
@@ -391,8 +376,8 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ the folder, on the disk
 
         /// <summary>
-        /// Where Windows puts <paramref name="lexical"/>: the final path of its deepest folder that
-        /// exists, with the part that does not exist yet put back on as written.
+        /// Where Windows puts <paramref name="lexical"/>: the final path of its deepest folder that exists, with the
+        /// part that does not exist yet put back on as written.
         /// </summary>
         private static string Real(string lexical, IFolderProbe probe, string asked, string home)
         {
@@ -454,8 +439,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Splits a full path into its root - <c>C:</c>, or <c>\\server\share</c> - and its folder
-        /// names, with <c>.</c> and <c>..</c> resolved. False for anything else.
+        /// Splits a full path into its root, <c>C:</c> or <c>\\server\share</c>, and its folder names, with <c>.</c>
+        /// and <c>..</c> resolved. False for anything else.
         /// </summary>
         private static bool TrySplitRooted(string path, out string prefix, out List<string> parts)
         {
@@ -546,9 +531,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Claims a name in <paramref name="folder"/> by creating an empty file under it - one that
-        /// must not exist, through no link - and returns its path. A name that is taken gets the next
-        /// number; a name too long for the folder is shortened, keeping its extension.
+        /// Claims a name in <paramref name="folder"/> by creating an empty file that must not exist yet, and returns
+        /// its path. A name that is taken gets the next number; a name too long for the folder is shortened, keeping
+        /// its extension.
         /// </summary>
         private static string ClaimFreeName(string folder, string name)
         {
@@ -571,9 +556,8 @@ namespace OutlookAI.Core.Services
                     return candidate;
                 }
 
-                // A file answers "exists"; a folder or a link of that name answers "access denied" -
-                // measured 2026-11-18 - and so does a real refusal, which is told apart by asking
-                // whether anything is there.
+                // A file of that name answers "exists". A folder or a link answers "access denied", and so does a real
+                // refusal: those two are told apart by asking whether anything is there.
                 if (error == WindowsProbe.ErrorFileExists
                     || error == WindowsProbe.ErrorAlreadyExists
                     || (error == WindowsProbe.ErrorAccessDenied && WindowsProbe.EntryExists(candidate)))
@@ -604,9 +588,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// After a failed write: removes the file this class claimed when nothing went into it, and
-        /// leaves it when something did - a partial file is reported, never silently deleted.
-        /// Best-effort: a file it cannot remove stays, and the caller reports its path.
+        /// After a failed write: removes the claimed file when nothing went into it. A partly written one stays, and
+        /// the caller reports its path, as it does for a file that cannot be removed.
         /// </summary>
         private static void DiscardIfEmpty(string path)
         {
@@ -629,9 +612,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The saved file's size. Past the write the file is saved, and measuring it is reporting,
-        /// not saving: a size that cannot be read is 0 and never turns a completed save into a
-        /// reported failure.
+        /// The saved file's size, or 0 when it cannot be read: the file is saved by now, and failing to measure it may
+        /// not make the save look failed.
         /// </summary>
         private static long MeasureSaved(string path)
         {
@@ -677,8 +659,8 @@ namespace OutlookAI.Core.Services
             return c < ' ' || c == '\u007F' || InvalidNameCharacters.IndexOf(c) >= 0 || IsDirectionControl(c);
         }
 
-        // The Unicode controls that reorder what follows them - U+202E turns "invoice<U+202E>fdp.exe" into
-        // something that reads "invoiceexe.pdf" in Explorer.
+        // The Unicode controls that reorder what follows them: U+202E makes "invoice<U+202E>fdp.exe" read
+        // "invoiceexe.pdf" in Explorer.
         private static bool IsDirectionControl(char c)
         {
             return c == '\u061C' || c == '\u200E' || c == '\u200F'
@@ -689,11 +671,8 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ Windows
 
         /// <summary>
-        /// The disk as Windows answers, through its own calls: <c>GetFileAttributesW</c>, which does not
-        /// follow a link at the end of the path, so a link reads as what it is; and
-        /// <c>GetFinalPathNameByHandle</c> on a handle opened for no access at all, which follows every
-        /// one - <see cref="Win32File"/>'s, which the testbed's settings script compiles too (Q171 (c)).
-        /// Every file this class creates is created here.
+        /// The disk as Windows answers. <c>GetFileAttributesW</c> does not follow a link at the end of the path, so a
+        /// link reads as what it is; <c>GetFinalPathNameByHandle</c> follows every one (<see cref="Win32File"/>).
         /// </summary>
         private sealed class WindowsProbe : IFolderProbe
         {
@@ -729,7 +708,7 @@ namespace OutlookAI.Core.Services
 
             public string FinalPath(string directory)
             {
-                // Access 0: the handle answers questions about the folder and can do nothing else.
+                // A handle with no access at all: it answers questions about the folder and can do nothing else.
                 using (SafeFileHandle handle = Win32File.OpenForQuestions(directory))
                 {
                     if (handle.IsInvalid)
@@ -750,8 +729,8 @@ namespace OutlookAI.Core.Services
             /// <summary>0 when <paramref name="path"/> was created, empty, by this call; otherwise the Win32 error.</summary>
             internal static int TryCreateNew(string path)
             {
-                // CREATE_NEW fails when anything has the name; FILE_FLAG_OPEN_REPARSE_POINT makes a link
-                // of that name count as the name rather than lead the new file somewhere else.
+                // CREATE_NEW fails when anything has the name. FILE_FLAG_OPEN_REPARSE_POINT makes a link count as
+                // taking the name; without it the new file would be made where the link leads.
                 using (SafeFileHandle handle = Win32File.CreateFileW(
                     path, GenericWrite, Win32File.ShareAll, IntPtr.Zero, CreateNew, FileAttributeNormal | FileFlagOpenReparsePoint, IntPtr.Zero))
                 {
@@ -786,13 +765,12 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// <c>save_attachment</c>'s refusal of a folder that is not inside OutlookAI's download folder
-    /// (Q198 (a)) - always decided before anything is written. The message says why, names the
-    /// download folder, and tells the agent it can copy the file elsewhere with its own tools.
+    /// <c>save_attachment</c>'s refusal of a folder that is not inside OutlookAI's download folder, always decided
+    /// before anything is written. The message says why, names the download folder, and tells the agent it can copy the
+    /// file with its own tools.
     /// </summary>
     public sealed class AttachmentFolderRefusedException : ArgumentException
     {
-        /// <summary>Creates the refusal.</summary>
         public AttachmentFolderRefusedException(string message)
             : base(message)
         {
@@ -805,31 +783,34 @@ namespace OutlookAI.Core.Services
         /// <summary>Nothing has the name, or a folder above it is missing.</summary>
         Missing,
 
-        /// <summary>A folder - or a link to one, which is followed later.</summary>
+        /// <summary>A folder, or a link to one.</summary>
         Directory,
 
-        /// <summary>A file.</summary>
         NotADirectory,
 
         /// <summary>Windows would not say: access denied, a bad name, a device.</summary>
         Unreadable,
     }
 
-    /// <summary>How <see cref="AttachmentFileWriter"/> asks the disk about a folder - Windows in the product, a stand-in in T1.</summary>
+    /// <summary>
+    /// How <see cref="AttachmentFileWriter"/> asks the disk about a folder: Windows, or a stand-in in the tests.
+    /// </summary>
     internal interface IFolderProbe
     {
         /// <summary>What is at <paramref name="path"/>, without following a link at its end.</summary>
         FolderEntry Inspect(string path, out int win32Error);
 
         /// <summary>
-        /// The final path of the existing folder <paramref name="directory"/> - every junction,
-        /// symbolic link and short name in it resolved - without a <c>\\?\</c> prefix. Throws
-        /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when Windows cannot say.
+        /// The final path of the existing folder <paramref name="directory"/>, every junction, symbolic link and short
+        /// name resolved, without a <c>\\?\</c> prefix. Throws <see cref="IOException"/> or
+        /// <see cref="UnauthorizedAccessException"/> when Windows cannot say.
         /// </summary>
         string FinalPath(string directory);
     }
 
-    /// <summary>A checked folder: where a save would write, and the download folder it is inside, both as final paths.</summary>
+    /// <summary>
+    /// A checked folder, where a save would write, and the download folder it is inside. Both are final paths.
+    /// </summary>
     internal sealed class ResolvedFolder
     {
         internal ResolvedFolder(string folder, string downloadFolder)
@@ -838,10 +819,8 @@ namespace OutlookAI.Core.Services
             DownloadFolder = downloadFolder;
         }
 
-        /// <summary>The folder's final path.</summary>
         internal string Folder { get; }
 
-        /// <summary>The download folder's final path.</summary>
         internal string DownloadFolder { get; }
     }
 }

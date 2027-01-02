@@ -11,12 +11,11 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// One file accepted for attachment to a draft: the absolute path that will be handed
-    /// to <c>Attachments.Add</c>, plus the name and size the caller gets reported back.
+    /// One file accepted for a draft: the path that goes to <c>Attachments.Add</c>, and the name and size that the
+    /// answer gives.
     /// </summary>
     public sealed class DraftAttachmentFile
     {
-        /// <summary>Creates the accepted file record.</summary>
         public DraftAttachmentFile(string path, string fileName, long sizeBytes)
         {
             Path = path;
@@ -24,61 +23,44 @@ namespace OutlookAI.Core.Services
             SizeBytes = sizeBytes;
         }
 
-        /// <summary>Absolute path on disk (rooted, existing, readable at validation time).</summary>
+        /// <summary>Absolute; the file existed and could be read when it was checked.</summary>
         public string Path { get; }
 
-        /// <summary>File name as it will appear on the mail.</summary>
+        /// <summary>The name the file gets on the mail.</summary>
         public string FileName { get; }
 
-        /// <summary>Size in bytes, measured at validation time.</summary>
         public long SizeBytes { get; }
     }
 
     /// <summary>
-    /// PRE-COM validation of the draft tools' <c>attachments</c> argument.
-    /// The user granted NO path restrictions - any absolute path the server process can
-    /// read may be attached - so the checks here are about the file being ATTACHABLE, not
-    /// about where it lives: rooted path, exists, is a file and not a directory, is
-    /// actually readable, the set stays within a sane size/count budget, and the path is
-    /// one Outlook can be handed.
+    /// Checks the draft tools' <c>attachments</c> argument before Outlook is asked anything. Any file the server
+    /// process can read may be attached, wherever it lives; the checks are about whether Outlook can take it.
     /// <para>
-    /// FAIL-CLOSED AND WHOLE-SET (the deliberate design choice, D46): if ANY entry is bad
-    /// the whole call is refused before a single COM object is touched, and the message
-    /// names EVERY offending path with its own reason. Attaching the good subset would
-    /// produce a mail that silently misses a file the agent believes it sent, which is
-    /// worse than a refusal the agent can correct in one retry.
+    /// One bad entry refuses the whole call, and the message names every bad path with its own reason. Attaching the
+    /// good ones alone would make a mail that misses a file the agent believes it sent.
     /// </para>
     /// <para>
-    /// <b>The paths Outlook cannot be handed</b>, measured on the unindexed test guest
-    /// 2026-11-18 (Outlook 16.0.17932.20996, Windows 10.0.26200; runbook section 4.11), one draft
-    /// per path, are refused on their text, before the disk is asked anything:
-    /// a <c>\\?\</c> path crashed OUTLOOK.EXE inside <c>Attachments.Add</c> every time, four of four,
-    /// whatever the file was called - an ordinary name, <c>CON.txt</c>, a name ending in dots and
-    /// spaces, a path over 260 characters; a file called after a Windows device, an alternate data
-    /// stream (<c>file.txt:stream</c>) and a path longer than <see cref="WindowsFileNames.MaxPathChars"/>
-    /// Outlook refused, so a draft would have been made without them. <c>\\.\C:\...</c> and
-    /// <c>\??\C:\...</c> attached the right file and stay accepted; the rest of the device namespace
-    /// - pipes, devices, volumes, shares reached through it - names no file on a drive and is refused,
-    /// and so is a <c>\??\</c> path to a name ending in a dot or a space, which only such a path can
-    /// reach. Every refusal says what to give instead.
+    /// <b>Paths Outlook cannot be handed</b> are refused on their text, before the disk is asked anything. Measured
+    /// with Office LTSC 2024 on Windows 11: <c>Attachments.Add</c> with a <c>\\?\</c> path crashes OUTLOOK.EXE every
+    /// time, whatever the file is called. Outlook refuses a file called after a Windows device, an alternate data
+    /// stream (<c>file.txt:stream</c>) and a path longer than <see cref="WindowsFileNames.MaxPathChars"/>, and the
+    /// draft would be made without them. <c>\\.\C:\...</c> and <c>\??\C:\...</c> attach the right file and are
+    /// accepted. The rest of the device namespace (pipes, devices, volumes, shares reached through it) names no file on
+    /// a drive and is refused, and so is a <c>\??\</c> path to a name ending in a dot or a space, which only such a
+    /// path can reach.
     /// </para>
-    /// Pure logic apart from the file-system probes, so T1 pins it directly.
     /// </summary>
     public static class DraftAttachments
     {
-        /// <summary>Maximum number of files one draft call may attach.</summary>
         public const int MaxFiles = 20;
 
-        /// <summary>Maximum total size of one call's attachment set (bytes).</summary>
         public const long MaxTotalBytes = 150L * 1024 * 1024;
 
-        /// <summary>Maximum number of names one update_draft call may remove.</summary>
         public const int MaxRemoveNames = 50;
 
         /// <summary>
-        /// Validates the requested attachment paths. Returns an empty list for null/empty
-        /// input (the parameter is optional everywhere it appears); throws
-        /// <see cref="ArgumentException"/> listing every rejected path otherwise.
+        /// The accepted files; an empty list when <paramref name="paths"/> is null or empty. Throws
+        /// <see cref="ArgumentException"/> that lists every path refused.
         /// </summary>
         public static IReadOnlyList<DraftAttachmentFile> Validate(IReadOnlyList<string>? paths, string parameterName = "attachments")
         {
@@ -150,8 +132,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Validates update_draft's <c>remove_attachments</c> names: plain file names as
-        /// reported by read/the draft tools, trimmed, de-duplicated case-insensitively.
+        /// Checks update_draft's <c>remove_attachments</c>: file names as read and the draft tools give them. They come
+        /// back trimmed, each once, whatever the case.
         /// </summary>
         public static IReadOnlyList<string> ValidateRemoveNames(IReadOnlyList<string>? names, string parameterName = "remove_attachments")
         {
@@ -189,17 +171,17 @@ namespace OutlookAI.Core.Services
             return cleaned;
         }
 
-        /// <summary>Total size of an accepted set (bytes).</summary>
         public static long TotalBytes(IReadOnlyList<DraftAttachmentFile> files)
         {
             return files == null ? 0 : files.Sum(f => f.SizeBytes);
         }
 
         /// <summary>
-        /// <paramref name="attachments"/> with, for each of the <paramref name="files"/> this call put in, the size of that
-        /// file. A draft opened again from the mailbox gives every attachment some 3,700 bytes more, for what Outlook stores
-        /// with it (LTSC 2024, 2026-12-29: 3,650 to 3,754), and that is not what was attached nor what the recipient gets.
-        /// The files of a call come last, so each is looked for from the end; one the draft does not hold changes nothing.
+        /// <paramref name="attachments"/> with, for each of the <paramref name="files"/> this call attached, the size
+        /// of that file. Opened again from the mailbox, a draft gives every attachment about 3,700 bytes more for what
+        /// Outlook stores with it (Office LTSC 2024), and that is not what was attached nor what the recipient gets.
+        /// The files of a call come last, so each is looked for from the end; one the draft does not hold changes
+        /// nothing.
         /// </summary>
         internal static IReadOnlyList<ComAttachmentInfo> WithFileSizes(
             IReadOnlyList<ComAttachmentInfo> attachments, IReadOnlyList<DraftAttachmentFile> files)
@@ -240,9 +222,9 @@ namespace OutlookAI.Core.Services
                     return "not an absolute path (the server has no working directory an agent can rely on)";
                 }
 
-                // On the text first, before the disk is asked anything - and again on the full path Windows
-                // makes of it, which can be a device: C:\x\NUL becomes \\.\NUL (Windows 11, measured
-                // 2026-11-18), and by Microsoft's naming rules C:\x\CON.txt becomes \\.\CON on Windows 10.
+                // On the text first, before the disk is asked anything, and again on the full path Windows makes of it,
+                // which can be a device: C:\x\NUL becomes \\.\NUL on Windows 11, and C:\x\CON.txt becomes \\.\CON on
+                // Windows 10.
                 string? refused = RefuseOnItsText(path);
                 if (refused != null)
                 {
@@ -306,10 +288,10 @@ namespace OutlookAI.Core.Services
                 return "is empty (0 bytes) - Outlook drops empty attachments";
             }
 
-            // Readability is PROVED, not assumed, and to the end of the file: a path can exist and still be denied by
-            // ACL or be locked by another process, a part of it too. Outlook answers such a part with "Cannot find this
-            // file" and cannot save the mail any more after it, whose draft was already half-built (Office LTSC 2021 and
-            // 2024, 2026-12-29). A file over the limit is refused for its size, unread.
+            // The file is read to its end, because it can exist and still be denied or locked by another process, a
+            // part of it too. Outlook answers such a part with "Cannot find this file" and can no longer save the
+            // half-built mail after it (Office LTSC 2021 and 2024). A file over the size limit is refused for that,
+            // unread.
             try
             {
                 using (FileStream stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -333,9 +315,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Why Outlook cannot be handed <paramref name="path"/>, judged on its text alone (the class
-        /// summary says what was measured); null when nothing on the text is wrong. Each reason ends in
-        /// what to give instead. Internal so T1 can hold every spelling to it without a disk.
+        /// Why Outlook cannot be handed <paramref name="path"/>, by its text alone, and what to give instead; null when
+        /// nothing in the text is wrong. The summary of the class says what was measured.
         /// </summary>
         internal static string? RefuseOnItsText(string path)
         {
@@ -357,8 +338,8 @@ namespace OutlookAI.Core.Services
                         + @"or \??\ - give the file's ordinary path, such as 'C:\folder\file.pdf' or '\\server\share\file.pdf'";
                 }
 
-                // \??\ hands the rest to Windows untouched, so it reaches a name Windows drops the end of
-                // anywhere else; \\.\ is normalized like an ordinary path.
+                // \??\ hands the rest to Windows untouched, so it reaches names whose end Windows drops anywhere else;
+                // \\.\ is normalized like an ordinary path.
                 if (path[1] == '?' && WindowsFileNames.EndsInDotOrSpace(Path.GetFileName(rest)))
                 {
                     return @"names a file whose name ends in a dot or a space, which only a device path can reach, and Outlook crashed "
@@ -386,7 +367,10 @@ namespace OutlookAI.Core.Services
             return null;
         }
 
-        /// <summary>The ordinary path a <c>\\?\</c> path's rest names - <c>C:\...</c> or <c>\\server\share\...</c> - or null.</summary>
+        /// <summary>
+        /// The ordinary path that the rest of a <c>\\?\</c> path names, <c>C:\...</c> or <c>\\server\share\...</c>, or
+        /// null.
+        /// </summary>
         private static string? OrdinaryPathOf(string rest)
         {
             if (StartsWithDrive(rest))
@@ -402,7 +386,10 @@ namespace OutlookAI.Core.Services
             return null;
         }
 
-        /// <summary>A path's comparable form: a <c>\\.\C:\</c> or <c>\??\C:\</c> path as its ordinary <c>C:\</c> path.</summary>
+        /// <summary>
+        /// A path in the form it is compared in: a <c>\\.\C:\</c> or <c>\??\C:\</c> path as its ordinary <c>C:\</c>
+        /// path.
+        /// </summary>
         private static string OnItsDrive(string fullPath)
         {
             return WindowsFileNames.IsDeviceNamespacePath(fullPath) && StartsWithDrive(fullPath.Substring(4))

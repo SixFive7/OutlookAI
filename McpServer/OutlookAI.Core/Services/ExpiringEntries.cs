@@ -5,17 +5,13 @@ using System.Collections.Generic;
 
 namespace OutlookAI.Core.Services
 {
-    /// <summary>
-    /// What a short-lived store of the server's - the update_draft intents
-    /// (<see cref="DraftUpdateIntents"/>) - does when it prunes: list the entries whose time to live
-    /// has run out.
-    /// </summary>
+    /// <summary>Finds the entries of a short-lived store whose time is up.</summary>
     internal static class ExpiringEntries
     {
         /// <summary>
-        /// The keys of the entries issued longer than <paramref name="timeToLive"/> before
-        /// <paramref name="now"/>, in a list of their own, so that the caller can remove them from
-        /// the dictionary it is walking. Call it under the store's lock.
+        /// The keys of the entries issued longer than <paramref name="timeToLive"/> before <paramref name="now"/>, in a
+        /// list of their own, so that the caller can remove them from the dictionary it walks. Call it under the
+        /// store's lock.
         /// </summary>
         public static List<TKey> ExpiredKeys<TKey, TValue>(
             IEnumerable<KeyValuePair<TKey, TValue>> entries, Func<TValue, DateTime> issuedUtc, DateTime now, TimeSpan timeToLive)
