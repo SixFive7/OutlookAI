@@ -3,176 +3,106 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Tests one revision on the build VM, OutlookAI-Build: the non-live suite and every script
-    self-test, on a machine restored to the same checkpoint before every run, and brings the
-    results back - a summary, the TRX file and every log under .work\. Its exit code is the
-    verdict. THE route by which non-live tests and self-tests run (Q94, Q102, 2026-10-03).
+    Tests one commit on a build VM: the non-live suite and every script self-test, on a machine that is put
+    back to the same checkpoint before every run. It brings the results back under .work\: a summary, the
+    TRX files and every log. Its exit code is the verdict. The non-live tests and the self-tests are run in
+    no other way.
 
 .DESCRIPTION
-    RUN ON THE HOST. Windows PowerShell 5.1 or PowerShell 7. Needs local Hyper-V Administrators
-    membership, not elevation, and the guest credential (below). Never runs a test on this machine:
-    it archives a commit here and everything else happens on OutlookAI-Build.
-
-    WHY. The maintainer's workstation runs no test any more (Q94, Q116 (a)), and the two Outlook
-    test VMs are often busy for hours, so the non-live suite
-    and the script self-tests run on a small VM of their own (Q102 (b)). Agents call this for every
-    change, so it is built to answer in minutes and to answer the same way twice.
+    Run it on the host. It needs membership of the local Hyper-V Administrators group, not elevation, and the
+    guest credential (below). It runs no test on this PC: it archives a commit here, and everything else
+    happens on the VM.
 
     WHAT ONE RUN DOES
-      1. Resolves -Ref in -RepoPath to ONE COMMIT and archives it with `git archive` - a commit,
-         never a working tree, so every result names a revision anybody can check out. A HEAD with
-         uncommitted changes is tested as committed, and the run says how many changes it left out.
-      2. Takes a build VM of the pool that is free - its lock, queueing while every one is busy
-         (see CONCURRENT CALLERS) - or the one -VMName names; and only while the testbed's pause
-         switch is off and the host's processors are under the load limit (see THE GATE).
-         Before that, since 2026-12-28, it makes the revision's NuGet packages ready, so that no VM is
-         held while they are staged: from the store every checkout shares, when a run has staged the
-         same ones before, or here with Testbed/host/Publish-LiveTierPayload.ps1 (PackageFeedStore.ps1).
-         Step 5 adds to the VM's feed those it lacks.
-      3. Takes a lease on that VM (Testbed/README.md section 5b), so the idle-saver keeps away.
-      4. Restores the base checkpoint and resumes the VM from it, waits for its heartbeat and
-         PowerShell Direct, proves it is OAI-BUILD logged on as the autologon account in the UTC
-         time zone (Q126 (a): the suite runs in a zone other than the workstation's), and waits
-         for its clock to agree with this host's (a resumed guest starts at its checkpoint's time).
-      5. Copies in the archive, Testbed/guest/Invoke-BuildVmRun.ps1 and a request file, starts the
-         guest script detached, and follows its log until it writes done.txt. That script restores
-         from the VM's offline feed, builds, runs `dotnet test --filter Category!=Live` (ANDed in
-         code with -Filter) into a TRX file - with no -Filter in two halves side by side, a TRX file
-         each (2026-12-28) - and beside it every -SelfTest it finds under Testbed\ and Tools\. Then THE
-         ZONE PASS (Q144): it switches the VM to W. Europe Standard Time ($ZonePassTimeZone), runs the
-         tests marked `TimeZone=Machine` - those that can read the machine's zone, which on a UTC
-         machine is UTC itself - again into a TRX file of their own, and switches it back.
-      6. If the revision needs a NuGet package the VM's feed lacks all the same, stages that
-         revision's packages here again, adds them to the VM's feed and runs step 5 again - once.
-      7. Fetches the results - the guest's zip of them, or, when it left none, its log, run.json
-         and TRX file one at a time, each read with sharing; up to five tries, each over a new
-         connection when the one there was has broken (2026-12-28) - restores the base checkpoint again,
-         which leaves the VM SAVED, holding no RAM, releases the lease and the lock, and writes
-         summary.txt and summary.json.
-      8. When it passed, removes its copies of what the commit can make again - the archive and the
-         staged package feed - and says in the summary how much that freed. A run that did not pass
-         keeps everything; the next run in any checkout of the repository clears its copies once it
-         ended 60 minutes ago or more: every run does that before it starts (RunCopies.ps1, 2026-12-26).
+      1. Resolves -Ref in -RepoPath to one commit and archives it with `git archive`. It tests a commit and
+         never a working tree, so that every result names a revision anybody can check out. When HEAD has
+         uncommitted changes, the run says how many it left out.
+      2. Makes the revision's NuGet packages ready, so that no VM is held while they are staged: from the
+         store that every checkout shares, or here with Testbed/host/Publish-LiveTierPayload.ps1
+         (PackageFeedStore.ps1).
+      3. Takes a free build VM of the pool, or the one -VMName names: its lock, and a lease, which keeps the
+         idle-saver away. It waits while every VM is busy and while the gate is closed (both below).
+      4. Restores the base checkpoint, resumes the VM, and checks that it is OAI-BUILD, logged on as the
+         autologon account, in the UTC time zone, with its clock equal to this PC's.
+      5. Copies in the archive, Testbed/guest/Invoke-BuildVmRun.ps1 and a request file, starts the guest
+         script and follows its log until it writes done.txt. That script restores from the VM's offline feed,
+         builds, and runs `dotnet test --filter Category!=Live`, narrowed by -Filter; without -Filter in two
+         halves side by side, each with a TRX file. Beside it runs every -SelfTest under Testbed\ and Tools\.
+         Then the zone pass: it sets the VM to W. Europe Standard Time, runs the tests marked
+         `TimeZone=Machine` again, those that can read the machine's zone, and sets the zone back.
+      6. When the VM's feed still lacks a package, stages the revision's packages afresh and runs step 5 once
+         more.
+      7. Fetches the results, restores the base checkpoint, which leaves the VM saved, releases the lease and
+         the lock, and writes summary.txt and summary.json.
+      8. When it passed, removes its copies of what the commit can make again. A run that did not pass keeps
+         everything; the next run in any checkout of the repository clears its copies once it ended 60 minutes
+         ago or more (RunCopies.ps1).
 
-    FRESH STATE: A CHECKPOINT PER RUN, NOT A WORK DIRECTORY RESET - decided here, and why. Every
-    run starts from the base checkpoint, restored by Hyper-V, and the run's changes are thrown away
-    the same way afterwards. Resetting a directory instead would be no faster - resuming a saved
-    VM is the same few seconds either way - and would leave everything a test run writes OUTSIDE
-    that directory to the next run: the NuGet and temp folders, HKCU, a test host that did not
-    exit, a half-finished background task. A run would then depend on the runs before it, which is
-    exactly what an agent calling this for every change cannot see. With a checkpoint, two runs of
-    one commit start from byte-identical machines; the only inputs are the archive and the request.
-    Restoring at the END as well is what returns the RAM: the base checkpoint was taken running, so
-    restoring it leaves the VM in its saved state - "started on demand, saved when idle" without a
-    separate save. Reverting discards a running VM's state the way Hyper-V's own Apply does; it is
-    not a restart and nothing in that state is kept, so there is no shutdown to make graceful - the
-    machine holds no Office, no PST and nothing a run must keep. Restarts of this VM, which only a
-    rebuild needs, go through Testbed/host/Restart-Guest.ps1 like any guest's.
+    A CHECKPOINT FOR EVERY RUN. Everything a run writes goes with the restore, also what it writes outside its
+    own folder: the NuGet and temp folders, HKCU, a test host that did not exit. So no run depends on the
+    runs before it. The base checkpoint was taken of a running VM, so restoring it leaves the VM saved.
 
-    CONCURRENT CALLERS SHARE THE BUILD POOL (2026-11-17). One run per VM at a time, and as many VMs
-    as the pool has: OutlookAI-Build and its clones (Testbed/host/TestbedPool.ps1), whole copies of
-    it made by Testbed/host/New-TestbedClone.ps1 - the same base checkpoint by the same name, the
-    same computer name and account - so any member gives a commit the same run. Each VM has a lock
-    file opened exclusively under %SystemDrive%\OutlookAI-Testbed\build-vm\ (machine-wide, beside
-    the leases); OutlookAI-Build's keeps the name every runner before the pool used, runner.lock,
-    so a run from an older checkout and a run from this one never share it. A run takes the first
-    member that is free (Enter-PoolVm) - a member other than the first only while the host has its
-    memory and a reserve to spare - and waits in the queue while none is, printing what holds each
-    every minute, for up to -QueueTimeoutMinutes. The lock is an open file handle, so a caller that
-    dies - killed, crashed, its terminal closed - releases it with its process, and the next run
-    on that VM restores the checkpoint whatever state it finds.
+    SEVERAL RUNS AT ONCE. One run on a VM at a time, and as many VMs as the pool has: OutlookAI-Build and its
+    clones (Testbed/host/TestbedPool.ps1), whole copies of it, so any of them gives a commit the same run. Each
+    has a lock file under %SystemDrive%\OutlookAI-Testbed\build-vm\, for all checkouts of this PC. The lock is
+    an open file, so a run that dies releases it with its process, and the next run restores the checkpoint
+    whatever state it finds. A run that waits holds a ticket in the testbed's queue, first come first served,
+    says every minute what holds each VM, and gives up after -QueueTimeoutMinutes. While it waits it reads
+    files alone: questions to Hyper-V from many waiting runs would take a good part of this PC's processors.
+    A lease that somebody holds by hand (Set-TestbedLease.ps1) keeps runs off that VM until it is released or
+    ends.
 
-    A RUN THAT WAITS ASKS HYPER-V NOTHING (2026-11-18). Queued runs asked Get-VM for every member
-    every 5 s, and on the night eighteen runners were alive the WMI service answering them used about
-    5 of the host's 32 logical processors and the maintainer's PC lagged. Now a waiting run holds a
-    ticket in the testbed's queue (TestbedPool.ps1) and tries only the members no earlier ticket
-    wants, first come first served; it learns whether one is free from its lock and lease files
-    alone, and asks Hyper-V once one is - for its startup memory, any member but the first. Between
-    turns it sleeps until a lock's owner file, a lease or a ticket changes, or 30 s pass. Which
-    members are on this host is asked once, and a VM's state - while a restore or a save moves it -
-    with one narrow CIM query, never Get-VM. While a run executes it asks its guest how far it got
-    every 15 s and its VM for a heartbeat every 15 s after the first two looks.
+    A CALLER THAT DIES. A run that is stopped halfway would leave its VM running and its memory held. So each
+    run starts a janitor once it holds the lock: this same file with -JanitorForPid, hidden, and started
+    through WMI so that it is no child of the caller and outlives it. It waits for the run's process to end.
+    When the run wrote its end line to runs.log, the janitor just exits. Otherwise it takes the lock, restores
+    the base checkpoint, saves the VM, releases the dead run's lease, and says so in janitor.log beside the
+    lock. It never touches the VM without the lock.
 
-    A CALLER THAT DIES DOES NOT LEAVE THE VM HOLDING ITS RAM. Measured 2026-10-03: a run stopped
-    part-way left the VM running, 6 GB held, for three hours, until the next run came - the idle-saver
-    keeps off a VM while the dead run's lease lasts, and an agent's tool call is
-    exactly the kind of caller that gets stopped on a time limit. So every run, once it holds the
-    lock, starts a JANITOR: this same file with -JanitorForPid, launched through WMI's
-    Win32_Process.Create so that it is no child of the caller and outlives whatever stops it - a
-    killed process tree, a closed terminal - and hidden. It waits for the run's process to end, on
-    the process's own handle, with no poll. A
-    run that finished wrote its end line to runs.log, and the janitor just exits; one that did not
-    is put right: the janitor takes the lock (behind any run that took over first, which restores
-    the checkpoint itself), restores the base checkpoint, saves the VM and releases the dead run's
-    lease, and says so in janitor.log beside the lock. It never touches the VM without the lock.
-    A LEASE someone else holds on a VM (Set-TestbedLease.ps1,
-    for maintenance by hand) holds runs off that VM until it is released or expires; they take
-    another member. Running several VMs in parallel was not chosen on 2026-10-03, when a queue was
-    rarely long; with eight agents queueing it was (the maintainer, 2026-11-17: "try to parallelize
-    as much as possible"), at 27.5 GB of disk a clone (measured) and, only while it runs, 6 GB of memory.
+    THE GATE (Testbed/host/TestbedLoad.ps1). Before a run touches any VM it looks at the pause switch
+    (Testbed/host/Set-TestbedPause.ps1 -On) and at this PC's load. It waits, holding no lock and no lease,
+    while the switch is on, or while the processors were 70 % busy or more over the last 30 seconds with work
+    at normal priority. When it has a VM's lock the start is decided once more, with the VMs other runs just
+    took and the processors and memory the test VMs share. This wait counts against -QueueTimeoutMinutes;
+    summary.txt gives it as 'gate', apart from the 'queue' for a VM.
 
-    THE GATE: THE LOAD LIMIT AND THE PAUSE SWITCH (Q195 (e), decided by the maintainer 2026-11-18).
-    With every member busy the host read 82 to 100 % busy, his own work slowed and every run took
-    twice as long. So every turn of the queue looks at the gate (Testbed/host/TestbedLoad.ps1) BEFORE
-    it touches any member: while the pause switch is on (Testbed/host/Set-TestbedPause.ps1 -On), or
-    the host's processors were 70 % busy or more over the last 30 seconds - work at low priority not
-    counted (question 268, 2026-12-28) - the run waits, holds no lock and no lease meanwhile, and says
-    what for, and since when, once a minute. The first look takes those 30 seconds; later ones read
-    the run's own readings at once. When a member's lock is had, the start itself is decided once more
-    under the gate's claim, for that moment only: the switch again, the VMs other runs took in the
-    last 120 s counted at their size, since their load cannot show yet, and the processors and memory the
-    test VMs share, given to whichever run queued first; a run told to wait lets the lock
-    go. A run that starts writes its own start there for the runs
-    after it. Waiting on the gate counts against -QueueTimeoutMinutes like any wait in the queue, and
-    summary.txt's time line gives it as 'gate', apart from the 'queue' for a member.
+    THE PRIVATE LIST OF PERSONAL DATA. Tools/Checks/check-personal-data.ps1 knows the identifiers it guards
+    only from .work\personal-data\identifiers.json, which is never committed. A run with self-tests copies
+    that file to the VM, from this checkout's .work or else from the main checkout's: beside the run and
+    outside its results, so that it is never fetched back, and the restore takes it away. A run that finds no
+    list says in its log, in the first line of its summary and in summary.json that the known identifiers were
+    not checked.
 
-    THE PRIVATE LIST OF PERSONAL DATA (Q196 (c), 2026-11-18). Tools/Checks/check-personal-data.ps1
-    knows the identifiers it guards only from .work\personal-data\identifiers.json - nothing about
-    them is committed - so each run that runs self-tests copies that file into the VM: from this
-    checkout's .work, else from the main checkout's. It goes straight from there to the VM, beside
-    the run and outside its results, so it is never fetched back, and the revert after the run takes
-    it with everything else. A run that finds no list says so in its log, its summary's headline and
-    summary.json: the known identifiers were NOT checked.
+    THE CREDENTIAL comes only through Testbed/host/Get-GuestCredential.ps1, from the main checkout or
+    -CredentialRepoRoot, so this runs from any worktree. It is never printed or written.
 
-    CREDENTIALS only through Testbed/host/Get-GuestCredential.ps1, from the main checkout - found
-    with `git rev-parse --git-common-dir`, so this runs from any worktree - or -CredentialRepoRoot.
-    Never printed, never written.
-
-    ONLY THE BUILD POOL. Testbed/README.md section 4a forbids a default that picks one of several
-    DIFFERENT machines; the members of a pool are one machine, copied, and this restores
-    checkpoints, which on any other VM would destroy its state. So the pool is a list, not a
-    parameter, -VMName may only pin one of its members, Find-PoolVm refuses any other name before
-    Hyper-V is asked, every Hyper-V call goes through the VM object Get-BuildVm returns for the
-    member the run holds, and the computer name inside must read OAI-BUILD before anything is
-    copied in. -SelfTest pins all of it.
+    ONLY THE BUILD POOL. This restores checkpoints, which would destroy the state of any other VM. So the pool is
+    a list and no parameter, -VMName may only name a member of it, any other name is refused before Hyper-V is
+    asked, and the computer name on the VM must read OAI-BUILD before anything is copied in.
 
     EXIT CODES
-        0  PASS      the revision built, every selected test and every self-test passed
-        1  FAIL      a test or a self-test failed - in the suite or in the zone pass - the suite or
-                     the zone pass hung or crashed, the zone pass could not switch the VM's zone or
-                     put it back, or the filter selected no test at all. A zone pass that selects no
-                     test is no failure: a revision from before Q144 marks none, and a narrow
-                     -Filter may select none of the marked ones
+        0  PASS      the revision built, and every selected test and every self-test passed
+        1  FAIL      a test or a self-test failed, in the suite or in the zone pass; one of the two hung or
+                     crashed; the VM's zone could not be set or put back; or the filter selected no test at
+                     all. A zone pass that selects no test is no failure: a narrow -Filter may leave out every
+                     marked test
         2  BUILD     the revision did not restore or build
-        3  INFRA     the revision was NOT tested - no result came back: the VM, the lock, the copy
-                     or a time limit failed. An error on this side AFTER the guest's results came
-                     back does not make a run INFRA: the results decide, and the error is a note
-                     beside them. Nor does a run that stopped part-way once its TRX file showed a
-                     failing test: that is FAIL (2026-10-03 - Get-HostVerdict says why)
+        3  INFRA     the revision was not tested: the VM, the lock, the copy or a time limit failed and no
+                     result came back. An error on this side after the results came back is a note beside
+                     them, and a run that stopped halfway with a failing test in its TRX file is FAIL
         4  REFUSED   bad arguments, a ref that is not a commit, no credential
 
 .PARAMETER Ref
-    What to test: a commit, a branch, a tag, HEAD - anything `git rev-parse` resolves to a commit
-    in -RepoPath. Default HEAD. Positional.
+    What to test: a commit, a branch, a tag, HEAD - anything `git rev-parse` resolves to a commit in
+    -RepoPath. Default HEAD. Positional.
 
 .PARAMETER RepoPath
-    The repository or worktree -Ref is resolved in, and whose .work\ receives the results. Default:
-    the checkout this script is in - so an agent runs the copy in its own worktree and tests its
-    own HEAD with no arguments at all.
+    The repository or worktree -Ref is resolved in, and whose .work\ gets the results. Default: the checkout
+    this script is in, so the copy in a worktree tests that worktree's HEAD.
 
 .PARAMETER Filter
-    A narrower dotnet test filter, ANDed with Category!=Live in the guest script's code - it can
-    narrow the run, never widen it into the live tier. Example: 'FullyQualifiedName~T1.SweepSortWiringTests'.
+    A narrower dotnet test filter, added to Category!=Live. It can narrow the run and never widen it to the
+    live tests. Example: 'FullyQualifiedName~T1.SweepSortWiringTests'.
 
 .PARAMETER SkipSuite
     Run only the self-tests.
@@ -181,55 +111,46 @@
     Run only the suite.
 
 .PARAMETER SelfTestInclude
-    Run only the self-tests of scripts matching these wildcards on repository-relative paths, for
-    example 'Testbed/host/Restart-Guest.ps1' or 'Testbed/guest/*'. Several, comma-separated in one
-    string: `pwsh -File` hands 'a','b' over as the single string "a,b" (measured 2026-10-03 - the
-    run matched nothing and, rightly, failed as "nothing was tested"), so every value is split on
-    commas here.
+    Run only the self-tests of scripts whose path in the repository matches one of these wildcards, for
+    example 'Testbed/host/Restart-Guest.ps1' or 'Testbed/guest/*'. Several in one string, with commas between
+    them, because `pwsh -File` hands a list over as one string.
 
 .PARAMETER ResultsRoot
     Where run directories go. Default <RepoPath>\.work\build-vm-runs, gitignored.
 
 .PARAMETER CredentialRepoRoot
-    The checkout holding McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json.
-    Default: the main checkout of -RepoPath's repository.
+    The checkout that holds McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json. Default: the
+    main checkout of -RepoPath's repository.
 
 .PARAMETER QueueTimeoutMinutes
-    How long to wait for a build VM: for runs already holding them, and for the gate - the pause
-    switch and the load limit (THE GATE). Default 480: a run that gives up its place starts again at
-    the end of the line, and tested nothing. On 2026-12-28 a run gave up after 120 minutes in the
-    minute it became the first.
+    How long to wait for a build VM and for the gate. Default 480: a run that gives up has tested nothing, and
+    starts again at the end of the queue.
 
 .PARAMETER RunTimeoutMinutes
-    How long the guest half may take before the run is abandoned as INFRA. Default 60.
+    How long the work on the VM may take before the run is given up as INFRA. Default 60.
 
 .PARAMETER KeepVmRunning
-    Leave the VM running after the run, with its state, for inspection over PowerShell Direct.
-    The next run restores the checkpoint regardless; release nothing by hand.
+    Leave the VM running after the run, with its state, to look at it over PowerShell Direct. The next run
+    restores the checkpoint all the same.
 
 .PARAMETER VMName
-    Pin the run to one build VM of the pool (Testbed/host/TestbedPool.ps1), waiting for that one
-    while it is busy - to prove a new clone before it joins the pool, or to look at one machine.
-    Default: whichever member is free. Any name outside the build pool is refused.
+    Use this build VM of the pool and wait for it while it is busy: to prove a new clone, or to look at one
+    machine. Default: whichever is free. A name outside the build pool is refused.
 
 .PARAMETER JanitorForPid
-    Internal: what a run starts its janitor with (see A CALLER THAT DIES). The process id of the
-    run to watch. Not for use by hand.
+    Internal, not for use by hand: the process id of the run a janitor watches.
 
 .PARAMETER JanitorRunId
-    Internal: the id of the run the janitor watches.
+    Internal: the id of that run.
 
 .PARAMETER JanitorVmName
-    Internal: the pool member the run the janitor watches took.
+    Internal: the build VM that run took.
 
 .PARAMETER SelfTest
-    The run-id format, the TRX reader, the verdict table with the zone pass, summary.json's
-    shape, the second zone, the VM-name
-    allowlist, that every Hyper-V call targets the build VM's variables and none stops, removes or
-    checkpoints a VM, that this file, the guest script and Testbed/testbed.json agree on the VM's
-    names and paths, and - on scratch files under %TEMP% that it locks itself and removes after -
-    that a held guest log reads as Busy and never throws. No Hyper-V, no git, no VM, no
-    credential: it runs on the build VM's own self-test pass.
+    Tests the decisions, the TRX reader, summary.json's shape, the queue and the package store on scratch
+    files under %TEMP%, that every Hyper-V call names the build VM's variables and none stops, removes or
+    checkpoints a VM, and that this file, the guest script and Testbed/testbed.json agree. No Hyper-V, no git,
+    no VM, no credential.
 
 .EXAMPLE
     # From an agent's worktree: test its HEAD, the whole non-live suite and every self-test.
@@ -269,82 +190,74 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# The build VM, as constants. -SelfTest holds them equal to Testbed/testbed.json's buildVm block
-# and to the guest script's defaults.
+# The build VM. -SelfTest holds these values equal to Testbed/testbed.json's buildVm block and to the
+# guest script's defaults.
 # ---------------------------------------------------------------------------------------------
-# THE BUILD POOL (2026-11-17): TestbedPool.ps1's - OutlookAI-Build and its clones, each a whole copy
-# of it at the base checkpoint, its computer name and account included - so every member answers as
-# OAI-BUILD and restores the same base by name. A run takes whichever member is free (Enter-PoolVm);
-# -VMName pins one. $BuildVmName is the member THIS run or janitor holds, set by Use-PoolVm once it
-# is chosen, and every Hyper-V call below names it. -SelfTest holds the pool to testbed.json.
+# The build pool of TestbedPool.ps1: OutlookAI-Build and its clones, whole copies of it with the same
+# computer name, account and base checkpoint. $BuildVmName is the member this run or janitor holds, set by
+# Use-PoolVm; every Hyper-V call below names it.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# THE GATE (Q195 (e)): the pause switch and the load limit, looked at before any member is touched.
+# The gate: the pause switch and the load limit, looked at before any member is touched.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
-# WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
+# What a run leaves on this PC that its commit can make again, and how it goes.
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
-# THE REVISION'S PACKAGES, ready before a VM is taken and shared by every run that needs the same ones (2026-12-28).
+# The revision's packages, ready before a VM is taken and shared by every run that needs the same ones.
 . (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 $BuildVmPool = @($TestbedPools['build'])
 $BuildVmName = ''
 $BuildVmComputerName = 'OAI-BUILD'
 $BuildVmUser = 'vmadmin'
-# The base every run restores: since 2026-11-18 (Q172) the .NET 11 SDK 11.0.100 beside .NET 10's
-# 10.0.404 (runbook section 4.12); a VM built from nothing has 11.0.100 alone (Testbed/README.md section
-# 1c). Each member of the pool made its own, by the same steps. The base before it, CP-03-SDK-TEST-READY-UTC, was removed on 2026-12-28 (question 279 (a)).
+# The base every run restores: Windows with the .NET 11 SDK, in UTC. Each member of the pool has its own of
+# this name (Testbed/README.md section 1c).
 $BaseCheckpointName = 'CP-04-SDK11-TEST-READY-UTC'
-# The guest's time zone: UTC, decided by the maintainer 2026-10-03 (Q126 (a)), so the suite runs in a
-# zone other than the workstation's W. Europe - GitHub's UTC runner, which caught Q95's zone bug, is
-# gone. The base checkpoint holds it, and a run refuses a guest that reads anything else: a base
-# quietly back in W. Europe would pass exactly the tests this zone is here to fail.
+# The guest's time zone. UTC, and not this PC's W. Europe, so that a test that depends on the zone fails
+# here. The base checkpoint holds it, and a run refuses a guest that reads another: in W. Europe exactly
+# those tests would pass.
 $BuildVmTimeZone = 'UTC'
 $GuestRunRoot = 'C:\OutlookAI-Q5\run'
 $GuestFeedRoot = 'C:\OutlookAI-Q5\nuget-offline'
 $GuestScriptName = 'Invoke-BuildVmRun.ps1'
-# The private list of personal data (Q196 (c)): where the guard reads it in a checkout, and where a run
-# stages it in the VM - beside the run, outside its results. Invoke-BuildVmRun.ps1 moves it into the
-# source tree's .work for the self-tests; -SelfTest holds the two scripts to the same name.
+# The private list of personal data: where the guard reads it in a checkout, and where a run puts it on the
+# VM, beside the run and outside its results. Invoke-BuildVmRun.ps1 moves it into the source tree's .work for
+# the self-tests; -SelfTest holds the two scripts to the same name.
 $PrivateListRelative = '.work\personal-data\identifiers.json'
 $GuestPrivateListRelative = 'personal-data\identifiers.json'
 $LeaseReasonPrefix = 'Invoke-TestsOnBuildVm'
 $MaxClockSkewSeconds = 2
 
-# Exit codes - see the banner.
+# See EXIT CODES in the help.
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 
-# The suite's TRX files for a request's filter, under a run's trx folder: one, and one more for the half that runs
-# beside it when nothing narrows the suite (2026-12-28). The guest script's Get-SuiteHalves writes them; -SelfTest
-# holds the two to the same names.
+# The suite's TRX files under a run's trx folder: one, or two when nothing narrows the suite, because then
+# its two halves run side by side. The guest script's Get-SuiteHalves writes them; -SelfTest holds the two to
+# the same names.
 function Get-SuiteTrxFiles([string] $RequestFilter) {
     if ($RequestFilter.Trim()) { return @('suite.trx') }
     return @('suite.trx', 't3\suite-t3.trx')
 }
 
-# What is amiss with one of a suite's $Of TRX files as it was read back, or '': it did not come back, or it is one
-# of two and holds no test - neither half of the suite is ever empty, and the other half's tests would hide it.
+# What is wrong with one of a suite's $Of TRX files as it was read back, or '': it did not come back, or it
+# is one of two and holds no test. Neither half of the suite is ever empty, and the other half's tests would
+# hide it.
 function Get-SuiteTrxFault([string] $Name, [object] $Result, [int] $Of) {
     if ($null -eq $Result) { return "$Name did not come back" }
     if ($Of -gt 1 -and [int]$Result.Counts['total'] -eq 0) { return "$Name holds no test" }
     return ''
 }
 
-# The zone pass's zone (Q144, decided by the maintainer 2026-10-11): the build VM stays in UTC, and the
-# tests that can read the machine's zone run a second time in the zone of the maintainer's workstation
-# and the two Outlook guests, which is not UTC and keeps daylight saving. Every run asks for it; the
-# guest switches to it and back inside the run, on the base checkpoint.
+# The zone pass's zone, which is this PC's and the two Outlook guests': not UTC, and with daylight saving. The
+# tests that can read the machine's zone run a second time in it; the guest switches to it and back inside the
+# run.
 $ZonePassTimeZone = 'W. Europe Standard Time'
 
-# What the host asks the guest every few seconds while a run goes: the new whole lines of the guest
-# script's log, whether that script is alive, and whether it has finished. Sent over PowerShell
-# Direct as a script block, and run locally by -SelfTest against a file it locks itself.
-# A MOMENT WHEN THE LOG CANNOT BE OPENED IS 'BUSY', NEVER AN ERROR. On 2026-10-03 the host's read
-# hit the guest script's own append - Windows PowerShell 5.1's Add-Content opens a file so that
-# nobody else may read it while it writes (measured) - and the exception ended a run whose suite
-# had already finished as INFRA. The guest now appends with sharing, and this still never throws
-# on a busy log: the next poll reads what this one could not. FileShare.ReadWrite on this side so
-# the guest's writer is never shut out either.
-# WITH A WAIT IT ANSWERS WHEN THERE IS SOMETHING TO SAY (2026-12-28): it returns once done.txt is there or the
-# script has ended, and after $wait seconds at the latest. Until then the host slept between two calls, so a run
-# that had finished held its VM for up to 15 seconds more. It costs the host no more calls: one every 15 s, as before.
+# What the host asks the guest while a run goes: the new whole lines of the guest script's log, whether that
+# script lives, and whether it has finished. It goes over PowerShell Direct as a script block, and -SelfTest
+# runs it here on a file it locks itself.
+# A log that cannot be opened is Busy and never an error, because the guest script may be writing to it at that
+# moment; the next call reads what this one could not. FileShare.ReadWrite, so that the guest's writer is never
+# shut out either.
+# With $wait it answers as soon as done.txt is there or the script has ended, and after $wait seconds at the
+# latest, so that a run that has finished does not hold its VM until the next call.
 $PollGuestBlock = {
     param($log, $from, $procId, $done, $wait = 0)
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -377,8 +290,8 @@ $PollGuestBlock = {
     if ($isDone) {
         try { $code = ([System.IO.File]::ReadAllText($done)).Trim() }
         catch [System.IO.IOException] { $isDone = $false; $busy = $true }
-        # There but empty: the guest's Set-Content between creating the file and writing to it. Not
-        # finished until the exit code can be read - a '20' read as '' would skip the package retry.
+        # There but empty: the guest has made the file and not written to it yet. Not finished until the exit
+        # code can be read: a '20' read as '' would skip the second try with new packages.
         if ($isDone -and -not $code) { $isDone = $false; $busy = $true }
     }
     [pscustomobject]@{
@@ -391,8 +304,7 @@ $PollGuestBlock = {
     }
 }
 
-# Only whether the guest script lives and has finished: what Wait-GuestDone needs, and nothing that
-# a held log could stand in the way of.
+# Only whether the guest script lives and has finished: what Wait-GuestDone needs, without the log.
 $GuestStateBlock = {
     param($procId, $done)
     [pscustomobject]@{
@@ -401,8 +313,8 @@ $GuestStateBlock = {
     }
 }
 
-# The guest's half of handing packages over: the names its feed holds, and an archive's files added to it - only
-# those it has not, so the base checkpoint's own stay as they are. Returns how many it added.
+# The guest's half of handing packages over: the names its feed holds, and adding an archive's files to it, only
+# those it lacks. Returns how many it added.
 $FeedNamesBlock = {
     param($feed)
     if (Test-Path -LiteralPath $feed) { Get-ChildItem -LiteralPath $feed -File | ForEach-Object { $_.Name } }
@@ -424,9 +336,8 @@ $AddPackagesBlock = {
     $n
 }
 
-# One of the guest's result files as it stands, for a run that left no results.zip - its log, its
-# run.json, the suite's TRX file - read with sharing and retried, for the same reason as above, and
-# $null rather than an error when it is not there or cannot be read at all.
+# One of the guest's result files as it stands, for a run that left no results.zip. Read with sharing and tried
+# again, for the same reason as above; $null when it is not there or cannot be read at all.
 $ReadGuestLogBlock = {
     param($path)
     if (-not (Test-Path -LiteralPath $path)) { return $null }
@@ -444,19 +355,16 @@ $ReadGuestLogBlock = {
     return $null
 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q166 (b), decision 215 (a)), which says why; so are
-# Say, Stop-Refused, Format-Seconds, the run id and the TRX reader, which the live runner uses too.
+# The helpers the scripts share. Every program call goes through Invoke-NativeCommand, because Windows
+# PowerShell 5.1 would otherwise end the script on a program's first line on stderr.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # =============================================================================================
-# PURE DECISIONS. No Hyper-V, no git, no file but the ones -SelfTest names. -SelfTest pins them.
+# Pure decisions: no Hyper-V, no git, no file but those -SelfTest names.
 # =============================================================================================
 
-# The only VMs this script will act on: the build pool's. Compared whole and ordinal-ignore-case, as
-# Hyper-V compares names; a prefix, a suffix, a clone the pool does not list or another testbed
-# guest is refused.
+# The only VMs this script may touch: the build pool's. It restores checkpoints, which would destroy the state
+# of any other VM. Names are compared whole and without case, as Hyper-V compares them.
 function Test-IsBuildVmName {
     param([string] $Name)
     if ([string]::IsNullOrWhiteSpace($Name) -or $Name -ne $Name.Trim()) { return $false }
@@ -466,8 +374,8 @@ function Test-IsBuildVmName {
     return $false
 }
 
-# The pool members a run may take, in the order it tries them: the whole pool, or the one -VMName
-# pins, spelled as the pool spells it. A name that is no build VM is refused.
+# The pool members a run may take, in the order it tries them: all of them, or the one -VMName names, in the
+# pool's spelling. A name that is no build VM is refused.
 function Get-PoolCandidates {
     param([string] $Pinned)
     if (-not $Pinned) { return @($BuildVmPool) }
@@ -475,9 +383,9 @@ function Get-PoolCandidates {
     return @($BuildVmPool | Where-Object { [string]::Equals($_, $Pinned, [System.StringComparison]::OrdinalIgnoreCase) })
 }
 
-# Why the resumed guest is refused before anything is copied in - or '' when it is OAI-BUILD, logged
-# on as the autologon account, in $BuildVmTimeZone. The zone is compared ordinal: Windows' ids are
-# exact strings, and 'UTC' is not 'GMT Standard Time', which keeps British summer time.
+# Why the guest is refused before anything is copied in, or '' when it is OAI-BUILD, logged on as the autologon
+# account, in $BuildVmTimeZone. The zone is compared exactly: 'UTC' is not 'GMT Standard Time', which has
+# British summer time.
 function Get-GuestRefusal {
     param([string] $Computer, [string] $User, [string] $TimeZone)
     if (-not [string]::Equals($Computer, $BuildVmComputerName, [System.StringComparison]::OrdinalIgnoreCase) -or $User -ne $BuildVmUser) {
@@ -489,16 +397,14 @@ function Get-GuestRefusal {
     return ''
 }
 
-# Whether a string is a run id New-RunId could have made, with the -2 to -99 New-RunDirectory adds to a
-# taken one - what the janitor is handed on its command line, and what it then searches runs.log for, so
-# nothing else is accepted.
+# Whether a string is a run id as New-RunId makes it, with the -2 to -99 that New-RunDirectory adds to one that
+# is taken. The janitor gets it on its command line and searches runs.log for it, so nothing else is accepted.
 function Test-IsRunId {
     param([string] $Text)
     return ([string]$Text) -cmatch '^\d{8}-\d{6}-[0-9a-f]{12}(-[1-9][0-9]?)?$'
 }
 
-# Whether runs.log says a run finished: its own end line, written after the lock is released and
-# the summary is written - the one thing a janitor needs to know to stand down.
+# Whether runs.log has the run's own end line, which the run writes last. A janitor then has nothing to do.
 function Test-RunEnded {
     param([string] $History, [string] $RunId)
     foreach ($line in ([string]$History -split "`r?`n")) {
@@ -507,21 +413,18 @@ function Test-RunEnded {
     return $false
 }
 
-# Who holds a member's lock, from its owner file's record, $null when it could not be read - what a
-# queued run and a janitor say while they wait. A record whose process has ended names nobody
-# (2026-11-20): a host that restarts mid-run leaves the run's owner file behind, and the next run
-# writes its own only once it holds the lock, so until then the file names a run that is gone.
+# Who holds a member's lock, from its owner file's record. A record whose process has ended names nobody: a host
+# that restarts during a run leaves that run's owner file behind until the next run writes its own.
 function Format-LockHolder {
     param([object] $Owner, [bool] $Alive)
     if ($null -eq $Owner -or -not $Alive) { return 'another run' }
     return "run $($Owner.runId) (pid $($Owner.pid), $($Owner.ref) in $($Owner.repo), started $($Owner.startedLocal))"
 }
 
-# The line runs.log gets when a run takes a member's lock and finds the owner file of a run before it
-# whose process has ended with no end line written - a host that restarted under it, which stopped
-# its janitor too - so that the run's start line has an answer. '' for anything else: a run that
-# still runs, one that ended, a janitor's record, this run's own. It is not an end line, so a janitor
-# that still watches the run reads runs.log as it did (Test-RunEnded) and puts the VM back.
+# The line runs.log gets when a run takes a lock and finds the owner file of an earlier run whose process ended
+# without an end line, as after a restart of the host, which stops its janitor too. '' for anything else: a run
+# that still goes, one that ended, a janitor's record, this run's own. It is no end line, so a janitor that
+# still watches that run puts the VM back all the same.
 function Get-GoneRunLine {
     param([object] $Owner, [bool] $Alive, [string] $History, [string] $RunId, [string] $VmName)
     if ($null -eq $Owner -or $Alive) { return '' }
@@ -531,17 +434,11 @@ function Get-GoneRunLine {
     return "gone   $id  its process had ended with no end line; run $RunId found its owner file as it took $VmName"
 }
 
-# The host's verdict, from what came back. WHEREVER THE GUEST'S run.json AND THE TRX FILE CAME
-# BACK, THEY DECIDE: an error on this side - a log the host could not read for a moment, a poll that
-# failed, a fetch that had to retry - does not turn a run that was tested into "not tested". On
-# 2026-10-03 a run whose suite had finished - 238 tests, one failing - came back INFRA because the
-# host's read of the guest's log hit the guest script's own write, and a caller reading the exit
-# code took a finished, failing run for an untested one. INFRA only when no verdict came back at
-# all; the error is then the reason, and otherwise a note beside the verdict. The TRX file decides
-# what the guest cannot see: a run whose filter selected nothing passes in the guest and fails
-# here, because "no test failed" is not "the tests passed". And a TRX file that came back from a
-# run that did NOT finish still counts for what it shows failing: a test that failed failed,
-# whatever happened after it. It cannot show a pass - the rest of that run was never seen.
+# The host's verdict. Where the guest's run.json and the TRX files came back, they decide: an error on this side,
+# such as a failed poll or a fetch that had to be repeated, is then a note beside the verdict and does not make a
+# tested run "not tested". INFRA only when no verdict came back at all. The TRX file also decides what the guest
+# cannot see: a filter that selected nothing passes there and fails here. A TRX file of a run that did not finish
+# counts for the failures it shows and never as a pass, because the rest of that run was not seen.
 function Get-HostVerdict {
     param(
         [string] $GuestVerdict,     # the guest script's verdict from run.json, or '' when none came back
@@ -550,7 +447,7 @@ function Get-HostVerdict {
         [bool]   $SuiteRequested,
         [int]    $SelfTestsRun,
         [int]    $SelfTestsFailed,
-        [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass (Q144)
+        [bool]   $ZonePassRequested = $false,   # the run asked for the zone pass
         [object] $ZonePass = $null,             # run.json's zonePass record, or $null
         [object] $ZoneTrx = $null,              # ConvertFrom-TrxText's result for the zone pass, or $null
         [string[]] $TrxFaults = @()             # what is amiss with the suite's TRX files (Get-SuiteTrxFault)
@@ -602,9 +499,8 @@ function Get-HostVerdict {
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
 }
 
-# Why the zone pass fails a run whose suite ran, or '' when it does not (Q144). A pass that selected
-# no test does not: a revision from before Q144 marks none, and a narrow -Filter may select none of
-# the marked tests - T1/TimeZoneMarkerTests is what fails a test that should have been marked.
+# Why the zone pass fails a run whose suite ran, or '' when it does not. A pass that selected no test does not: a
+# narrow -Filter may leave out every marked test. T1/TimeZoneMarkerTests fails a test that should be marked.
 function Get-ZonePassFailure {
     param([object] $ZonePass, [object] $ZoneTrx)
     if ($null -eq $ZonePass) { return 'the zone pass left no record in run.json' }
@@ -621,13 +517,7 @@ function Get-ZonePassFailure {
     return ''
 }
 
-# What summary.json says, for a caller that reads it rather than summary.txt. EVERY LIST IS A JSON
-# ARRAY AT EVERY LENGTH. Built inside $( ), PowerShell unrolled them: the 2026-10-03 run's one
-# failed test came out as an object and its no skipped tests as null, so a caller reading .failed[]
-# - or counting it under Windows PowerShell 5.1, which gives a lone object no Count - broke on the
-# commonest failing run there is. The verdict fields are Get-HostVerdict's; the figures are the
-# TRX file's and run.json's, the two things that verdict is decided from.
-# The private list a run stages: this checkout's, else the main checkout's; $null when neither has one.
+# The private list a run takes to the VM: this checkout's, or else the main checkout's; $null when neither has one.
 function Find-PrivateList([string] $Checkout, [string] $MainCheckout) {
     foreach ($root in @($Checkout, $MainCheckout)) {
         if (-not $root) { continue }
@@ -637,8 +527,8 @@ function Find-PrivateList([string] $Checkout, [string] $MainCheckout) {
     return $null
 }
 
-# What a run says about the personal-data check: State for summary.json, Line for summary.txt, and
-# Headline for the first line when the known identifiers were NOT checked - never a quiet pass.
+# What a run says about the check of personal data: State for summary.json, Line for summary.txt, and Headline for
+# the first line when the known identifiers were not checked, so that nobody takes the run for a full check.
 function Get-PersonalDataState([bool] $SelfTestsSkipped, [string] $StagedFrom, [object] $GuestPlaced, [string[]] $LookedIn) {
     if ($SelfTestsSkipped) { return [pscustomobject]@{ State = 'self-tests skipped'; Line = $null; Headline = $null } }
     if (-not $StagedFrom) {
@@ -662,6 +552,8 @@ function Get-PersonalDataState([bool] $SelfTestsSkipped, [string] $StagedFrom, [
     }
 }
 
+# What summary.json says. Every list is a JSON array at every length: built inside $( ), PowerShell would make one
+# failed test an object and no skipped tests null, and a caller that reads .failed[] would break on that.
 function New-RunSummary {
     param(
         [string]   $RunId,
@@ -688,7 +580,7 @@ function New-RunSummary {
     $skipped = @()
     $suite = $null
     if ($null -ne $Trx) { $failed = @($Trx.Failed); $skipped = @($Trx.Skipped); $suite = $Trx.Counts }
-    # The zone pass (Q144): null when the run did not ask for one, and its lists arrays at every length.
+    # The zone pass: null when the run did not ask for one. Its lists are arrays at every length too.
     $zonePassSummary = $null
     if ($ZonePassRequested) {
         $zoneFailed = @()
@@ -730,9 +622,8 @@ function New-RunSummary {
     }
 }
 
-# summary.txt's lines for the zone pass (Q144): what it ran and how it came out, and the zone a new
-# process read in it and after it - the evidence that it ran where it says, and that the self-tests
-# after it ran in the VM's own zone again.
+# summary.txt's lines for the zone pass: what it ran, how it came out, and the zone a new process read in it and
+# after it, which shows that it ran where it says and that the VM was put back.
 function Format-ZonePassLines {
     param([bool] $Requested, [object] $ZonePass, [object] $ZoneTrx)
     if (-not $Requested) { return @('zone pass  skipped, with the suite') }
@@ -756,7 +647,7 @@ function Format-ZonePassLines {
     return $out
 }
 
-# A list of failed tests for summary.txt, at most 50 named: the suite's, and the zone pass's.
+# A list of failed tests for summary.txt, at most 50 of them by name.
 function Add-FailedTests {
     param([System.Collections.Generic.List[string]] $Lines, [string] $Title, [object[]] $Failed, [string] $TrxFile)
     $all = @($Failed | Where-Object { $null -ne $_ })
@@ -767,9 +658,8 @@ function Add-FailedTests {
     if ($all.Count -gt 50) { $Lines.Add("  ... and $($all.Count - 50) more - see $TrxFile") }
 }
 
-# Starts a program through WMI's Win32_Process.Create, so that it is no child of this process and outlives
-# it: hidden, so no console appears, and at below-normal priority. WMI would start it at normal, whatever this
-# process runs at, and the testbed's own load runs at low priority where it can (question 268, 2026-12-28).
+# Starts a program through WMI's Win32_Process.Create, so that it is no child of this process and outlives it:
+# hidden, and below normal priority, because WMI would start it at normal priority whatever this process runs at.
 # Returns what Create answers: ReturnValue, 0 when it started, and ProcessId.
 function Start-DetachedProcess([string] $CommandLine) {
     $startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -Property @{ ShowWindow = [uint16]0; PriorityClass = [uint32]16384 } -ClientOnly
@@ -826,8 +716,8 @@ function Invoke-SelfTest {
 
     Write-Host ''
     Write-Host '== a run directory is claimed, never shared (New-RunDirectory, shared from ScriptHelpers.ps1) =='
-    # Stream K2, 2026-11-18: two runs started in the same second were handed one directory by New-Item
-    # -Force, wrote one log, and broke each other's build tree.
+    # Two runs that start in the same second must not share a directory: they would write one log and break each
+    # other's build tree.
     $claimScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-rundir-selftest-' + [guid]::NewGuid().ToString('N'))
     try {
         $base = '20261003-041500-ea40cc831e68'
@@ -856,8 +746,7 @@ function Invoke-SelfTest {
         # The race as it happens: two creators, each a process of its own, claim one name 25 times at once.
         $raceRoot = Join-Path $claimScratch 'race'
         $go = Join-Path $claimScratch 'go'
-        # Each creator is handed the very function this runner dot-sourced, as text: a job is a process of
-        # its own, and the function is all it needs.
+        # Each creator gets the function as text: a job is a process of its own, and the function is all it needs.
         $definition = (Get-Command New-RunDirectory -CommandType Function).Definition
         $racer = {
             param($definitionText, $root, $scratchDir, $id, $n)
@@ -1088,8 +977,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     Assert-SelfTestEqual 'self-tests skipped: nothing to say' 'self-tests skipped' (Get-PersonalDataState $true '' $null @()).State
     Assert-SelfTestEqual 'the guest stages it where this stages it' $true ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\guest\$GuestScriptName")).Contains("'$GuestPrivateListRelative'"))
     $ownText = [System.IO.File]::ReadAllText($PSCommandPath)
-    # Each needle is split in two, so that these lines cannot find themselves: written whole, the
-    # first found this line, ahead of the call it looks for, and the check failed on a correct runner.
+    # Each needle is split in two, so that these lines cannot find themselves.
     $retry = $ownText.IndexOf('$code = Invoke-GuestRun' + ' -Attempt 2')
     $restage = if ($retry -gt 0) { $ownText.LastIndexOf('if ($privateList) {' + ' Copy-Item', $retry) } else { -1 }
     Assert-SelfTestEqual 'and stages it again before a second attempt, which expands the source afresh' $true ($retry -gt 0 -and $restage -gt $ownText.LastIndexOf('Add-GuestPackages' + ' $packageFeed', $retry))
@@ -1098,8 +986,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 
     Write-Host ''
     Write-Host '== the guest log is read with sharing, and a locked one is Busy, never an error =='
-    # Real files, in a scratch directory under %TEMP% that is removed afterwards: this is the one
-    # place the self-test touches a disk, because what is being pinned is a file-sharing behaviour.
+    # Real files, in a scratch directory under %TEMP%, because what is held here is how Windows shares a file.
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-runner-selftest-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $scratch | Out-Null
     try {
@@ -1112,8 +999,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Assert-SelfTestEqual 'a live script is Alive, not Done, not Busy' 'True|False|False' ('{0}|{1}|{2}' -f $p.Alive, $p.Done, $p.Busy)
         $p = & $PollGuestBlock $log 18 $PID $done
         Assert-SelfTestEqual 'nothing new until that line ends, and the offset stays' '18|' ('{0}|{1}' -f $p.Next, $p.Text)
-        # The 2026-10-03 failure, reproduced: the log held so that nobody else may read it - what
-        # Windows PowerShell 5.1's Add-Content does while it appends (measured the same day).
+        # The log held so that nobody else may read it, as Windows PowerShell 5.1's Add-Content does while it appends.
         $holder = [System.IO.File]::Open($log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
         try {
             $threw = ''
@@ -1124,7 +1010,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
             Assert-SelfTestEqual 'and the run is not taken for finished' $false $p.Done
         }
         finally { $holder.Dispose() }
-        # What the guest's Say does since 2026-10-03: append through FileShare.ReadWrite.
+        # As the guest's Say appends: through FileShare.ReadWrite.
         $holder = [System.IO.File]::Open($log, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
         try {
             $p = & $PollGuestBlock $log 0 $PID $done
@@ -1251,7 +1137,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
     try { [void](Get-TestbedVmStateById "x' OR Name LIKE '%") } catch { $threw = $_.Exception.Message }
     Assert-SelfTestEqual 'and an id that is no GUID' $true ($threw.Contains('not a VM id'))
     Assert-SelfTestEqual 'and ask nothing for no name' 0 @(Get-TestbedVms -Name @()).Count
-    # A question that fails is not a "no" (2026-12-28): Hyper-V stood in for, with the pause between two tries taken out.
+    # A question that fails is not a "no". Hyper-V is stood in for, without the pause between two tries.
     & {
         $TestbedAskPauseSeconds = 0
         $script:TestbedCimSession = 'a stand-in'
@@ -1398,9 +1284,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Exit-TestbedQueue $second
         Assert-SelfTestEqual 'leaving the queue deletes the ticket' 0 @(Get-ChildItem -LiteralPath $queueScratch -Filter '*.json').Count
 
-        # A ticket that goes between the list and the read (stream M's build run 20261118-092047 ended
-        # there, 2026-11-18): the list is made, then a live run's ticket and an ended run's are deleted -
-        # its run leaving the queue, another run deleting it - before the tickets are read.
+        # A ticket that goes between the list and the read: a live run's, which leaves the queue, and an ended
+        # run's, which another run deletes.
         $gone = Join-TestbedQueue -Run 'r-gone' -What 'self-test, gone before the read' -Candidates $pool
         $ended = Join-Path $queueScratch ('{0:D19}-4343.json' -f 2L)
         [System.IO.File]::WriteAllText($ended, (ConvertTo-Json -InputObject ([ordered]@{ pid = $PID; processStartUnix = 1; run = 'r-ended'; what = 'x'; candidates = @($pool); joinedUnix = 1 })))
@@ -1424,13 +1309,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         $whilePending = $null
         try { [System.IO.File]::Delete($pending); $whilePending = Remove-TestbedStateFile $pending } catch { $threw = $_.Exception.Message } finally { $hold.Dispose() }
         Assert-SelfTestEqual 'nor for one already pending delete, which made Remove-Item say "Access is denied" under Windows PowerShell 5.1' 'False|' ("{0}|{1}" -f $whilePending, $threw)
-        # The race as it happens, with what real runs do to the queue: other runs join and leave - their own
-        # tickets written and deleted - and their turns delete the tickets of runs that have ended, the
-        # same ones this run's turns delete, all the while 100 turns read the queue. Remove-Item threw in
-        # 183 of 600 such turns under PowerShell 7.7 and 150 under 5.1. No run deletes the ticket of a run
-        # that lives, so the churn never touches this run's own: until 2026-11-18 it did, and this run's
-        # writing it again over one still pending delete threw in 1 of 100 turns on OutlookAI-Build3
-        # under Windows PowerShell 5.1 (stream U).
+        # The same race as it happens: other runs join and leave, and their turns delete the tickets of runs that
+        # have ended, which this run's turns delete too, while 100 turns read the queue. Remove-Item throws in
+        # more than a quarter of such turns. No run deletes the ticket of a run that lives, so the churn leaves
+        # this run's own alone.
         $me = Join-TestbedQueue -Run 'r-me' -What 'self-test, under churn' -Candidates $pool
         $churn = Start-Job -ArgumentList $queueScratch -ScriptBlock {
             param($dir)
@@ -1466,8 +1348,8 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         finally { $churn | Stop-Job -PassThru | Remove-Job -Force }
         Assert-SelfTestEqual 'and a queue whose tickets come and go while 100 turns read it throws in none' '100|0|' ("{0}|{1}|{2}" -f $turns, $threw, $firstThrow)
         Assert-SelfTestEqual 'and the run''s own ticket is still there, for the runs after it' $true ([System.IO.File]::Exists($me.Path))
-        # A turn whose own ticket cannot be written again now goes on without it: here a folder of its
-        # name, which no file can be written over, stands in for a ticket still pending delete.
+        # A turn whose own ticket cannot be written now goes on without it. A folder of its name, which no file can
+        # be written over, stands in for a ticket that is still pending delete.
         $blocked = Join-TestbedQueue -Run 'r-blocked' -What 'self-test, its own ticket not writable' -Candidates $pool
         [System.IO.File]::Delete($blocked.Path)
         [void][System.IO.Directory]::CreateDirectory($blocked.Path)
@@ -1543,10 +1425,10 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
         Assert-SelfTestEqual 'and the same run directory' $GuestRunRoot $buildVm.guest.runRoot
         Assert-SelfTestEqual 'and the same offline feed' $GuestFeedRoot $buildVm.guest.offlineFeed
     }
-    # TestbedPool.ps1 lists the pools; testbed.json's vmPools records each clone. They must agree, and
-    # each clone must rest on the checkpoint its source's runner restores now: copied from the source
-    # at that checkpoint, or made on the clone from its copy by the source's own steps - each step
-    # recorded in madeOnTheClone, from the checkpoint it was made from, and one the source has too.
+    # TestbedPool.ps1 lists the pools, testbed.json's vmPools has each clone. They must agree, and each clone must rest
+    # on the checkpoint its source's runner restores: copied from the source at it, or made on the clone by the
+    # source's own steps, each recorded in madeOnTheClone with the checkpoint it was made from, and each one the
+    # source has too.
     $vmPools = $null
     if ($null -ne $testbedJson) { $vmPools = $testbedJson.vmPools }
     Assert-SelfTestEqual 'testbed.json has a vmPools block' $true ($null -ne $vmPools)
@@ -1599,7 +1481,7 @@ Expected: 1</Message></ErrorInfo></Output></UnitTestResult>
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # =============================================================================================
-# SHARED BY A RUN AND ITS JANITOR: the lock, the history, and the VM.
+# Shared by a run and its janitor: the lock, the history and the VM.
 # =============================================================================================
 . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
 $lockDir = Get-BuildRunnerDirectory
@@ -1617,9 +1499,7 @@ function Use-PoolVm([string] $Name) {
     $script:ownerPath = Join-Path $lockDir $names.Owner
 }
 
-# Who holds a member's lock, from its owner file - what a queued run and the janitor say while they
-# wait (Format-LockHolder): its process asked about as a queue ticket's is (TestbedPool.ps1's
-# Test-TestbedTicketAlive), so an owner file whose run has gone names nobody.
+# Who holds a member's lock, from its owner file. A queued run and the janitor say it while they wait.
 function Read-LockOwner([string] $OwnerFile) {
     try { return ([System.IO.File]::ReadAllText($OwnerFile) | ConvertFrom-Json) } catch { return $null }
 }
@@ -1628,32 +1508,27 @@ function Get-LockHolder([string] $OwnerFile) {
     return (Format-LockHolder -Owner $o -Alive ($null -ne $o -and (Test-TestbedTicketAlive $o)))
 }
 
-# A RUN TAKES WHICHEVER BUILD VM IS FREE (2026-11-17), AND WAITS FOR ONE ASKING HYPER-V NOTHING
-# (2026-11-18, TestbedPool.ps1's banner). Which members are on this host, their ids and the virtual
-# processors of each are asked once, before the wait. Then the run joins the queue, and each turn tries - in
-# pool order - the members no run that queued before it wants. A member is passed over while somebody holds
-# a lease on it by hand (Set-TestbedLease.ps1, for maintenance), or while a run holds its lock: files only,
-# no Hyper-V and no WMI in a turn at all. Whether the host has the memory and the processors for it is the
-# gate's, decided at the start (TestbedLoad.ps1's budgets, 237 (a) and 236 (d)). Once the lock is ours the lease is read again and taken in one
-# step (Enter-TestbedLeaseClaim), so a lease taken by hand in between still holds the VM back. Between
-# turns the run sleeps until a lock's owner file, a lease, a ticket or the gate's switch changes, or 30 s
-# pass. What holds each member back is said once a minute, with since when. Returns the lock; $null when
-# the time ran out, with the reasons in $script:queueWhy; throws when no candidate is on this host at all.
-# THE GATE COMES FIRST (Q195 (e), TestbedLoad.ps1 - THE GATE in the banner). Every turn looks at the
-# pause switch and the host's load before it touches any member - before its place in the queue, a
-# lease or a lock - and a turn the gate holds back touches none; the run keeps its ticket, and so its
-# place. With a member's lock had, Enter-TestbedStart decides the start under the gate's claim - the
-# switch read again, and the VMs other runs took lately - and a run told to wait lets the lock go. The
-# look the run went on is in $script:gateLook, the start in $script:gateStart, and the seconds the gate
-# cost - its first look and every turn it held the run back - in $script:gateSeconds.
+# Takes a build VM that is free, or waits for one. Which members are on this PC, their ids and their processors
+# are asked once, before the wait. Then the run joins the queue, and each turn:
+#   1. looks at the gate (TestbedLoad.ps1): the pause switch and the load. While it is closed the turn touches no
+#      member; the run keeps its ticket, and so its place;
+#   2. tries, in pool order, the members that no earlier run in the queue wants. One that is leased by hand, or
+#      whose lock a run holds, is passed over. That reads files and asks Hyper-V nothing;
+#   3. with a lock had, decides the start under the gate's claim (Enter-TestbedStart): the switch again, the VMs
+#      other runs just took, this PC's processors and memory. A run told to wait lets the lock go;
+#   4. reads the lease again and takes it in one step (Enter-TestbedLeaseClaim), so that a lease somebody took by
+#      hand in between still holds.
+# Between turns it sleeps until a lock's owner file, a lease, a ticket or the switch changes, or 30 s pass. Once a
+# minute it says what holds each member back. Returns the lock; $null when the time ran out, with the reasons in
+# $script:queueWhy; throws when no candidate is on this PC. $script:gateLook is the look the run went on,
+# $script:gateStart its start, $script:gateSeconds what the gate cost.
 function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $lastSaid = [DateTime]::MinValue
     $queued = $false
     $since = $null
-    # What Hyper-V must say, said once, before the run waits: which members are on this host and their
-    # ids - one narrow query - then, for each, its virtual processors, which the gate counts for the runs
-    # after this one: 4, a build VM's, where Hyper-V does not say (Register-TestbedStart).
+    # Asked once, before the wait: which members are on this PC and their ids, in one query, and then each one's
+    # processors, which the gate counts for the runs after this one. It counts 4 where Hyper-V does not say.
     $ids = @{}
     foreach ($row in @(Get-PoolVms $Candidates)) { if (-not $ids.ContainsKey($row.Name)) { $ids[$row.Name] = $row.Id } }
     $here = @($Candidates | Where-Object { $ids.ContainsKey($_) })
@@ -1736,7 +1611,7 @@ function Enter-PoolVm([string[]] $Candidates, [int] $TimeoutMinutes) {
     finally { Exit-TestbedQueue $ticket; if ($null -ne $since) { Remove-TestbedWaiting } }
 }
 
-# The janitor's wait for its VM's lock: no poll - it sleeps until a lock's owner file changes, or 30 s pass.
+# The janitor's wait for its VM's lock: it sleeps until a lock's owner file changes, or 30 s pass.
 function Enter-RunnerLock([int] $TimeoutMinutes) {
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $lastSaid = [DateTime]::MinValue
@@ -1758,10 +1633,9 @@ function Enter-RunnerLock([int] $TimeoutMinutes) {
     }
 }
 
-# One line of runs.log, which every run and janitor on the pool appends to. Appended with sharing and
-# retried, never Add-Content: with several runs ending at once, Windows PowerShell 5.1's Add-Content
-# - which shuts every other writer out while it writes - would lose an end line, and a run's janitor
-# reads a missing end line as a run that died part-way.
+# One line of runs.log, to which every run and janitor of the pool appends. Written with sharing and tried again:
+# Windows PowerShell 5.1's Add-Content shuts every other writer out, so with several runs ending at once an end line
+# would be lost, and a janitor takes a run without one for a run that was stopped.
 function Write-History([string] $Line) {
     $bytes = [System.Text.Encoding]::UTF8.GetBytes(("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Line) + [Environment]::NewLine)
     for ($attempt = 1; $attempt -le 20; $attempt++) {
@@ -1774,9 +1648,8 @@ function Write-History([string] $Line) {
     }
 }
 
-# The one place a VM is looked up: a member of the build pool, by name, refused before Hyper-V is
-# asked when it is no build VM, and checked again on what Hyper-V returns. Throws when Hyper-V does not
-# answer, or has none of the name (2026-12-28; TestbedPool.ps1's Invoke-TestbedQuestion says why).
+# The one place a VM is looked up: a member of the build pool, by name, refused before Hyper-V is asked when it is
+# none, and checked again on what Hyper-V returns. Throws when Hyper-V does not answer, or has none of that name.
 function Find-PoolVm([string] $Name) {
     if (-not (Test-IsBuildVmName $Name)) { throw "'$Name' is not a build VM of the pool ($($BuildVmPool -join ', ')). Refusing to look it up." }
     return @(Invoke-TestbedQuestion { Get-VM -Name $Name -ErrorAction Stop } | Where-Object { Test-IsBuildVmName $_.Name })
@@ -1788,17 +1661,14 @@ function Get-BuildVm {
     return $found[0]
 }
 
-# The one place members are found by name in the narrow way: each refused before Hyper-V is asked when
-# it is no build VM, then one query for all of them (TestbedPool.ps1's Get-TestbedVms) - name, id and
-# state - and only rows that are build VMs back.
+# The members by name, in one query for all: name, id and state. A name that is no build VM is refused before Hyper-V
+# is asked.
 function Get-PoolVms([string[]] $Names) {
     foreach ($n in @($Names)) { if (-not (Test-IsBuildVmName $n)) { throw "'$n' is not a build VM of the pool ($($BuildVmPool -join ', ')). Refusing to ask about it." } }
     return @(Get-TestbedVms -Name $Names | Where-Object { Test-IsBuildVmName $_.Name })
 }
 
-# The Hyper-V id of the member this run or janitor holds, asked once (Enter-PoolVm sets it as it
-# takes the member; the janitor asks here). Not TestbedPool.ps1's Get-TestbedVmId, which the guest
-# runners ask: this one asks only through the pool's allowlist, Get-PoolVms.
+# The Hyper-V id of the member this run or janitor holds, asked once and through the pool's allowlist.
 function Get-BuildVmId {
     if ($script:BuildVmId) { return $script:BuildVmId }
     $rows = @(Get-PoolVms @($BuildVmName))
@@ -1807,8 +1677,7 @@ function Get-BuildVmId {
     return $script:BuildVmId
 }
 
-# The state of the member this run or janitor holds - Running, Saved, Off, Paused, or on its way -
-# by its id, one keyed query.
+# The state of the member this run or janitor holds, by its id.
 function Get-BuildVmState {
     $state = Get-TestbedVmStateById (Get-BuildVmId)
     if (-not $state) { throw "Hyper-V no longer has '$BuildVmName' (id $(Get-BuildVmId)) on this host." }
@@ -1821,9 +1690,8 @@ function Get-BaseCheckpoint {
     return $found[0]
 }
 
-# The VM's state, read afresh each time: a VirtualMachine object keeps the state it was read with
-# and has no Refresh(), so a loop over one object would wait for ever on a stale value. Read with the
-# narrow query, every 2 s while a restore or a save moves it - seconds, and a run waits on it.
+# The VM's state once it is at rest. Read afresh each time: a VirtualMachine object keeps the state it was read with,
+# so a loop over one object would wait for ever.
 function Wait-VmSettled([int] $Seconds) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
@@ -1834,10 +1702,8 @@ function Wait-VmSettled([int] $Seconds) {
     return (Get-BuildVmState)
 }
 
-# A VM that runs - or is paused - is SAVED before the checkpoint is restored over it (2026-11-18): a
-# restore over a running guest left it out of PowerShell Direct's reach for six minutes in stream R1's
-# runs, where saved first and then restored it answered in seconds. A restore over a saved VM leaves
-# it saved, and Start-VM resumes it.
+# A VM that runs or is paused is saved before the checkpoint is restored. After a restore over a running guest
+# PowerShell Direct can stay out of reach for minutes; saved first, the guest answers in seconds.
 function Restore-Base {
     $state = Wait-VmSettled 120
     if (@('Running', 'Off', 'Saved', 'Paused') -notcontains $state) { throw "the VM stayed '$state' for two minutes; not restoring a checkpoint over a VM in transition." }
@@ -1850,9 +1716,8 @@ function Restore-Base {
     return (Wait-VmSettled 60)
 }
 
-# Restores the base checkpoint and leaves the VM saved: Restore-Base saves a running VM before it
-# restores, so the base comes back saved; a base that resumes all the same is saved here - the BASE,
-# not the run - which is what gives the host its RAM back.
+# Restores the base checkpoint and leaves the VM saved, which gives this PC its memory back. A base that resumes all
+# the same is saved here.
 function Restore-BaseAndSave {
     $final = Restore-Base
     if ($final -eq 'Running') {
@@ -1863,8 +1728,8 @@ function Restore-BaseAndSave {
 }
 
 # =============================================================================================
-# THE JANITOR - A CALLER THAT DIES in the banner. Started hidden by a run, through WMI, so that it
-# is no child of the caller; it never touches the VM without the lock.
+# The janitor. A run starts it hidden and not as its own child (the help says why). It never touches the VM without
+# the lock.
 # =============================================================================================
 if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
     $janitorLog = Join-Path $lockDir 'janitor.log'
@@ -1872,16 +1737,13 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
         try { Add-Content -LiteralPath $janitorLog -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}  {2}" -f (Get-Date), $JanitorRunId, $Text) -Encoding UTF8 } catch { }
     }
     if (-not (Test-IsRunId $JanitorRunId)) { exit $ExitCodes['REFUSED'] }
-    # The pool member the run took - and only a member: the janitor restores checkpoints.
+    # Only a member of the pool: the janitor restores checkpoints.
     if (-not (Test-IsBuildVmName $JanitorVmName)) { Write-JanitorLine "refused: '$JanitorVmName' is not a build VM of the pool"; exit $ExitCodes['REFUSED'] }
     Use-PoolVm (@(Get-PoolCandidates -Pinned $JanitorVmName)[0])
 
-    # The run's process: a process id reused after it ends is not mistaken for it, because the wait
-    # below holds the process's own handle.
+    # The run's process, watched through its own handle, so that a process id that is used again is not taken for it.
     $watched = Get-Process -Id $JanitorForPid -ErrorAction SilentlyContinue
     $giveUp = (Get-Date).AddHours(6)
-    # Waited on through the process itself - its handle, held from here, cannot come to mean another
-    # process - so no poll at all, where it looked every 10 s until 2026-11-18.
     while ($null -ne $watched) {
         if ((Get-Date) -ge $giveUp) { Write-JanitorLine 'the run is still going after six hours; leaving it'; exit 0 }
         $ended = $true
@@ -1923,7 +1785,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Janitor') {
 }
 
 # =============================================================================================
-# A RUN.
+# A run.
 # =============================================================================================
 $tStart = Get-Date
 $timings = [ordered]@{}
@@ -1957,20 +1819,19 @@ if (-not $CredentialRepoRoot) {
 $credentialFile = Join-Path $CredentialRepoRoot 'McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json'
 if (-not (Test-Path -LiteralPath $credentialFile)) { Stop-Refused "no guest credential at $credentialFile. It lives in the main checkout only (gitignored); pass -CredentialRepoRoot if that is somewhere else." }
 
-# The private list of personal data, for check-personal-data's self-test (Q196 (c)). Only its path is
-# kept here: the file goes from where it lies straight to the VM, and nothing on this host copies it.
+# The private list of personal data, for check-personal-data's self-test. Only its path is kept here: the file goes
+# from where it lies straight to the VM.
 $privateListLookedIn = @((Join-Path $repo $PrivateListRelative), (Join-Path $CredentialRepoRoot $PrivateListRelative)) | Select-Object -Unique
 $privateList = $null
 if (-not $SkipSelfTests) { $privateList = Find-PrivateList $repo $CredentialRepoRoot }
 
 if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\build-vm-runs' }
-# The run's own directory, claimed before anything is named after the run: a run of the same commit
-# started in the same second gets -2, -3 ... (New-RunDirectory), and the name it gives is the run's from
-# here on - its archive, its owner file, runs.log and the janitor's command line.
+# The run's own directory, made before anything is named after the run. A run of the same commit that started in the
+# same second gets -2, -3 and so on, and the name it gets is the run's from here on.
 $made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId -When $tStart -Sha $sha)
 $runId = $made.RunId
 $runDir = $made.Path
-# Held open until this process ends, so that no other run takes this one for over (RunCopies.ps1).
+# Held open until this process ends, so that no other run takes this one for a run that has ended (RunCopies.ps1).
 $runLock = Lock-RunFolder $runDir
 $archive = Join-Path $runDir 'Source.zip'
 
@@ -2014,10 +1875,9 @@ $request = [ordered]@{
 $requestPath = Join-Path $runDir 'request.json'
 ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
 
-# ---- the packages, before a VM is taken (2026-12-28, PackageFeedStore.ps1) ----------------------
-# Until then each run found on the VM that its feed lacks three of them, and held the VM while they were staged.
-# Not to be had here is no reason to stop: the VM's own feed may hold them all, and if it does not, the run
-# stages them again once the VM has said so.
+# ---- the packages, before a VM is taken, so that none is held while they are staged (PackageFeedStore.ps1) ----
+# That they cannot be had here is no reason to stop: the VM's own feed may hold them all, and when it does not, the
+# run stages them again once the VM has said so.
 $packageStore = Join-Path $CredentialRepoRoot $PackageFeedFolder
 $feedDir = Join-Path $runDir 'feed'
 $packageFeed = $null
@@ -2058,8 +1918,8 @@ if ($null -eq $lock) {
     exit $ExitCodes['INFRA']
 }
 Set-TestbedRunnerPriority $true
-# The owner file the run before this one left, when its process ended without removing it: runs.log
-# says so once (Get-GoneRunLine). Then this run's own, over it.
+# The owner file an earlier run left when its process ended without removing it: runs.log says so once. Then this
+# run's own, over it.
 $previousOwner = Read-LockOwner $ownerPath
 if ($null -ne $previousOwner) {
     $history = ''
@@ -2078,9 +1938,8 @@ if ($timings['queue'] -ge 5) { $queueText = " after $(Format-Seconds $timings['q
 Say "VM: $BuildVmName is ours$queueText"
 Write-History "start  $runId  $Ref  $repo  $BuildVmName"
 
-# The janitor, for the case this process is stopped part-way (the banner). Through WMI, so it is
-# no child of this process and survives whatever stops it (Start-DetachedProcess). A run that cannot start
-# one still runs, and says so.
+# The janitor, for when this process is stopped. Started through WMI, so that it is no child of this process and
+# outlives it. A run that cannot start one still runs, and says so.
 if (-not $KeepVmRunning) {
     try {
         $shellExe = (Get-Process -Id $PID).Path
@@ -2101,10 +1960,9 @@ $script:guestTimedOut = $false
 $guestStdout = Join-Path $GuestRunRoot 'guest.out.txt'
 $guestStderr = Join-Path $GuestRunRoot 'guest.err.txt'
 
-# The run's one PowerShell Direct session on the VM: the one it has while that is open, and a new one once it
-# broke (2026-12-28) - until then every later call went over the broken one, all five tries of the fetch
-# included. TestbedPool.ps1's Open-TestbedSession opens it: with one try for the polls, which ask twelve times
-# themselves, and for as long as -Minutes says where nobody asks again.
+# The run's one PowerShell Direct session, and a new one once it broke. Open-TestbedSession (TestbedPool.ps1) opens it:
+# with one try for the polls, which ask twelve times themselves, and for as long as -Minutes says where nobody asks
+# again.
 function Get-VmSession([double] $Minutes = 0) {
     if ($null -ne $script:session -and [string]$script:session.State -eq 'Opened') { return $script:session }
     if ($null -ne $script:session) { try { Remove-PSSession -Session $script:session -ErrorAction SilentlyContinue } catch { } }
@@ -2136,9 +1994,8 @@ function Invoke-GuestRun([int] $Attempt) {
     Say "guest: starting $GuestScriptName (attempt $Attempt)"
     $guestPid = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot $GuestScriptName), (Join-Path $GuestRunRoot 'request.json'), $guestStdout, $guestStderr, $GuestRunRoot) -Block {
         param($scriptPath, $requestPath, $outPath, $errPath, $root)
-        # Everything an earlier attempt left, gone BEFORE the new one starts: the log is followed
-        # from its first byte, and on the first package retry (2026-10-03) the host read the old
-        # attempt's log back in the seconds before the new process replaced it.
+        # Everything an earlier attempt left goes before the new one starts: the log is read from its first byte, and
+        # the host would otherwise read the old attempt's.
         foreach ($f in @($outPath, $errPath, (Join-Path $root 'done.txt'), (Join-Path $root 'results.zip'), (Join-Path $root 'results'))) {
             if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Recurse -Force }
         }
@@ -2150,14 +2007,11 @@ function Invoke-GuestRun([int] $Attempt) {
     $donePath = Join-Path $GuestRunRoot 'done.txt'
     $offset = 0
     $deadline = (Get-Date).AddMinutes($RunTimeoutMinutes)
-    # A poll that fails - PowerShell Direct answering late, the guest briefly out of reach - is
-    # retried with a growing pause, and only twelve in a row (about three minutes) end the run.
-    # A BUSY log is not a failure at all: $PollGuestBlock answers it, and the next poll reads on -
-    # said once when it starts and once when it ends, so a stall in the log has a visible reason.
-    # Only for a script that has died does a busy log stop counting, after about half a minute of
-    # polls: there is nothing more to wait for, and the results are fetched as they are.
-    # The guest is asked every $TestbedGuestPollSeconds (15 s, TestbedPool.ps1) - every 3 s until
-    # 2026-11-18 - so its log arrives in batches of that length; the call that finds it done returns at once.
+    # A poll that fails, because PowerShell Direct answers late or the guest is out of reach for a moment, is tried
+    # again with a growing pause; twelve in a row, about three minutes, end the run. A busy log is no failure: the next
+    # poll reads on, and the log says once when it starts and once when it ends. Only for a script that has died does a
+    # busy log stop counting, after about half a minute: there is nothing more to wait for, and the results are fetched
+    # as they are.
     $failedPolls = 0
     $busyPolls = 0
     $busyLimit = [Math]::Max(2, [int][Math]::Ceiling(30 / $TestbedGuestPollSeconds))
@@ -2199,10 +2053,9 @@ function Invoke-GuestRun([int] $Attempt) {
     }
 }
 
-# After a run ends for a reason on THIS side, with the guest script perhaps still going: wait for
-# its done.txt while its process lives, a few minutes at most, so its results can still be fetched
-# and decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not once a new
-# PowerShell Direct session does not open either, tried for three minutes - nothing would come back.
+# After a failure on this side the guest script may still be going: waits for its done.txt while its process lives, so
+# that its results can decide the verdict (Get-HostVerdict). Not after the run's own time limit, and not once a new
+# PowerShell Direct session does not open either, tried for three minutes.
 function Wait-GuestDone([int] $Minutes) {
     if ($null -eq $session -or $null -eq $script:guestPid -or $script:guestTimedOut) { return }
     $donePath = Join-Path $GuestRunRoot 'done.txt'
@@ -2221,20 +2074,16 @@ function Wait-GuestDone([int] $Minutes) {
 }
 
 try {
-    # The lease is ours already (Enter-PoolVm): an operator's own lease on a VM holds runs off it, and
-    # ours keeps the idle-saver off this one. The VM, from its base checkpoint.
+    # The lease is ours already (Enter-PoolVm). The VM, from its base checkpoint.
     $t0 = Get-Date
     $vm = Get-BuildVm
     $checkpoint = Get-BaseCheckpoint
     $stateBefore = [string]$vm.State
     $stateAfter = Restore-Base
     Say "VM: restored '$BaseCheckpointName' ($stateBefore -> $stateAfter)"
-    # A checkpoint applied to a RUNNING VM resumes it at once (measured on the first run,
-    # 2026-10-03: Running -> Running); applied to a saved or stopped one it leaves it saved.
+    # A checkpoint restored over a saved or stopped VM leaves it saved; over a running one it resumes at once.
     if ($stateAfter -ne 'Running') { Start-VM -VM $vm }
-    # The heartbeat, every 2 s, by one narrow query on the VM's id (TestbedPool.ps1's
-    # Wait-TestbedHeartbeat) - Get-VMIntegrationService, every second until 2026-11-18, cost 23 WMI
-    # operations a look.
+    # One query on the VM's id for each look: Get-VMIntegrationService costs 23 WMI operations.
     Wait-TestbedHeartbeat -Id (Get-BuildVmId) -Minutes 3 -What 'the VM'
     Measure-Phase 'resume' $t0
 
@@ -2243,8 +2092,8 @@ try {
     $who = Invoke-InGuest -Block { [pscustomobject]@{ Computer = $env:COMPUTERNAME; User = $env:USERNAME; TimeZone = (Get-TimeZone).Id } }
     $refusal = Get-GuestRefusal -Computer ([string]$who.Computer) -User ([string]$who.User) -TimeZone ([string]$who.TimeZone)
     if ($refusal) { throw $refusal }
-    # A resumed guest starts at its checkpoint's time and Hyper-V's time sync moves it to now within
-    # seconds; a build or a test that started before that would see the clock jump under it.
+    # A resumed guest starts at its checkpoint's time, and Hyper-V's time sync moves it to now within seconds. A build or
+    # a test that started before that would see the clock jump.
     $skew = $null
     $clockDeadline = (Get-Date).AddMinutes(2)
     while ($true) {
@@ -2275,26 +2124,26 @@ try {
     if ($null -ne $packageFeed) { Add-GuestPackages $packageFeed }
     Measure-Phase 'stage' $t0
 
-    # Run - and once more if the feed lacked a package this revision needs all the same.
+    # Run, and once more when the feed lacks a package this revision needs.
     $t0 = Get-Date
     $code = Invoke-GuestRun -Attempt 1
     if ($code -eq '20') {
         Measure-Phase 'guest-attempt-1' $t0
         $tp = Get-Date
         Say "packages: the VM's offline feed lacks package(s) this revision needs - staging them on this host"
-        # Whatever the store holds for this revision did not do, so this run stages its own, which takes its place.
+        # What the store holds for this revision did not do, so this run stages its own, which takes its place.
         Set-TestbedRunnerPriority $false
         try { $packageFeed = Get-PackageFeed -RepoRoot $repo -Sha $sha -StoreRoot $packageStore -OutDir $feedDir -MadeBy $runId -LockMinutes 1 -Fresh }
         finally { Set-TestbedRunnerPriority $true }
         Add-GuestPackages $packageFeed
-        # These are the revision's own, from this host's restore of it: what they still approximate, nuget.org does too.
+        # These come from this PC's own restore of the revision: a version that is still replaced by another one is not at
+        # nuget.org either.
         $request['packagesFresh'] = $true
         ($request | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $requestPath -Encoding UTF8
         Copy-Item -LiteralPath $requestPath -Destination (Join-Path $GuestRunRoot 'request.json') -ToSession (Get-VmSession)
         Measure-Phase 'packages-again' $tp
-        # The private list again: the first attempt moved it into the source tree, which the second
-        # expands afresh, so without this the known identifiers went unchecked on every run that
-        # staged packages (found 2026-11-18, Q172: 11.0.0 packages the base feed predates).
+        # The private list again: the first attempt moved it into the source tree, and the second expands that tree
+        # afresh. Without this the known identifiers would not be checked.
         if ($privateList) { Copy-Item -LiteralPath $privateList -Destination (Join-Path $GuestRunRoot $GuestPrivateListRelative) -ToSession $session }
         $t0 = Get-Date
         $code = Invoke-GuestRun -Attempt 2
@@ -2307,17 +2156,16 @@ catch {
     Say "INFRA: $infraError"
 }
 finally {
-    # Fetch whatever the guest left, even after a failure: a partial log is how a failure is read.
-    # And when the failure was on THIS side, the guest may well finish anyway - it did on
-    # 2026-10-03 - so it is given a few minutes to, and its results then decide the verdict.
+    # Fetch whatever the guest left, also after a failure: a log that stops halfway shows what went wrong. When the
+    # failure was on this side the guest may still finish, so it gets a few minutes for that.
     $t0 = Get-Date
     $vmDir = Join-Path $runDir 'vm'
     if ($null -ne $session) {
         if ($infraError) { Wait-GuestDone -Minutes 5 }
         try {
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
-            # Tried again, over a new session when the one there was has broken: neither a connection that fails
-            # once nor a file the guest still holds for a moment is a missing result. A session to try with first.
+            # Tried again, over a new session when the one there was has broken: a connection that fails once, or a file the
+            # guest still holds for a moment, is no missing result.
             [void](Get-VmSession $TestbedConnectMinutes)
             for ($attempt = 1; $true; $attempt++) {
                 try {
@@ -2341,9 +2189,9 @@ finally {
                 Remove-Item -LiteralPath $zip -Force
             }
             else {
-                # No zip: the guest did not reach its end, or could not zip what it had. Bring back
-                # what it left one file at a time, each read with sharing - the guest may still be
-                # writing - so that a run.json and a TRX file that exist still decide the verdict.
+                # No zip: the guest did not reach its end, or could not zip what it had. What it left is read one file at a
+                # time and with sharing, because the guest may still be writing, so that a run.json and a TRX file that
+                # exist still decide the verdict.
                 $fetched = @()
                 foreach ($rel in @('run.log', 'run.json') + @(Get-SuiteTrxFiles $requestFilter | ForEach-Object { "trx\$_" }) + @('trx\zone.trx', 'restore.out.txt', 'build.out.txt')) {
                     $text = Invoke-InGuest -ArgumentList @((Join-Path $GuestRunRoot (Join-Path 'results' $rel))) -Block $ReadGuestLogBlock
@@ -2363,7 +2211,7 @@ finally {
     }
     Measure-Phase 'fetch' $t0
 
-    # Put the VM back to its base checkpoint, which leaves it saved and holding no RAM.
+    # Back to the base checkpoint, which leaves the VM saved and holding no memory.
     $t0 = Get-Date
     if ($null -ne $vm -and $null -ne $checkpoint) {
         if ($KeepVmRunning) { Say "VM: left running as the run left it (-KeepVmRunning). The next run restores '$BaseCheckpointName' anyway." }
@@ -2420,7 +2268,7 @@ if (-not $SkipSuite) {
 }
 $trx = $null
 if ($trxRead.Count -gt 0) { $trx = Merge-TrxResults $trxRead }
-# The zone pass (Q144): its TRX file and its record in run.json.
+# The zone pass: its TRX file and its record in run.json.
 $zoneTrx = Read-TrxFile (Join-Path $vmDir 'trx\zone.trx') "the zone pass's TRX file"
 $zonePassRequested = -not $SkipSuite
 $zonePass = $null
@@ -2429,8 +2277,8 @@ $selfTestSkips = @()
 if ($null -ne $guestRecord) { $selfTests = @($guestRecord.selfTests); $selfTestSkips = @($guestRecord.selfTestSkips); $zonePass = $guestRecord.zonePass }
 $selfTestsFailed = @($selfTests | Where-Object { -not $_.passed }).Count
 $hostVerdict = Get-HostVerdict -GuestVerdict $guestVerdict -InfraError $infraError -Trx $trx -SuiteRequested (-not $SkipSuite) -SelfTestsRun $selfTests.Count -SelfTestsFailed $selfTestsFailed -ZonePassRequested $zonePassRequested -ZonePass $zonePass -ZoneTrx $zoneTrx -TrxFaults $trxFaults
-# The verdict stands, and nothing below changes it: a run that passed drops its copies of what the commit
-# can make again, and one that did not keeps them for whoever looks at it.
+# The verdict stands, and nothing below changes it. A run that passed drops its copies of what the commit can make
+# again; one that did not keeps them for whoever looks at it.
 $ownCopies = $null
 $passed = ($hostVerdict.Verdict -eq 'PASS')
 if ($passed) { $ownCopies = Remove-RunCopies -RunDir $runDir -Repo $repo }

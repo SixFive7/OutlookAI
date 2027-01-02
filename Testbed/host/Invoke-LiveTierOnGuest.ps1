@@ -3,167 +3,134 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Runs the live tier on a test guest end to end in ONE call, and writes summary.txt and
-    summary.json: lease, checkpoint, staging, hub rebuild, the suite at RunLevel Limited with the
-    per-run opt-in, results, resting checkpoint, save, release.
+    Runs the live tests of one commit on a test guest, end to end in one call, and writes summary.txt and
+    summary.json: lease, checkpoint, staging, the suite at RunLevel Limited with the per-run opt-in, results,
+    resting checkpoint, save, release.
 
 .DESCRIPTION
-    The guest counterpart of Invoke-TestsOnBuildVm.ps1, written 2026-10-03 after the first guest
-    runs were driven by hand from scratch scripts, hundreds of calls a run. One run is:
+    The guest counterpart of Invoke-TestsOnBuildVm.ps1. One run is:
 
-      0. GATE    - waits, holding nothing, while the testbed's pause switch is on or the host's
-                   processors were 70 % busy or more over the last 30 seconds, work at low priority
-                   not counted (Q195 (e), question 268, Testbed/host/TestbedLoad.ps1): the build below is the run's first load on this
-                   host. It says what it waits for, and since when, once a minute.
+      0. GATE    - waits, holding nothing, while the testbed's pause switch is on or this PC's processors were 70 %
+                   busy or more over the last 30 seconds with work at normal priority (TestbedLoad.ps1). It says once a
+                   minute what it waits for, and since when.
       1. BUILD   - the commit, never the working tree: a detached `git worktree` of it, from which
-                   Publish-GuestPayload.ps1 builds the server and the tools and
-                   Publish-LiveTierPayload.ps1 takes the suite's source (`git archive`) and the
-                   offline feed; New-LiveTestSettings.ps1 renders the guest's settings from that
-                   commit's Testbed/testbed.json. Uncommitted changes are not in the run, and it says
-                   how many it left out. Nothing touches the guest yet.
-      2. LEASE   - waits until nobody else holds a live lease on the guest (Set-TestbedLease.ps1),
-                   NEVER taking one over, then takes it, and renews it before every long step. The
-                   guests are shared between agents, and the idle-saver saves any running guest that
-                   holds no live lease. It waits asking Hyper-V nothing (2026-11-18): a ticket in the
-                   testbed's queue, first come first served, the lease files to tell a free guest,
-                   and a sleep until a lease, a ticket or the gate's switch changes or 30 s pass
-                   (TestbedPool.ps1). Every turn of that wait looks at the gate again before it
-                   tries a guest, and the lease is taken only under the gate's claim, the VMs other
-                   runs took in the last two minutes counted at their size, and the processors the
-                   test VMs share given to whichever run queued first (TestbedLoad.ps1). A run that
-                   none of its guests can ever take - no such VM, no such checkpoint - ends there with
-                   exit 4; a question Hyper-V does not answer is asked again (2026-12-28).
-      3. STAGE   - restores the start checkpoint, copies the payloads, the settings and the commit's
-                   Testbed/guest scripts in - the scripts in one archive, made before the guest is
-                   taken - swaps the server, tools, source and feed, and proves the
-                   suite TEST-READY: Install-DotnetSdk.ps1 -Execute, which ends with the checks
-                   -Verify makes - the last two build, list and run the suite there. They run a second
-                   time, from a session of its own, only when that call installed the SDK or did not
-                   find it by its PATH (Test-SdkCheckNeedsNewSession). FROM A FROZEN CHECKPOINT that call
-                   runs beside step 4, below normal priority there, and step 5 waits for it (2026-12-28,
-                   Test-SuiteBuiltBeside): a guest is held shorter, and the suite starts once both are done.
-      4. PREPARE - FROM A FROZEN CHECKPOINT (the default since Q130 (a)): Set-GuestClockFrozen.ps1
-                   -Verify - the run stops unless it says FROZEN - then Outlook started NOT elevated on
-                   the tier profile (Start-OutlookUnelevated.ps1), the state step 9a hands the suite
-                   over in; no restart and no hub rebuild, which would leave the frozen instant the
-                   guest's data was built for.
-                   From any other checkpoint (time sync on): Restart-Guest.ps1 -Execute (graceful, or
-                   it refuses), then Reset-HubPopulation.ps1 -Execute (Testbed/README.md step 9a) at
-                   RunLevel Limited: every Outlook start NOT elevated (D77).
-      5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with
-                   OUTLOOKAI_LIVE_OPT_IN set to the guest's computer name INSIDE the task's script,
-                   for this run only, and the guest's derived filter (T2/LiveRunFilters.cs). It runs what
-                   STAGE built and does not build again (--no-build). A suite that has not ended within
-                   -RunTimeoutMinutes is ended (2026-12-29): a picture of the screen, not on the Exchange VM,
-                   then the test host and the OutlookAI helpers, never Outlook. The run is then not tested, or
-                   failed when a test had, and its summary names the test that hung.
-      6. FETCH   - the TRX file, the console capture and VSTest's logs, the guest's Application log
-                   entries for an OUTLOOK.EXE crash during the run, and every crash dump Windows Error
-                   Reporting wrote (dumps\<guest>\) - armed in STAGE by guest\Set-OutlookCrashDumps.ps1,
-                   full dumps of OUTLOOK.EXE and WINWORD.EXE, since 2026-10-04 - and, since 2026-11-18,
-                   WER's own report of each such crash: its event 1001 and the files of its report
-                   folder (wer\<guest>\), which say which way a crash went that left no dump. A fetch
-                   that fails is tried again over a new connection while the run's lease lasts, half an
-                   hour (2026-12-28): a finished run is not lost to one connection. A file still in use is
-                   fetched as it stands, or left out, and run.log says so.
-      7. REST    - optionally a checkpoint of a GREEN run (-GreenCheckpoint), then the resting
-                   checkpoint restored, the settings staged on it, the guest SAVED and the lease
-                   released - on every path, failures included, once the guest was touched.
-      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that
-                   passed first removes its copies of what the commit can make again - payloads, package
-                   feed, add-in build, build trees, about 1.1 GB - and its summary says how much that freed.
-                   One that did not pass keeps everything, for whoever looks at it, and the next run in any
-                   checkout of the repository clears its copies once it ended 60 minutes ago or more
-                   (RunCopies.ps1, 2026-12-26). A crash that left several dumps keeps the first of them (Select-SpareDump).
+                   Publish-GuestPayload.ps1 builds the server and the tools and Publish-LiveTierPayload.ps1 takes the
+                   suite's source (`git archive`). The commit's NuGet packages come from the store that every run
+                   shares, or are staged here (PackageFeedStore.ps1). New-LiveTestSettings.ps1 renders the guest's
+                   settings from that commit's Testbed/testbed.json. Uncommitted changes are not in the run, and it
+                   says how many it left out. No guest is touched yet.
+      2. LEASE   - waits until nobody else holds a live lease on the guest (Set-TestbedLease.ps1), never taking one
+                   over, then takes it, and renews it before every long step. The guests are shared, and the idle-saver
+                   saves a running guest that holds no live lease. While it waits it asks Hyper-V nothing: it holds a
+                   ticket in the testbed's queue, first come first served, and sleeps until a lease, a ticket or the
+                   pause switch changes or 30 s pass (TestbedPool.ps1). Every turn looks at the gate again, and the
+                   lease is taken only when the gate lets the start through, with the VMs other runs just took and the
+                   processors and memory the test VMs share counted in. A run that none of its guests can ever take -
+                   no such VM, no such checkpoint - ends there with exit 4; a question Hyper-V does not answer is asked
+                   again.
+      3. STAGE   - restores the start checkpoint, copies in the payloads, the settings and the commit's Testbed/guest
+                   scripts, swaps the server, tools, source and feed, and proves the suite TEST-READY:
+                   Install-DotnetSdk.ps1 -Execute, whose last checks build, list and run the suite there. They run a
+                   second time, from a session of its own, only when that call installed the SDK or did not find it by
+                   its PATH. From a frozen checkpoint that call runs beside step 4, below normal priority there, and
+                   step 5 waits for it, so that the guest is held shorter.
+      4. PREPARE - from a frozen checkpoint, the default: Set-GuestClockFrozen.ps1 -Verify, and the run stops unless it
+                   says FROZEN; then Outlook started not elevated on the tier profile (Start-OutlookUnelevated.ps1), the
+                   state step 9a hands the suite over in. No restart and no hub rebuild: either would leave the frozen
+                   instant the guest's data was built for.
+                   From any other checkpoint (time sync on): Restart-Guest.ps1 -Execute, which is graceful or refuses,
+                   then Reset-HubPopulation.ps1 -Execute (Testbed/README.md step 9a) at RunLevel Limited, so that every
+                   Outlook starts not elevated.
+      5. RUN     - the suite through Register-InteractiveTask.ps1 -RunLevel Limited, with OUTLOOKAI_LIVE_OPT_IN set to
+                   the guest's computer name inside the task's script, for this run only, and the guest's derived
+                   filter (T2/LiveRunFilters.cs). It runs what STAGE built and builds nothing again. A suite that has
+                   not ended within -RunTimeoutMinutes is ended: a picture of the screen, not on the Exchange VM, then
+                   the test host and the OutlookAI helpers, never Outlook. The run is then not tested, or failed when a
+                   test had, and its summary names the test that hung.
+      6. FETCH   - the TRX file, the console capture and VSTest's logs; the guest's Application log entries for a crash
+                   of OUTLOOK.EXE during the run; every full dump of OUTLOOK.EXE or WINWORD.EXE that Windows Error
+                   Reporting wrote (dumps\<guest>\), which guest\Set-OutlookCrashDumps.ps1 arms in STAGE; and its own
+                   report of each such crash (wer\<guest>\), which says which way a crash went that left no dump. A
+                   fetch that fails is tried again over a new connection while the run's lease lasts, half an hour. A
+                   file still in use is fetched as it stands, or left out, and run.log says so.
+      7. REST    - optionally a checkpoint of a green run (-GreenCheckpoint), then the resting checkpoint restored, the
+                   settings staged on it, the guest saved and the lease released - on every path, failures included,
+                   once the guest was touched.
+      8. REPORT  - summary.txt and summary.json in <RepoPath>\.work\guest-live-runs\<run id>\. A run that passed first
+                   removes its copies of what the commit can make again - payloads, package feed, add-in build, build
+                   trees, about 1.1 GB - and its summary says how much that freed. One that did not pass keeps
+                   everything; the next run in any checkout of the repository clears its copies once it ended 60
+                   minutes ago or more (RunCopies.ps1).
 
-    THE EXCHANGE VM (2026-10-08). OutlookAI-Exchange runs here too, with its own STAGE, PREPARE and
-    REST and two things a real mailbox adds. ITS STATE IS CARRIED FORWARD: no checkpoint is restored
-    before or after a run unless -Checkpoint names one, because its mailboxes live on the Exchange
-    server, which no checkpoint restores - a restored .ost is older than the server, and Outlook refuses
-    it at its next start ("Outlook is using an old copy of your Outlook data file", measured on the
-    second write run). So STAGE resumes the VM as the last run left it, PREPARE starts Outlook NOT
-    elevated - after Defender's signatures are brought up to date, so that it starts on current ones -
-    and runs Invoke-ExchangeSignIn.ps1 -Mode Preflight: Defender current, so Outlook's Object Model Guard
-    does not stall the run, and every recorded account still SIGNED-IN; REST saves it as it is, with
-    Outlook closed. With -Checkpoint, the checkpoint is restored, the guest restarted gracefully and its
-    .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook starts and downloads the
-    mailboxes afresh.
-    WINDOWS' OWN UPDATES WAIT (2026-12-30, Docs/live-tier-on-the-vm.md section 4.23): the machine has
-    internet, and Windows restarted it 42 minutes into a run. So STAGE pauses them first of all, by
-    Windows' own pause (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log
-    what was installed during the run all the same.
-    THE TEST ACCOUNT KEEPS ALL ITS MAIL WHILE TESTS RUN (the same section): a search refuses a mailbox
-    that is not kept whole, and the test account's offline period is one year. PREPARE writes "All" into
-    the account's own section of the profile while Outlook is closed (guest\Measure-OfflineWindow.ps1
-    -Step WritePair), and every way out of the run puts the old period back, with Outlook closed again,
-    or else restores the checkpoint: no later run and no checkpoint finds it changed.
-    STAGE leaves a running Outlook running (the swap replaces only the suite and
-    its server, which Outlook does not use). Its filter is LiveRunFilters.ExchangeTestAccount, the write run's
-    own, again since 2026-11-18: the VM's never-activated Office had passed its grace and Outlook created no
-    item, until decision 206 (a) re-armed the grace once with Office's own OSPPREARM.EXE (Docs/live-tier-on-the-vm.md
-    section 4.4a); decision 220 (a) re-armed it again on 2026-12-15, to about 2027-01-14. Past the grace every
-    write test fails at its first item, so PREPARE reads Office's licence after the preflight (decision 220 (a)),
-    the summary shows the grace left, and past the grace the run keeps to the tests that write nothing - the
-    filter with '&Writes=Nothing', LiveRunFilters.ExchangeTestAccountWritesNothing for the derived one - and says
-    so on its first line. A licence it could not read leaves the filter as it is. And every
-    run gets a RUN MARKER - 'oair' and
-    the UTC start to the second - recorded in the host's ledger, C:\OutlookAI-Testbed\exchange-runs\
-    ledger.jsonl, BEFORE the suite starts, and handed to the run in OUTLOOKAI_LIVE_RUN_MARKER with the
-    markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS: every item the run makes carries its
-    marker, and its sweep takes back its own items and those earlier runs' by marker - never by a subject
-    pattern (T2/LiveRunMarker.cs, Docs/live-tier-on-the-vm.md section 4.4). The ledger lives on the host because a checkpoint restore wipes the guest and leaves
-    the Exchange server as it was.
+    THE EXCHANGE VM. OutlookAI-Exchange runs here too, with a STAGE, PREPARE and REST of its own.
+    Its state is carried forward: no checkpoint is restored before or after a run unless -Checkpoint names one. Its
+    mailboxes live on the Exchange server, which no checkpoint restores, and Outlook refuses a data file older than the
+    server ("Outlook is using an old copy of your Outlook data file"). So STAGE resumes the VM as the last run left it,
+    PREPARE brings Defender's signatures up to date, starts Outlook not elevated and runs Invoke-ExchangeSignIn.ps1
+    -Mode Preflight: Defender current, so that Outlook's Object Model Guard does not stall the run, and every recorded
+    account still SIGNED-IN. REST saves it as it is, with Outlook closed. With -Checkpoint, the checkpoint is restored,
+    the guest restarted gracefully and its .ost files set aside (guest\Reset-OutlookOfflineStore.ps1) before Outlook
+    starts and downloads the mailboxes afresh.
+    Windows' own updates wait (Docs/live-tier-on-the-vm.md section 4.23): the machine has internet, and Windows would
+    restart it in the middle of a run. So STAGE pauses them first of all, by Windows' own pause
+    (guest\Set-WindowsUpdates.ps1), and the summary says from the guest's event log what was installed all the same.
+    The test account keeps all its mail while tests run (the same section): a search refuses a mailbox that is not kept
+    whole, and the account's own offline period is one year. PREPARE writes "All" into the account's section of the
+    profile while Outlook is closed (guest\Measure-OfflineWindow.ps1 -Step WritePair), and every way out of the run puts
+    the old period back, with Outlook closed again, or else restores the checkpoint.
+    Its filter is LiveRunFilters.ExchangeTestAccount. Its Office is never activated, and past the grace Outlook there
+    creates no item (section 4.4a). So PREPARE reads Office's licence after the preflight, the summary shows the grace
+    left, and past it the run keeps to the tests that write nothing - the filter with '&Writes=Nothing' - and says so on
+    its first line. A licence it could not read leaves the filter as it is.
+    Every run there has a marker, 'oair' and the UTC start to the second. It is recorded in this PC's ledger,
+    C:\OutlookAI-Testbed\exchange-runs\ledger.jsonl, before the suite starts, and handed to the run in
+    OUTLOOKAI_LIVE_RUN_MARKER, with the markers of every earlier run in OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS. Every item the
+    run makes carries its marker, and its sweep takes back its own items and those earlier runs' by marker, never by a
+    subject pattern (T2/LiveRunMarker.cs, section 4.4). The ledger lives on this PC because a checkpoint restore takes
+    back the guest and leaves the Exchange server as it was.
 
-    WHAT IT ENFORCES, so a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay
-    saved unless in use"):
-      * Only the two test guests and the Exchange VM. The build VM, the retired OutlookAI-TestVM and
-        anything else are refused, and nothing runs on this workstation: the suite runs inside the guest.
+    WHAT IT ENFORCES, so that a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay saved unless in
+    use"):
+      * Only the Outlook test guests, their clones and the Exchange VM. Any other VM is refused, and no test runs on
+        this PC.
       * The opt-in exists only inside the guest task of this run; it is never set here.
-      * A frozen guest's clock stays where its checkpoint put it (Q130 (a), AGENTS.md): a run from a
-        checkpoint whose time sync is off never restarts the guest or rebuilds its hub, the clock is
-        verified before the suite, and such a run cannot make its green checkpoint the resting one.
-      * Outlook is never killed. The guest restarts only through Restart-Guest.ps1, which quits it
-        gracefully or refuses; otherwise only checkpoints are restored.
-      * The credential only through Get-GuestCredential.ps1, and it is never printed.
-      * The suite's own safety proofs are VERDICTS. A sweep that reports a tagged artifact left, a
-        count-tripwire census that reports a failure, or an OUTLOOK.EXE crash fails the run whatever
-        its tests did; so does `dotnet test` exiting non-zero over a TRX file in which every test
-        passed (a fixture or the census failed). On a full run - no -Filter or -FilterSuffix - a
-        sweep or census that never reported fails it too: zero artifacts was not proven. A narrowed
-        run that selects neither says NOT PROVEN in its summary. Since stream K2's question 9 (a)
-        (2026-12-16), on a commit that has the artifact ledger, PROVEN takes the ledger's sweep too:
-        every item the run recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that
-        ended unexpectedly or crashed, the sweep again in a restarted Outlook. An item of the run
-        still open by its EntryID, an Outlook not restarted for that second sweep, or a full run with
-        no ledger sweep fails the run.
+      * A frozen guest's clock stays where its checkpoint put it: a run from a checkpoint whose time sync is off never
+        restarts the guest or rebuilds its hub, the clock is verified before the suite, and such a run cannot make its
+        green checkpoint the resting one.
+      * Outlook is never killed. The guest restarts only through Restart-Guest.ps1, which quits it gracefully or
+        refuses; otherwise only checkpoints are restored.
+      * The credential comes only through Get-GuestCredential.ps1, and is never printed.
+      * The suite's own safety proofs are verdicts. A tagged artifact that a sweep reports left, a failure of the
+        count tripwire's census or a crash of OUTLOOK.EXE fails the run whatever its tests did; so does `dotnet test`
+        exiting non-zero over a TRX file in which every test passed. On a full run - no -Filter or -FilterSuffix - a
+        sweep or census that never reported fails it too, and a narrowed run that selects neither says NOT PROVEN in its
+        summary. On a commit that has the artifact ledger, PROVEN takes the ledger's sweep too: every item the run
+        recorded by its EntryID looked up and gone, and after an OUTLOOK.EXE that ended unexpectedly or crashed, the
+        sweep again in a restarted Outlook. An item of the run still open by its EntryID, an Outlook not restarted for
+        that second sweep, or a full run with no ledger sweep fails the run.
       * The summary names tests, stores and counts, never a subject or a body.
-      * The VM rule: a live lease while the guest is in use; saved and released at the end.
+      * A live lease while the guest is in use; saved and released at the end.
 
-    A SIGNATURE SETTING BEFORE OUTLOOK STARTS (-SignatureSettings, 2026-11-18, Q200 (a) and Q201). An
-    administrator's signature policy, a default deployed in Outlook's general mail settings and an
-    account's own defaults are read by Outlook when it starts, and the suite runs NOT elevated, where
-    HKCU\Software\Policies cannot be written. So with -SignatureSettings GroupPolicy, Preference,
-    PreferenceNoOwnNew or NoSetting (the control), PREPARE runs guest\Set-SignatureSettings.ps1 -Execute
-    elevated in session 0
-    between the frozen-clock guard and Outlook's start: it makes the setting, its test signatures and the
-    hub account's own defaults, and says SET or the run stops. The run is narrowed to the test that
-    measures what Outlook itself then inserts (T2/LiveSignatureSettingsTests.SetBeforeOutlookStarted_
-    WhatOutlookInserts...), told the scenario in OUTLOOKAI_LIVE_SIGNATURE_SETTINGS. With -SignatureDialog
-    as well, the guest task reads Outlook's own Signatures dialog before the suite instead -
-    guest\Measure-SignatureDialog.ps1, at Outlook's integrity level, closed as Cancel does - and the run
-    is narrowed to the dialog's test (..._TheSignaturesDialog...), told the reading in
-    OUTLOOKAI_LIVE_SIGNATURE_DIALOG. The two never share a run: opening the dialog under a setting
-    rewrites the accounts' own defaults (measured 2026-11-18), which the insert test must not meet. Only
-    from a frozen start, never on the Exchange VM and never with -GreenCheckpoint or -Filter: the
-    checkpoint restored at REST is what takes the setting away.
+    A SIGNATURE SETTING BEFORE OUTLOOK STARTS (-SignatureSettings). An administrator's signature policy, a default
+    deployed in Outlook's general mail settings and an account's own defaults are read by Outlook when it starts, and the
+    suite runs not elevated, where HKCU\Software\Policies cannot be written. So PREPARE runs
+    guest\Set-SignatureSettings.ps1 -Execute elevated in session 0, between the frozen-clock guard and Outlook's start: it
+    makes the setting, its test signatures and the hub account's own defaults, and says SET or the run stops. The run is
+    narrowed to the test that measures what Outlook then inserts (T2/LiveSignatureSettingsTests), told the scenario in
+    OUTLOOKAI_LIVE_SIGNATURE_SETTINGS. With -SignatureDialog as well, the guest task reads Outlook's own Signatures
+    dialog before the suite instead (guest\Measure-SignatureDialog.ps1, closed as Cancel does), and the run is narrowed
+    to the dialog's test, told the reading in OUTLOOKAI_LIVE_SIGNATURE_DIALOG. The two never share a run: opening the
+    dialog under a setting rewrites the accounts' own defaults, which the insert test must not meet. Only from a frozen
+    start, never on the Exchange VM and never with -GreenCheckpoint or -Filter: the checkpoint restored at REST is what
+    takes the setting away.
 
-    EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected
-    nothing; 2 BUILD - the commit did not build, stage or become TEST-READY; 3 INFRA - not tested
-    (lease, VM, guest calls, time); 4 REFUSED - the request itself, or no guest that can ever take it.
+    EXIT CODES: 0 PASS; 1 FAIL - a test, a safety verdict or Outlook failed, or the filter selected nothing; 2 BUILD -
+    the commit did not build, stage or become TEST-READY; 3 INFRA - not tested (gate, lease, VM, guest calls, time);
+    4 REFUSED - the request itself, or no guest that can ever take it.
 
-    Run it in the background or with a timeout of an hour or more: a full run of the indexed guest
-    takes about 40 minutes. A caller stopped part-way leaves the guest leased until the lease
-    expires; the next run restores its checkpoint first anyway.
+    Run it in the background or with a timeout of an hour or more: a full run of the indexed guest takes about 40
+    minutes. A caller stopped part-way leaves the guest leased until the lease expires; the next run restores its
+    checkpoint first anyway.
 
 .PARAMETER VMName
     The guest: OutlookAI-Indexed or OutlookAI-Unindexed, or one of their clones (TestbedPool.ps1), or
@@ -171,11 +138,9 @@
     This or -Kind, never both and never neither: no default picks a guest.
 
 .PARAMETER Kind
-    Indexed or Unindexed: whichever guest of that kind is free - the source first, then its clones,
-    a clone only while the host has its memory and the reserve to spare (TestbedPool.ps1) - taken
-    once the payloads are built, when the run needs it. From that guest's frozen checkpoint, resting
-    on it again: -Checkpoint, -RestingCheckpoint, -GreenCheckpoint and -RestOnGreen name one
-    machine's checkpoints and need -VMName.
+    Indexed or Unindexed: whichever guest of that kind is free, the source first, then its clones (TestbedPool.ps1). It
+    is taken once the payloads are built, starts from its frozen checkpoint and rests on it again. -Checkpoint,
+    -RestingCheckpoint, -GreenCheckpoint and -RestOnGreen name one machine's checkpoints and need -VMName.
 
 .PARAMETER Ref
     The commit or branch to test. Default HEAD of -RepoPath.
@@ -191,12 +156,14 @@
     with '&'.
 
 .PARAMETER Checkpoint
-    The checkpoint the run starts from. Default the guest's resting checkpoint. A frozen one that is not
-    the usual one - CP-18B-OFFICE2021, Office LTSC 2021 on OutlookAI-Unindexed3 - is one that the guest's
-    frozenClocks record in testbed.json lists under otherCheckpoints; the guest rests on its usual one after.
+    The checkpoint the run starts from. Default the guest's resting checkpoint; the Exchange VM has no default and goes
+    on as the last run left it. A frozen checkpoint other than the usual one, as CP-18B-OFFICE2021 with Office LTSC 2021
+    on OutlookAI-Unindexed3, must be in the guest's frozenClocks record in testbed.json, under otherCheckpoints; the guest
+    rests on its usual one after.
 
 .PARAMETER RestingCheckpoint
-    The checkpoint the guest is left on. Default the guest's resting checkpoint.
+    The checkpoint the guest is left on. Default the guest's resting checkpoint; the Exchange VM has no default and is
+    saved as the run left it.
 
 .PARAMETER GreenCheckpoint
     When the run is GREEN, a checkpoint of that name is taken of the guest as the run left it, before
@@ -209,66 +176,183 @@
     Skips step 9a. For a narrowed run only: the frontier test fails on a hub nobody rebuilt.
 
 .PARAMETER WithAddIn
-    Installs the tested commit's add-in on the guest before Outlook starts, over the one its checkpoint
-    holds - for the tests that drive the add-in itself (T2 LivePaneTests, Q168 (b)); every other test
-    reads only the add-in's registry state, which any build writes the same. The add-in is built here by
-    Publish-AddInPayload.ps1, with its Q81 guards, installed as the guest's default task, elevated, and
-    started once NOT elevated, which must end in ADDIN-READY with Outlook closed again. The Outlook the
-    suite then works in is asked whether that add-in is connected and answers. A frozen-clock guest only.
-    Adds about three minutes.
+    Installs the tested commit's add-in on the guest before Outlook starts, over the one its checkpoint holds, for the
+    tests that drive the add-in itself (T2 LivePaneTests); every other test reads only the add-in's registry state, which
+    any build writes the same. Publish-AddInPayload.ps1 builds it here, with the guards that keep it out of this PC's
+    Outlook. It is installed as the guest's default task, elevated, and started once not elevated, which must end in
+    ADDIN-READY with Outlook closed again. The Outlook the suite then works in is asked whether that add-in is connected
+    and answers. A frozen-clock guest only. Adds about three minutes.
 
 .PARAMETER WithoutAddIn
-    Turns OutlookAI's own add-in, which every Outlook guest's frozen checkpoint holds installed and loading
-    (LoadBehavior 3), off for the run - LoadBehavior 0, written before Outlook starts, so no Outlook of the run
-    loads it; the restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks
-    every inspector and puts its task pane on each one that is activated, so this is what tells its share of a
-    measurement from Outlook's. A frozen-clock guest only, and refused with -WithAddIn. The summary says so.
+    Turns OutlookAI's own add-in off for the run. Every Outlook guest's frozen checkpoint holds it installed and loading
+    (LoadBehavior 3); this writes LoadBehavior 0 before Outlook starts, so that no Outlook of the run loads it, and the
+    restore at REST brings the checkpoint's value back. The add-in runs inside Outlook: it hooks every inspector and puts
+    its task pane on each one that is activated, so this tells its share of a measurement from Outlook's. A frozen-clock
+    guest only, and refused with -WithAddIn. The summary says so.
 
 .PARAMETER VstoRuntimePath
     With -WithAddIn: the staged vstor_redist.exe (Testbed/MEDIA.md). Default: .work\media\vstor_redist.exe
-    of the main checkout.
+    of the main checkout, else its Redist\vstor_redist.exe.
 
 .PARAMETER SearchServiceRequests
     Before the suite, starts guest\Serve-SearchServiceRequests.ps1 -Start on the guest, elevated: a task of the guest's
     SYSTEM account that stops, starts, ends and resets Windows Search and traces its queries when a test asks for it by
-    file (T2 LiveSearchTruthMeasurementTests, question 260, 2026-12-26) - the suite itself runs NOT elevated and may do
-    none of that. An indexed guest from its frozen checkpoint only, which the restore at REST brings back whole; never
-    the Exchange VM, whose state is carried from run to run.
+    file. The suite itself runs not elevated and may do none of that. An indexed guest from its frozen checkpoint only,
+    which the restore at REST brings back whole; never the Exchange VM, whose state is carried from run to run.
 
 .PARAMETER SearchRepairs
-    For T2 LiveSearchRepairTests (question 260): -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1,
-    which makes two services that depend on Windows Search and lets a program ask for administrator rights without the
-    question Windows shows for it, which nobody can answer here. An indexed guest from its frozen checkpoint only, which
-    the restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
+    For T2 LiveSearchRepairTests: -SearchServiceRequests, and after it guest\Set-SearchRepairTestState.ps1, which makes
+    two services that depend on Windows Search and lets a program ask for administrator rights without the question
+    Windows shows for it, which nobody can answer there. An indexed guest from its frozen checkpoint only, which the
+    restore at REST brings back whole. Name those tests alone: they write NOT RUN beside other tests.
     e.g. -Kind Indexed -SearchRepairs -FilterSuffix '&FullyQualifiedName~LiveSearchRepairTests'
 
+.PARAMETER ReleasedServer
+    A released version's tag (or any commit), e.g. v3.1.0.325: its MCP server is built beside the tested commit's,
+    for the target framework that tree names, put on the guest in its own folder, and named to the suite in
+    OUTLOOKAI_LIVE_RELEASED_SERVER - so a test can drive the server a user reports a fault in, on the same Outlook as
+    the tested commit's (T2 LiveWindowPlaceMeasurementTests, 2026-12-21). Every other test keeps to the tested
+    commit's. Not with -HuntFirstChance, and never on the Exchange VM: a released server has only the write guards of
+    its own time.
+
 .PARAMETER ProveCrashDumps
-    After arming the crash dumps, proves them once in the run's own conditions - session 1, NOT
-    elevated, as Outlook runs: guest\Set-OutlookCrashDumps.ps1 -Prove crashes a throwaway probe
-    program (never Outlook) and waits for its full dump. Recorded in the summary; a failed proof does
-    not stop the run. Once per guest is enough - runbook section 4.6.
+    After arming the crash dumps, proves them once in the run's own conditions - session 1, not elevated, as Outlook
+    runs: guest\Set-OutlookCrashDumps.ps1 -Prove crashes a throwaway probe program, never Outlook, and waits for its full
+    dump. Recorded in the summary; a failed proof does not stop the run. Once per guest is enough - runbook section 4.6.
+
+.PARAMETER HuntFirstChance
+    THE HUNT for the crash of OUTLOOK.EXE in mso40uiwin32client.dll that left no dump twice on 2026-11-18
+    (runbook section 4.15; the coordinator's decision of that day). A debugger - guest\Watch-OutlookFirstChance.ps1,
+    THIS checkout's copy - is attached to every OUTLOOK.EXE of the suite's session and writes one full dump at the
+    first first-chance access violation in that module, and one at any second-chance exception; and the suite repeats
+    the tests the two crashes struck in, each leg in a dotnet test of its own, until -HuntRounds rounds, -HuntMinutes
+    minutes or a dump. Off by default: no other run ever has a debugger attached, and this one is refused on the
+    Exchange VM, with a filter, or with a signature step. The dumps land in dumps\<guest>\ beside the WER evidence,
+    the debugger's log in results\<guest>\first-chance.log.
+
+.PARAMETER HuntRounds
+    With -HuntFirstChance: at most this many rounds, every leg once each (default 20).
+
+.PARAMETER HuntMinutes
+    With -HuntFirstChance: no round starts after this many minutes of the suite (default 60).
+
+.PARAMETER HuntVariant
+    With -HuntFirstChance: what each round runs (the coordinator's direction of 2026-11-18, option (b); runbook
+    section 4.15). Legs, the default, runs the tests the crashes struck in, as before. LegsOtherFolder runs them too,
+    each round after a step that moves the main window to the Calendar. Every other value runs one leg a
+    round, T2.LiveHuntDerivedDraftTests, which makes derived drafts in a loop for -HuntLegMinutes or until Outlook ends,
+    one attempt line a draft: ProductLoop, the control - the product's reply_draft and forward_draft in the windowed
+    Outlook; OtherFolder - the same with the main window on the Calendar; NoWindow - the same in an Outlook COM started,
+    with no window; NoFormPage - the direct route made by the object model, without the "Message" form page the product
+    added until 2026-12-28; BareCreators - Reply() or Forward() and the result released unsaved; PersonTyping - the
+    product's drafts beside a compose window a line is typed into before each; ColdStarts - Outlook ended gracefully and started with no window
+    again and again, the product's reply and forward in each: the one place the product promotes, its first draft in an
+    Outlook with no window (Q208 B), and the derived draft after it; AgentLoop - the product's drafts the way an agent
+    makes them, reply_draft, update_draft of that reply and forward_draft by turns, in the windowed Outlook (the
+    coordinator's direction of 2026-12-15).
+
+.PARAMETER HuntLegMinutes
+    With a -HuntVariant other than Legs: the minutes of one leg, one dotnet test of the loop (default 10, at most
+    -HuntMinutes).
+
+.PARAMETER HuntShowEach
+    With a -HuntVariant other than Legs: every draft of the loop comes after a compose window shown and closed - a
+    reply or forward the object model made, opened in an inspector and promoted the product's own way (parked,
+    activated, hidden), closed discarding - as the typed-text tests read every draft before the product makes the
+    next. The loops without it, which make no window, never crashed (2026-11-18); every hunted crash struck after such
+    windows.
+
+.PARAMETER HuntTypeEach
+    -HuntShowEach with the window displayed on screen and typed into at Outlook's insertion point - Display and Word's
+    Selection.TypeText, as the typed-text tests do - before it is closed discarding. The promoted windows of
+    -HuntShowEach never crashed (2026-11-18); the typed-text tests, which display and type, did.
+
+.PARAMETER HuntPromoteAfter
+    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, as soon as it is made, is
+    re-opened by its EntryID, promoted the product's own way (parked, activated, hidden) and closed discarding - what
+    the typed-text tests do to read every draft of the product's. With -HuntTypeEach it is their sequence in a loop.
+
+.PARAMETER HuntReadAfter
+    With a -HuntVariant whose loop saves drafts - the product's, or NoFormPage's: each draft, and each draft AgentLoop's
+    update_draft revised, is re-opened by its EntryID as soon as it is made, its editor read directly with the inspector
+    never activated and Word's layout walked, and closed discarding - the way the live tests have read drafts since
+    2026-11-20, never promoted. Not with -HuntPromoteAfter. A suite run crashed Outlook that way on 2026-12-15 with
+    nothing promoted, as far as it recorded (runbook section 4.15).
+
+.PARAMETER HuntSignature
+    With a -HuntVariant whose loop makes the product's drafts: the loop makes the leg's test signature - through the
+    tested helper, prefixed OutlookAI-McpTest- - and names it on every one of the product's drafts: reply_draft,
+    forward_draft and AgentLoop's update_draft, which with the signature the draft already carries replaces that
+    region. Each attempt line says whether the product applied it and whether the direct read found it; a signature
+    missing in a leg's first cycle stops that leg. The suite run that crashed Outlook on 2026-12-15 crashed in the test
+    of a reply and a forward with a signature (runbook section 4.15); the hub has no default signature on the test
+    guests, so without this the loop's drafts carry none. With ColdStarts it names the signature on each start's reply,
+    the draft the product promotes, and on its forward, and takes whether each was signed from the product's answer
+    alone: a person's account usually has a default signature, which the product inserts through the same code.
+
+.PARAMETER HuntUpdateBodyOnly
+    With -HuntSignature and -HuntVariant AgentLoop: the cycle's update_draft changes only the body and names no
+    signature, so the reply and the forward insert the test signature and the update keeps the one the reply has - what
+    update_draft's description tells an agent to do. Without it the update names the signature too, and the product
+    inserts it again; both crashes of 2026-12-15 with a signature struck at such an update (runbook section 4.15).
+
+.PARAMETER HuntSignatureWithoutPicture
+    With -HuntSignature: the leg's test signature is made without its picture - the same text and name, no 1x1 PNG and
+    no img - so Word inserts no picture and the product embeds none.
+
+.PARAMETER HuntKeepReplyOpen
+    With -HuntDisplayEach and -HuntVariant AgentLoop: the compose window the product displayed on the cycle's reply stays
+    open through the cycle's update_draft of that reply, and every window on the draft is closed after the update - the
+    tools' default flow, where an agent's update comes while the draft it just made is still on screen. Without it the
+    loop closes each window before its next call, as a person who closed it would (runbook section 4.15).
+
+.PARAMETER HuntOpenInOutlook
+    With -HuntKeepReplyOpen: the cycle's reply is made with display off and shown by the product's own open_in_outlook -
+    a window opened by the item's EntryID, by a call of its own - and that window stays open through the cycle's
+    update_draft. The update and the forward keep display on.
+
+.PARAMETER HuntReleaseAfterClose
+    With -HuntTypeEach: the typed window's Word document is kept until the window is closed and released after it, as
+    the typed-text tests release theirs and as the product's own compose does. Without it the loop releases the
+    document first and closes the window after, as the product's promotion read does.
+
+.PARAMETER HuntDisplayEach
+    With a -HuntVariant whose loop makes the product's drafts: each is made with display on - the draft tools' default,
+    which opens it in a compose window for the person to review - and the loop closes that window as the person would,
+    discarding nothing the product saved, before the next draft.
+
+.PARAMETER HuntAblate
+    With -HuntVariant Legs or LegsOtherFolder: the typed-text tests leave one of their steps out (the coordinator's
+    direction of 2026-11-18, after the variants) - new: no new mail beside the reply and the forward; layout: Word's
+    paragraphs never walked, in the typed window or in the product's drafts re-opened after; signature: the product's
+    second draft of each kind without the test signature, which is never made; source: the tests of a leg share one
+    source mail. T2.HuntPlan.ParseAblation reads it.
+
+.PARAMETER HuntTraceClr
+    With -HuntFirstChance: the .NET runtime's own exception events are traced on the guest for the suite - an ETW
+    session for Microsoft-Windows-DotNETRuntime's Exception keyword, started elevated before the suite, and at its end
+    the runtime's rundown, which names every method each .NET process has compiled - and tracerpt's XML of both is
+    fetched into results\<guest>\clr-events.xml. Windows' own logman and tracerpt; nothing is installed.
 
 .PARAMETER SignatureSettings
-    GroupPolicy (Q200 (a)), Preference (Q201), PreferenceNoOwnNew (Q201, the hub's own default for
-    replies only) or NoSetting (the control - the hub's own defaults and no setting): makes that
-    signature setting on the guest before Outlook starts, through
-    guest\Set-SignatureSettings.ps1 run elevated, reads Outlook's Signatures dialog before the suite, and
-    narrows the run to the tests that measure what Outlook then does. A frozen start of an Outlook guest
-    only; refused on the Exchange VM, with -GreenCheckpoint and with -Filter.
+    Makes one signature setting on the guest before Outlook starts, through guest\Set-SignatureSettings.ps1 run elevated,
+    and narrows the run to the test that measures what Outlook then inserts. GroupPolicy is an administrator's policy;
+    Preference a default deployed in Outlook's general mail settings; PreferenceNoOwnNew the same, with the hub's own
+    default for replies only; NoSetting the control, the hub's own defaults and no setting. A frozen start of an Outlook
+    guest only; refused on the Exchange VM, with -GreenCheckpoint and with -Filter.
 
 .PARAMETER SignatureDialog
-    With -SignatureSettings: read Outlook's own Signatures dialog before the suite, and run only the
-    dialog's test (Q156 (d), 2026-11-18). Without it the dialog stays unopened and the run measures what
-    Outlook inserts.
+    With -SignatureSettings: reads Outlook's own Signatures dialog before the suite, and runs only the dialog's test.
+    Without it the dialog stays unopened and the run measures what Outlook inserts.
 
 .PARAMETER SignatureValueKind
-    With -SignatureSettings: how its two registry values are written - ExpandString (REG_EXPAND_SZ, the
-    default; what Outlook was reported to honour) or String (REG_SZ).
+    With -SignatureSettings: how its two registry values are written - ExpandString (REG_EXPAND_SZ, the default, which
+    Outlook is reported to honour) or String (REG_SZ).
 
 .PARAMETER SharedMailboxSeeds
     The Exchange VM only, and the first of the two runs that measure a mailbox that is not one of the user's own accounts
-    (Q109, Q160, Q203 (d); Docs/live-tier-on-the-vm.md section 4.21): the run is the one test that puts tagged mails in the
-    test account and leaves them there for the second. The next run in the test account sweeps them by this run's marker.
+    (Docs/live-tier-on-the-vm.md section 4.21): the run is the one test that puts tagged mails in the test account and
+    leaves them there for the second. The next run in the test account sweeps them by this run's marker.
 
 .PARAMETER SharedMailboxName
     The second of those two: the VM on a SECOND Outlook profile, OutlookAI-Shared, that holds the real mailbox's account
@@ -310,6 +394,16 @@
 .PARAMETER LeaseWaitMinutes
     How long the run waits at the gate before its build, and again how long it waits for a guest -
     for leases others hold and for the gate - before it gives up as INFRA, not tested. Default 480.
+
+.PARAMETER RunTimeoutMinutes
+    How long the suite may run on the guest before it is ended (RUN, above). Default 120.
+
+.PARAMETER ResultsRoot
+    The folder the run's own folder is made in. Default <RepoPath>\.work\guest-live-runs, which git ignores.
+
+.PARAMETER SdkInstallerPath
+    The .NET SDK installer to stage. Default the one the testbed's media list names, under .work\media of the main
+    checkout.
 
 .PARAMETER SelfTest
     Checks the pure parts - the guest table, the filter, the lease decision, the TRX and console
@@ -365,24 +459,24 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 # The test guests and their layout, as constants. -SelfTest holds them to the files they copy.
 # ---------------------------------------------------------------------------------------------
 $Guests = [ordered]@{
-    # The resting checkpoints are the FROZEN ones (Q130 (a), decided 2026-10-03): testbed.json's
-    # frozenClocks records them, and -SelfTest holds these two names to that record.
+    # The resting checkpoints are the frozen ones: testbed.json's frozenClocks records them, and -SelfTest
+    # holds these two names to that record.
     'OutlookAI-Indexed'   = [ordered]@{ ComputerName = 'OAI-INDEXED'; Indexed = $true; Checkpoint = 'CP-24C-FROZEN-CLOCK'; Exchange = $false }
     'OutlookAI-Unindexed' = [ordered]@{ ComputerName = 'OAI-UNINDEXED'; Indexed = $false; Checkpoint = 'CP-18B-FROZEN-CLOCK'; Exchange = $false }
-    # The Exchange VM (2026-10-08): never frozen, never cloned; its resting checkpoint is the newest
+    # The Exchange VM: its clock runs, and it has no clone. Its resting checkpoint is the newest that
     # testbed.json's exchangeVm.checkpoints records, and -SelfTest holds the two equal.
     'OutlookAI-Exchange'  = [ordered]@{ ComputerName = 'OAI-EXCHANGE'; Indexed = $true; Checkpoint = 'CP-12-WINDOWS-UPDATED'; Exchange = $true }
 }
-# AND THEIR CLONES (2026-11-17): TestbedPool.ps1's indexed and unindexed pools. A clone is its
-# source copied at the source's frozen checkpoint - New-TestbedClone.ps1 - and rests on a checkpoint
-# of the same name, with the source's computer name, stores and settings, so its facts are its
-# source's: the same opt-in, the same filter, the same rendered settings, the same frozen record.
+# Their clones: TestbedPool.ps1's indexed and unindexed pools. A clone is its source copied at the source's
+# frozen checkpoint (New-TestbedClone.ps1) and rests on a checkpoint of the same name, with the source's
+# computer name, stores and settings. So its facts are its source's: the same opt-in, filter, rendered
+# settings and frozen record.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
-# THE GATE (Q195 (e)): the pause switch and the load limit, before the build and before a guest is taken.
+# The gate: the pause switch and the load limit, before the build and before a guest is taken.
 . (Join-Path $PSScriptRoot 'TestbedLoad.ps1')
-# WHAT A RUN LEAVES ON THIS HOST that its commit can make again, and how it goes (2026-12-26).
+# What a run leaves on this PC that its commit can make again, and how it goes.
 . (Join-Path $PSScriptRoot 'RunCopies.ps1')
-# THE COMMIT'S PACKAGES, staged once for every run, of both runners, that needs the same ones (2026-12-28).
+# The commit's packages, staged once for every run of both runners that needs the same ones.
 . (Join-Path $PSScriptRoot 'PackageFeedStore.ps1')
 # The list of install files, for the SDK's name and hash.
 . (Join-Path $PSScriptRoot 'TestbedMedia.ps1')
@@ -395,37 +489,36 @@ $GuestRoot = 'C:\OutlookAI-Q5'
 $GuestPayloadDir = 'C:\OutlookAI-Q5\g4-payload'
 $GuestRunsRoot = 'C:\OutlookAI-Q5\live-runs'
 $GuestSettingsPath = 'C:\OutlookAI-Q5\src\McpServer\OutlookAI.McpServer.Tests\live-fixtures\live-test-settings.json'
-# Where the guest's Windows Error Reporting writes a FULL dump of a crashing OUTLOOK.EXE (2026-10-04):
-# armed at every run by guest\Set-OutlookCrashDumps.ps1 - THIS checkout's copy, whatever commit is
-# tested, because the frozen checkpoints predate it - and fetched into dumps\ before the guest rests.
+# Where the guest's Windows Error Reporting writes a full dump of an OUTLOOK.EXE that crashes. Every run arms it
+# with guest\Set-OutlookCrashDumps.ps1, this checkout's copy whatever commit is tested, and fetches the dumps
+# into dumps\ before the guest rests.
 $GuestDumpDir = 'C:\OutlookAI-Q5\crash-dumps'
 $CrashDumpScript = 'Set-OutlookCrashDumps.ps1'
-# THE CLOCK HELD (240 (a), decided 2026-11-30): after every restore of a frozen checkpoint, the guest's
-# Windows stops setting its clock from the VM's hardware clock - which follows this host's real time -
-# through guest\Set-GuestClockHold.ps1, THIS checkout's copy, whatever commit is tested; and no tests run
-# when it did not take (Docs/live-tier-on-the-vm.md section 4.5c).
+# The clock held: after every restore of a frozen checkpoint guest\Set-GuestClockHold.ps1 stops the guest's Windows
+# from setting its clock by the VM's hardware clock, which follows this PC's real time. It is this checkout's copy,
+# whatever commit is tested, and no test runs when it did not take (Docs/live-tier-on-the-vm.md section 4.5c).
 $ClockHoldScript = 'Set-GuestClockHold.ps1'
-# WINDOWS' OWN UPDATES on the Exchange VM, the one test machine with internet (section 4.23): paused while tests run,
-# installed in the moment -UpdateWindows is. $UpdatesDueDays after the last one the summary says that it is time.
+# Windows' own updates on the Exchange VM, the one test machine with internet (section 4.23): paused while tests run,
+# installed by -UpdateWindows alone. $UpdatesDueDays after the last one the summary says that it is time.
 $WindowsUpdatesScript = 'Set-WindowsUpdates.ps1'
 $UpdateRounds = 8
 $UpdatesDueDays = 35
-# THE TEST ACCOUNT'S OFFLINE PERIOD there, "All" while tests run: months and days, as the guest's script prints the pair.
+# The test account's offline period there, "All" while tests run: months and days, as the guest's script prints the pair.
 $OfflinePeriodScript = 'Measure-OfflineWindow.ps1'
 $KeepsAllMail = '0,0'
-# These four are THIS checkout's on the guest, whatever commit is tested.
+# These four are this checkout's on the guest, whatever commit is tested.
 $OwnGuestScripts = @($CrashDumpScript, $ClockHoldScript, $WindowsUpdatesScript, $OfflinePeriodScript)
 # -WithoutAddIn: the key Install-OutlookAIAddIn.ps1 registers the add-in under, for the user Outlook runs as.
 $AddInRegistryKey = 'HKCU:\Software\Microsoft\Office\Outlook\Addins\OutlookAI'
-# The -SignatureSettings step (Q200 (a), Q201): the guest script that makes the setting before Outlook starts, the
-# variable that tells the suite which it made, and the one test such a run is narrowed to.
+# -SignatureSettings: the guest script that makes the setting before Outlook starts, the variable that tells the suite
+# which one it made, and what the names of its tests start with.
 $SignatureSettingsScript = 'Set-SignatureSettings.ps1'
 $SignatureSettingsVariable = 'OUTLOOKAI_LIVE_SIGNATURE_SETTINGS'
 $SignatureSettingsTest = 'LiveSignatureSettingsTests.SetBeforeOutlookStarted'
 # The two tests such a run is narrowed to, one a run: what Outlook inserts, or - with -SignatureDialog - its dialog.
 $SignatureInsertsTest = "$($SignatureSettingsTest)_WhatOutlookInserts"
 $SignatureDialogTest = "$($SignatureSettingsTest)_TheSignaturesDialog"
-# Its reading of Outlook's own Signatures dialog, in the guest task before the suite (Q156, 2026-11-18).
+# Its reading of Outlook's own Signatures dialog, in the guest task before the suite.
 $SignatureDialogScript = 'Measure-SignatureDialog.ps1'
 $SignatureDialogVariable = 'OUTLOOKAI_LIVE_SIGNATURE_DIALOG'
 # -SearchServiceRequests: the guest script that serves them, staged with the rest of the commit's guest scripts.
@@ -434,22 +527,18 @@ $SearchRequestsScript = 'Serve-SearchServiceRequests.ps1'
 $SearchRepairsScript = 'Set-SearchRepairTestState.ps1'
 $SignatureDialogReading = 'signature-dialog.json'
 $GuestScriptsArchive = 'GuestScripts.zip'
-# The SDK a run's commit installs when its guest lacks it, and the SDK its verification looks for:
-# Install-DotnetSdk.ps1 -Execute and -Verify, the commit's own copy, told all three below, so that
-# copy's defaults do not decide. The .NET 11 SDK since the code moved to .NET 11 (Q172,
-# 2026-11-18): every checkpoint this restores holds 11.0.100 - the frozen ones beside 10.0.401,
-# CP-10-SDK11 and its child CP-11-OFFICE-REARMED-2 beside 10.0.404 - so a run installs nothing.
-# Hashed on the host before every run.
+# The SDK a run's commit needs on its guest. The commit's own Install-DotnetSdk.ps1 is told what to install and what to
+# look for, so that its defaults do not decide. Every checkpoint this restores holds the .NET 11 SDK, so a run installs
+# nothing. The installer is hashed here before every run.
 $sdkItem = Get-TestbedMediaItem 'dotnet-sdk'
 $SdkInstallerName = $sdkItem.file
 $SdkSha512 = $sdkItem.sha512
 $SdkVersionPrefix = '11.'
 $FilterBase = 'Category=Live&Requires!=DelegateStore&Requires!=CachedExchange'
 $FilterUnindexedExtra = '&Requires!=SearchIndex'
-# The Exchange VM with its test account as the hub: LiveRunFilters.ExchangeTestAccount, read and write. From
-# 2026-11-17 to decision 206 (a) on 2026-11-18 it was narrowed to the tests that write nothing, because Office
-# there was past its grace and created no item (Docs/live-tier-on-the-vm.md section 4.4a); since decision
-# 220 (a) a run narrows itself so whenever it reads Office there past its grace (Read-OfficeLicence).
+# The Exchange VM with its test account as the hub: LiveRunFilters.ExchangeTestAccount, the tests that read and those
+# that write. Past Office's grace a run keeps to the ones that write nothing (Read-OfficeLicence;
+# Docs/live-tier-on-the-vm.md section 4.4a).
 $FilterExchange = 'Category=Live&Requires!=LocalSignatures&Requires!=DelegateStore&Requires!=GeneratedPopulation&Requires!=IdentityAccount&Requires!=ProbePopulation&Requires!=PstStore&Requires!=ConfirmedLeftover&Requires!=SharedMailbox'
 # The two runs in a mailbox that is not one of the user's own accounts (Docs/live-tier-on-the-vm.md section 4.21):
 # LiveRunFilters.SharedMailboxSeeds, in the VM's own Outlook profile, and LiveRunFilters.SharedMailboxProfile, in the
@@ -475,20 +564,17 @@ $LeaseReasonPrefix = 'Invoke-LiveTierOnGuest'
 $MinFreeGbForCheckpoint = 60
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; BUILD = 2; INFRA = 3; REFUSED = 4 }
 
-# Every program call goes through Invoke-NativeCommand, so that Windows PowerShell 5.1 cannot end
-# the script on a program's first stderr line (Q78). It is one of the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why;
-# so are this runner's Say, Stop-Refused and Format-Seconds, its run id, its TRX reader, its lease
-# decision and the guest task's exit code, which the build-VM runner and the trust-removal probe use too.
+# The helpers the scripts share. Every program call goes through Invoke-NativeCommand, because Windows PowerShell 5.1
+# would otherwise end the script on a program's first line on stderr.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # =============================================================================================
-# PURE DECISIONS. No Hyper-V, no git, no guest. -SelfTest pins them.
+# Pure decisions: no Hyper-V, no git, no guest. -SelfTest holds them.
 # =============================================================================================
 
-# From when the guest's Application log is searched for an OUTLOOK.EXE crash: a minute before the suite
-# started BY THE GUEST'S CLOCK, which is what its events carry - the host's only when the guest's could not
-# be read. On a frozen guest the two differ by hours or days (Q130 (a)).
+# From when the guest's Application log is searched for an OUTLOOK.EXE crash: a minute before the suite started by the
+# guest's clock, which its events carry, and by this PC's only when the guest's could not be read. On a frozen guest the
+# two differ by days.
 function Get-CrashEventsSince {
     param([string] $GuestRunStartUtc, [DateTime] $HostRunStartUtc)
     $start = [DateTime]::SpecifyKind($HostRunStartUtc, [DateTimeKind]::Utc)
@@ -530,14 +616,12 @@ function Get-DumpHeadline {
     return $out.ToArray()
 }
 
-# Which dumps of a run are spare: a later dump of a crash whose earlier dump is kept. As name -> the name of
-# the one kept. One crash under a debugger leaves three full dumps of about 1 GB each: the debugger's at
-# the first chance, the debugger's at the second, and Windows Error Reporting's own. THE FIRST IS THE ONE WORTH
-# KEEPING (2026-12-26): it holds the process as it was at the fault, before any handler ran. The other two are the
-# same process seconds later, after Windows had unwound the fault: in the crash of run 20261216-050234 the first says
-# "access violation, WRITING 0x40008" with rbx 0x40000, the bad pointer itself, while both later ones say 0xC000041D
-# and hold another value in rbx. Their readings stay beside it, and say all that they add: which exception ended the
-# process, and when. A dump cannot be made again from the commit, so the one kept is never cleared with a run's copies.
+# Which dumps of a run are spare: a later dump of a crash whose earlier dump is kept, as name -> the name of the one
+# kept. Under a debugger one crash leaves several full dumps of about 1 GB each. The first is the one to keep: it holds
+# the process as it was at the fault, before any handler ran, and a later one holds the same process after Windows
+# unwound the fault, with other values in its registers. The readings of the later ones stay, and say what those add:
+# which exception ended the process, and when. A dump cannot be made again from the commit, so the one kept is never
+# cleared with a run's copies.
 # Spare only when all of this holds, so that no crash loses its only record: the same process, the same faulting
 # instruction in both readings, both fetched whole, and the spare one's reading written.
 function Select-SpareDump {
@@ -557,18 +641,18 @@ function Select-SpareDump {
     return $spare
 }
 
-# The dumps of a listing that were not on the guest when this run armed them, by name and size. The Exchange VM's
-# state is carried from run to run, so what an earlier run's crash left there is still in the folder: on 2026-12-28
-# two dumps of one run were counted as two crashes of the next, and 1.8 GB was copied and read a second time.
+# The dumps of a listing that were not on the guest when this run armed them, by name and size. The Exchange VM's state
+# is carried from run to run, so an earlier run's dumps are still in the folder. Without this they would be counted as
+# crashes of this run, and copied and read again.
 function Select-NewDump {
     param([object[]] $Found, [object[]] $Before)
     $there = @($Before | Where-Object { $_ } | ForEach-Object { "$($_.Name)|$($_.Bytes)" })
     return @($Found | Where-Object { $_ -and $there -notcontains "$($_.Name)|$($_.Bytes)" })
 }
 
-# The run's OUTLOOK.EXE crash count: the Application log's events, or the dumps WER wrote, whichever
-# says more - a dump is a crash even when its event was not found, and -1 (unreadable) stays -1 only
-# when no dump says otherwise.
+# How often OUTLOOK.EXE crashed in the run: the Application log's events or the dumps Windows Error Reporting wrote,
+# whichever says more, because a dump is a crash even when its event was not found. -1, unreadable, stays -1 only when no
+# dump says otherwise.
 function Merge-CrashCount {
     param([int] $Events, [object[]] $Dumps)
     $outlook = @($Dumps | Where-Object { $_ -and ([string]$_.Program) -ieq 'OUTLOOK.EXE' }).Count
@@ -584,12 +668,11 @@ function Get-AddInOffScript {
     return "`$k = '$Key'; if (-not (Test-Path -LiteralPath `$k)) { 'ADDIN-OFF none: no key' } else { `$was = (Get-ItemProperty -LiteralPath `$k).LoadBehavior; Set-ItemProperty -LiteralPath `$k -Name LoadBehavior -Value 0 -Type DWord; 'ADDIN-OFF {0} (was {1})' -f (Get-ItemProperty -LiteralPath `$k).LoadBehavior, `$was }"
 }
 
-# A SUITE THAT DOES NOT END (2026-12-29). Register-InteractiveTask.ps1 stops waiting at the run's limit and leaves the
-# work running. That day a test hung, its test host held VSTest's log open, and its guest stood another half hour
-# while the results were fetched in vain. So the suite's own processes are ended first: the test host and the OutlookAI
-# helpers, by name - never Outlook. dotnet test then sees its host gone, writes the TRX file of the tests that ended,
-# and ends with its task; when it does not within -Seconds, the task
-# is stopped and dotnet with it. Before that a picture of the screen (-Picture), and what stood there.
+# Ends a suite that reached the run's limit. Register-InteractiveTask.ps1 stops waiting then and leaves the work running,
+# and a hung test host holds VSTest's log open, so that the results cannot be fetched. So the suite's own processes are
+# ended first: the test host and the OutlookAI helpers, by name, never Outlook. dotnet test then sees its host gone,
+# writes the TRX file of the tests that ended, and ends with its task. When it does not within -Seconds, the task is
+# stopped and dotnet with it. Before all that it says what stood there and, with -Picture, takes a picture of the screen.
 # Session 0 text for the guest: only the picture needs session 1, through a task of its own. Pure.
 function Get-SuiteStopScript {
     param([string] $GuestRunDir, [bool] $Picture, [string] $TaskName = 'OutlookAI-Interactive', [string[]] $Names = @('testhost*', 'OutlookAI.*'), [int] $Seconds = 60)
@@ -633,11 +716,10 @@ function Get-HungTest {
     return " - it was in $($line.Groups[2].Value), since $($line.Groups[1].Value) by the guest's clock"
 }
 
-# The files of WER's own reports of an OUTLOOK.EXE crash that the guest copied beside the dumps -
-# "WERFILE <bytes> <file name>" lines among whatever else the call printed - as objects; each name is the
-# report folder's, a dot, and the file's. Kept since 2026-11-18: two crashes in mso40uiwin32client.dll that
-# day left an Application Error event and no LocalDumps dump, and only WER's report of a crash says which
-# way it went (runbook section 4.15).
+# The files of Windows Error Reporting's own reports of an OUTLOOK.EXE crash that the guest copied beside the dumps -
+# "WERFILE <bytes> <file name>" lines among whatever else the call printed - as objects; each name is the report folder's,
+# a dot, and the file's. A crash can leave an event and no dump, and then only this report says which way it went
+# (Docs/live-tier-on-the-vm.md section 4.15).
 function ConvertFrom-WerListing {
     param([string] $Text)
     foreach ($m in [regex]::Matches([string]$Text, '(?m)^WERFILE (\d+) (\S.*?)\s*$')) {
@@ -645,8 +727,8 @@ function ConvertFrom-WerListing {
     }
 }
 
-# What PREPARE does, by whether the start checkpoint is frozen (its time sync off, Q130 (a)). A frozen
-# start is verified, never restarted or rebuilt: either would leave the instant its data was built for.
+# What PREPARE does, by whether the start checkpoint is frozen (its time sync off). A frozen start is checked, never
+# restarted or rebuilt: either would leave the instant its data was built for.
 function Get-PrepareSteps {
     param([bool] $StartIsFrozen, [bool] $SkipHubReset, [string] $SignatureSettings = '')
     if ($StartIsFrozen -and $SignatureSettings) { return @('frozen-clock guard', "signature setting $SignatureSettings, before Outlook starts", 'Outlook NOT elevated') }
@@ -655,10 +737,9 @@ function Get-PrepareSteps {
     return @('restart', 'hub rebuild')
 }
 
-# The guest task's lines that read Outlook's own Signatures dialog after a -SignatureSettings step, before the
-# suite - what the dialog then lets a user change or delete (Q156, decided 2026-11-18) - and that tell the suite
-# where the reading is; '' without the step. The probe never stops the task: a missing reading fails the test that
-# needs it, and the probe's log says why.
+# The guest task's lines that read Outlook's own Signatures dialog before the suite, after a -SignatureSettings step, and
+# tell the suite where the reading is; '' without them. A reading that fails does not stop the task: the test that needs
+# it fails, and the probe's log says why.
 function Get-SignatureDialogLines {
     param([string] $SignatureSettings, [string] $GuestRoot, [string] $GuestRunDir, [bool] $Dialog = $true)
     if (-not $SignatureSettings -or -not $Dialog) { return '' }
@@ -669,11 +750,10 @@ function Get-SignatureDialogLines {
 }
 
 # Whether the guest's SDK checks have to run a second time, from a session of their own. Pure, on what
-# Install-DotnetSdk.ps1 -Execute printed. Its -Execute ends with the same four checks its -Verify makes, and until
-# 2026-12-28 every run made both: 24 to 101 s more of a guest held, by the day, for the same answer about files nothing had touched
-# since. What a second session can show that the first cannot is the PATH a fresh install wrote, which a session that
-# was open before it does not see - so it is asked when that call installed the SDK, or found dotnet by its folder
-# alone, or did not say. The runner's self-test holds both phrases to that script.
+# Install-DotnetSdk.ps1 -Execute printed. That call ends with the same four checks that -Verify makes, and making them
+# twice holds the guest 24 to 101 s longer. All that a second session can add is the PATH a fresh install wrote, which a
+# session opened before it does not see. So it is asked for when that call installed the SDK, found dotnet by its folder
+# alone, or did not say. -SelfTest holds the phrases to that script.
 function Test-SdkCheckNeedsNewSession([string] $ExecuteOutput) {
     return -not ($ExecuteOutput.Contains('VERDICT: TEST-READY') -and $ExecuteOutput.Contains('skipping the installer') -and $ExecuteOutput.Contains('(found via PATH)'))
 }
@@ -705,8 +785,8 @@ function New-FlatArchive([string[]] $Files, [string] $Path) {
 }
 
 # Why a run may not take the -SignatureSettings step, or '' when it may (or when it was not asked for). The step
-# writes settings Outlook reads when it starts, so it runs only where Outlook starts once, after it - a frozen start
-# (Q130 (a)) - and only where the checkpoint restored at REST takes the setting away again.
+# writes settings Outlook reads when it starts, so it runs only where Outlook starts once, after it - a frozen start -
+# and only where the checkpoint restored at REST takes the setting away again.
 function Get-SignatureSettingsRefusal {
     param([string] $Scenario, [bool] $Exchange, [bool] $StartIsFrozen, [string] $GreenCheckpoint, [string] $Override, [bool] $Dialog = $false)
     if (-not $Scenario) {
@@ -901,7 +981,7 @@ function Get-RunLabel {
 
 # What Hyper-V said of a guest - '' or why the run cannot have it - kept for the run in $Kept, since neither the
 # guest nor its checkpoints change while a run waits. A question that failed said nothing: it is not kept, and the
-# next turn asks again (2026-12-28, TestbedPool.ps1's Invoke-TestbedQuestion says what happened).
+# next turn asks again.
 function Get-KeptRefusal {
     param([System.Collections.IDictionary] $Kept, [string] $Name, [scriptblock] $Ask)
     if (-not $Kept.Contains($Name)) {
@@ -919,7 +999,7 @@ function Get-NoGuestLeft {
 }
 # Whether a waiting run says what it waits for: when that changes - while the gate holds it back at most once a
 # minute, since its figures move on every turn - and every ten minutes when it does not, so that a run that waits for
-# something that cannot come shows in its log (2026-12-28).
+# something that cannot come shows in its log.
 function Test-WaitLineDue {
     param([string] $Text, [string] $LastText, [DateTime] $LastAt, [bool] $Gated, [DateTime] $Now = (Get-Date))
     $seconds = ($Now - $LastAt).TotalSeconds
@@ -927,8 +1007,8 @@ function Test-WaitLineDue {
     return ($Text -ne $LastText -and (-not $Gated -or $seconds -ge 60))
 }
 
-# How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is
-# named - restored, restarted and its data files set aside.
+# How the Exchange VM's run begins: carried forward from its last run, or - only when a checkpoint is named - restored,
+# restarted and its data files set aside. -SharedMailboxName and -EarlierPolicy make a second Outlook profile on the way.
 function Get-ExchangeStartPlan {
     param([bool] $CheckpointNamed, [string] $MakeProfile = '', [bool] $UpdateWindows = $false)
     $pause = 'pause Windows'' own updates'
@@ -1044,10 +1124,10 @@ function Format-OfflinePeriodLine($Period) {
     return "period     the test account kept all its mail during the run, which its searches need; $own $back"
 }
 
-# What a start of Outlook by guest\Start-OutlookUnelevated.ps1 reports about Office's activation wizard -
-# the modal nag a guest past Office's activation grace raises at every start with a window (Testbed/
-# MEDIA.md, "The licence clocks"). The starter closes it and prints 'ACTIVATION-WIZARD-DISMISSALS <n>';
-# an older starter prints nothing, which reads as not reported, never as zero.
+# What a start of Outlook by guest\Start-OutlookUnelevated.ps1 reports about Office's activation wizard - the modal nag a
+# guest past Office's activation grace raises at every start with a window (Testbed/MEDIA.md, "The licence clocks"). The
+# starter closes it and prints 'ACTIVATION-WIZARD-DISMISSALS <n>'. Without that line it reads as not reported, never as
+# zero.
 function Get-OutlookStartFacts {
     param([string] $Output, [string] $Profile)
     $m = [regex]::Match([string]$Output, 'ACTIVATION-WIZARD-DISMISSALS (\d+)')
@@ -1065,13 +1145,12 @@ function Format-OutlookStartLine {
     return "outlook    started by this run, NOT elevated, on profile '$($Facts['profile'])'; $wizard"
 }
 
-# OFFICE'S LICENCE ON THE EXCHANGE VM (decision 220 (a), 2026-12-15). Its Office is never activated, and
-# past the grace Outlook there creates no item through its object model, so every write test fails at its
-# first item (Docs/live-tier-on-the-vm.md section 4.4a). So a run there reads the licence before the
-# suite, shows the grace left in its summary, and past the grace keeps to the tests that write nothing.
-# The query is Testbed/MEDIA.md's: filtered in the query, by Office's application id and a product key.
-# It can return no row while the licensing service starts, so the guest asks again for a minute, and no
-# row at all reads as NOT READ - never as past the grace, and never as fine.
+# Office's licence on the Exchange VM. Its Office is never activated, and past the grace Outlook there creates no item
+# through its object model, so every write test fails at its first item (Docs/live-tier-on-the-vm.md section 4.4a). So a
+# run there reads the licence before the suite, shows the grace left in its summary, and past the grace keeps to the tests
+# that write nothing. The query is Testbed/MEDIA.md's, by Office's application id and a product key. It can return no row
+# while the licensing service starts, so the guest asks again for a minute, and no row at all reads as not read: never as
+# past the grace, and never as fine.
 $OfficeApplicationId = '0ff1ce15-a989-479d-af46-f275c6370663'
 $WritesNothingClause = 'Writes=Nothing'
 
@@ -1216,9 +1295,9 @@ function ConvertTo-LedgerLine {
     return ($entry | ConvertTo-Json -Compress -Depth 4)
 }
 
-# The markers the next run may sweep by: every earlier run the ledger holds, newest first - one that ended
-# clean too, because a sweep of before 2026-12-28 saw only the VM's own copy of the mailbox, and the server
-# can hold a leftover that copy does not show.
+# The markers the next run may sweep by: every earlier run the ledger holds, newest first. One that ended clean is in it
+# too: its sweep may have seen only the VM's own copy of the mailbox, and the server can hold an item that copy does not
+# show.
 function Get-PriorRunMarkers {
     param([string[]] $LedgerLines, [string] $Current)
     $started = New-Object System.Collections.Generic.List[string]
@@ -1234,7 +1313,11 @@ function Get-PriorRunMarkers {
     return $started.ToArray()
 }
 
-# console.txt as text: one '*>' of dotnet test's output, which is UTF-16LE with its BOM, or UTF-8. Pure.
+# console.txt as text. One '*>' of dotnet test's output is UTF-16LE with its BOM, and is read as that. A file that also
+# gets lines from Add-Content, in the ANSI code page, and output from '*>>', in UTF-16LE without a BOM, holds two
+# encodings at once: read as UTF-8 it has a NUL between every two letters of the suite's lines, and no expression below
+# matches one. So a file without a BOM loses every NUL byte and is read as UTF-8, which leaves every ASCII character of
+# either encoding as it was - the only characters the readers match. Pure.
 function ConvertFrom-ConsoleBytes {
     param([byte[]] $Bytes)
     if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return '' }
@@ -1252,7 +1335,7 @@ function ConvertFrom-ConsoleBytes {
 #                   ArtifactSweepPlan.Announce), or $null when no store reported;
 #   Tripwire      - the failures the last "[tripwire] post-run census in ..." line reported, or $null
 #                   when the census never reported;
-# and the artifact ledger's (stream K2, question 9 (a); LiveArtifactSweep and LedgerSweepTally):
+# and the artifact ledger's (LiveArtifactSweep and LedgerSweepTally):
 #   LedgerSwept   - whether a ledger sweep reported a store ("ledger sweep[<store>] <stage>: N looked up
 #                   by EntryID, F found, M removed, R refused, K still in the store");
 #   LedgerLeft    - the most items any such line said were still open by their EntryID, or $null;
@@ -1314,15 +1397,15 @@ function Read-ConsoleFacts {
     }
 }
 
-# How many items a console fact holds: 0 for $null - a fact an older reader did not have, which @() would count as
-# one item - and the count of anything else. Pure.
+# How many items a console fact holds: 0 for $null, which @() would count as one item, and the count of anything else.
+# Pure.
 function Get-FactCount {
     param($Value)
     if ($null -eq $Value) { return 0 }
     return @($Value).Count
 }
 
-# Whether zero tagged artifacts is PROVEN, and the summary's words for it (stream K2, question 9 (a)). Pure.
+# Whether zero tagged artifacts is proven, and the summary's words for it. Pure.
 # The folders' sweep must have run with nothing left in any store. On a commit that has the artifact ledger
 # ($HasLedger), so must the ledger's: every item the run recorded by its EntryID looked up and none still open,
 # no refusal of it, and after an OUTLOOK.EXE that ended unexpectedly - or a crash the runner counted, which the
@@ -1347,12 +1430,9 @@ function Get-ArtifactProof {
     return (New-Proof $true $text)
 }
 
-# The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite
-# is INFRA; once the suite ran, the TRX file and the safety proofs decide - and every proof can only
-# FAIL a run, never pass one.
-# 240 (a): what guest\Set-GuestClockHold.ps1 -Execute said, judged - Held, and Text: the state it read back,
-# or why the clock is not held - a call that failed, no state reported, periodic time adjustment still off
-# or at another rate than the normal one, or the script's exit not 0.
+# What guest\Set-GuestClockHold.ps1 -Execute said, judged - Held, and Text: the state it read back, or why the clock is
+# not held - a call that failed, no state reported, periodic time adjustment still off or at another rate than the
+# normal one, or the script's exit not 0.
 function Get-ClockHoldVerdict {
     param([string] $Output)
     $failed = [regex]::Match([string]$Output, 'CLOCK-HOLD-FAILED ([^\r\n]+)')
@@ -1372,16 +1452,18 @@ function Get-ClockHoldVerdict {
     return [pscustomobject]@{ Held = $true; Text = "Windows' hourly check of the clock against the VM's hardware clock is off ($state, the normal rate)" }
 }
 
+# The verdict, from what came back. A stage that broke is BUILD; a run that never reached the suite is INFRA; once the
+# suite ran, the TRX file and the safety proofs decide, and a proof can only fail a run, never pass one.
 function Get-LiveVerdict {
     param(
-        [string] $Stage,        # 'BUILD' / 'INFRA' / 'REFUSED' when the run stopped before the suite finished, else ''
+        [string] $Stage, # 'BUILD' / 'INFRA' / 'REFUSED' when the run stopped before the suite finished, else ''
         [string] $StageWhy,
-        [object] $Trx,          # ConvertFrom-TrxText's result, or $null
-        [object] $Console,      # Read-ConsoleFacts's result, or $null
-        [int]    $Crashes,      # OUTLOOK.EXE crash events during the run; -1 when they could not be read
-        [object] $SuiteExit,    # dotnet test's exit code, or $null when unknown
-        [bool]   $Narrowed,     # -Filter or -FilterSuffix was given
-        [bool]   $HasLedger = $false  # the commit under test has the artifact ledger (stream K2, question 9 (a))
+        [object] $Trx, # ConvertFrom-TrxText's result, or $null
+        [object] $Console, # Read-ConsoleFacts's result, or $null
+        [int]    $Crashes, # OUTLOOK.EXE crash events during the run; -1 when they could not be read
+        [object] $SuiteExit, # dotnet test's exit code, or $null when unknown
+        [bool]   $Narrowed, # -Filter or -FilterSuffix was given
+        [bool]   $HasLedger = $false # the commit under test has the artifact ledger
     )
     if ($Stage -eq 'BUILD') { return [pscustomobject]@{ Verdict = 'BUILD'; Why = $StageWhy } }
     if ($Stage -eq 'REFUSED') { return [pscustomobject]@{ Verdict = 'REFUSED'; Why = $StageWhy } }
@@ -1414,12 +1496,11 @@ function Get-LiveVerdict {
     return [pscustomobject]@{ Verdict = 'PASS'; Why = '' }
 }
 
-# HOW MANY OF THE PASSED TESTS DID THEIR WORK (2026-12-28). A test that has nothing to do in this run - a
-# measurement that runs only when it is selected alone, a check whose subject this machine lacks - says NOT RUN or
-# PROVED NOTHING, and passes. That is known and allowed and no part of the verdict, but a whole tier of that day read
-# "203 passed" while 53 had not run and 6 had proved nothing. xunit 2 cannot skip a test while it runs (its own
-# documentation gives that to version 3), and a test that proved nothing may have checked something else first, so
-# the runner reads the lines instead. A passed test that wrote neither counts as one that did its work. Pure.
+# How many of the passed tests did their work. A test that has nothing to do in this run - a measurement that runs only
+# when it is selected alone, a check whose subject this machine lacks - says NOT RUN or PROVED NOTHING, and passes. That
+# is allowed and no part of the verdict, but "passed" alone would hide it. xunit 2 cannot skip a test while it runs, and a
+# test that proved nothing may have checked something else first, so the runner reads the lines instead. A passed test
+# that wrote neither counts as one that did its work. Pure.
 function Get-SuiteWork {
     param([object] $Trx)
     $notRun = @(); $proved = @(); $passed = 0
@@ -1475,7 +1556,7 @@ function Format-SuiteWorkLines {
     return $lines
 }
 
-# summary.json. EVERY LIST IS A JSON ARRAY AT EVERY LENGTH (Invoke-TestsOnBuildVm.ps1 says why).
+# summary.json. Every list is a JSON array at every length (Invoke-TestsOnBuildVm.ps1 says why).
 function New-LiveRunSummary {
     param(
         [string] $RunId,
@@ -1536,12 +1617,10 @@ function New-LiveRunSummary {
     }
 }
 
-# THE GUEST'S CLOCK AROUND EVERY GUEST CALL (stream K, 2026-11-18). In two Q149 measurement runs on a
-# frozen-clock guest, the guest's wall clock jumped about two hours forward during the suite, and a wait
-# of 9000 s or 7200 s ran out after 35 to 40 minutes of real time. The cause is not established. So every
-# guest call reads the guest's UTC time and time zone as its first and its last act, and the run sets
-# them beside this host's clock: a line a call in guest-clock.log, and a warning in run.log and
-# summary.txt when the two clocks ran more than this many seconds apart over a call, or the zone changed.
+# The guest's clock around every guest call. A guest's clock that jumps during the suite makes its waits run out early.
+# So every guest call reads the guest's UTC time and time zone as its first and its last act, and the run sets them
+# beside this host's clock: a line a call in guest-clock.log, and a warning in run.log and summary.txt when the two
+# clocks ran more than this many seconds apart over a call, or the zone changed.
 $GuestClockToleranceSeconds = 60
 
 # The guest's two readings in a guest call's output - the lines GUEST-CLOCK-BEFORE and GUEST-CLOCK-AFTER,
@@ -1703,7 +1782,7 @@ function Invoke-SelfTest {
     $settingsScript = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$SignatureSettingsScript"))
     Assert-SelfTestEqual 'the guest script takes the same scenarios' $true ($settingsScript.Contains("[ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] `$Scenario") -and $runner.Contains("[ValidateSet('GroupPolicy', 'Preference', 'PreferenceNoOwnNew', 'NoSetting')] [string] `$SignatureSettings"))
     Assert-SelfTestEqual 'and the same value kinds, with the same default' $true ($settingsScript.Contains("[ValidateSet('ExpandString', 'String')] [string] `$ValueKind = 'ExpandString'") -and $runner.Contains("[ValidateSet('ExpandString', 'String')] [string] `$SignatureValueKind = 'ExpandString'") -and $runner.Contains("-Scenario `$SignatureSettings -ValueKind `$SignatureValueKind -Execute"))
-    # The LAST of each: the run's own code comes after this self-test, which names both.
+    # The last of each: the run's own code comes after this self-test, which names both.
     $stepAt = $runner.LastIndexOf("Invoke-Guest 'signature-settings'")
     $frozenStartAt = $runner.LastIndexOf("-Profile '`$TierProfileName'; ")
     Assert-SelfTestEqual 'the setting is made before the frozen start''s Outlook starts' $true ($stepAt -gt 0 -and $frozenStartAt -gt $stepAt)
@@ -1946,7 +2025,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'whether a guest is free is its lease file, read before Hyper-V is asked anything about it' $true ($at['$held = Get-TestbedLease -VMName $guest.Name'] -gt $at['$ahead = Get-TestbedQueueTurn'] -and $at['$held = Get-TestbedLease -VMName $guest.Name'] -lt $at['-Ask { Get-GuestRunRefusal $guest }'])
     Assert-SelfTestEqual 'and what does not change in a run - its checkpoints - is asked once a run; its memory is the gate''s budget, at the start (236 (d))' $true ($runCode.Contains('$refusal = Get-KeptRefusal -Kept $refusals -Name $guest.Name') -and -not $runCode.Contains('MemoryStartup') -and -not $runCode.Contains('Test-HostHasRoom'))
     Assert-SelfTestEqual 'between passes it sleeps on the testbed''s files, and leaves the queue on every path' $true ($at['[void](Wait-TestbedChange)'] -gt $at['$holder = Request-GuestLease $guest.Name 60'] -and $at['finally { Exit-TestbedQueue $ticket; if ($null -ne $waitingSince) { Remove-TestbedWaiting } }'] -gt $at['[void](Wait-TestbedChange)'])
-    # A guest Hyper-V refuses, and a question it does not answer (2026-12-28).
+    # A guest that Hyper-V refuses, and a question it does not answer.
     $kept = @{}
     $asked = @{ Count = 0; Fail = 1 }
     $askGuest = { $asked.Count++; if ($asked.Count -le $asked.Fail) { throw 'the RPC server is unavailable' }; '' }
@@ -1969,7 +2048,7 @@ function Invoke-SelfTest {
     $due = { param([string] $text, [int] $secondsAgo, [bool] $gated) Test-WaitLineDue -Text $text -LastText 'leased' -LastAt $noon.AddSeconds(-$secondsAgo) -Gated $gated -Now $noon }
     Assert-SelfTestEqual 'a waiting run says it when what it waits for changes, under the gate once a minute' 'True|False|True' "$(& $due 'free' 5 $false)|$(& $due '91 % busy' 59 $true)|$(& $due '91 % busy' 60 $true)"
     Assert-SelfTestEqual 'and every ten minutes when nothing changes' 'False|False|True' "$(& $due 'leased' 60 $false)|$(& $due 'leased' 599 $false)|$(& $due 'leased' 600 $false)"
-    # A session whose opening fails is opened again, and no command is ever repeated (2026-12-28): the guest stood in for.
+    # A session whose opening fails is opened again, and no command is ever repeated. The guest is stood in for.
     & {
         $TestbedConnectPauseSeconds = 0
         $TestbedRefusedPauseSeconds = 0
@@ -2010,7 +2089,7 @@ function Invoke-SelfTest {
         }
     }
     Assert-SelfTestEqual 'every session opens there: no other script of the host opens one, but the maker of a VM, which asks every 20 s until Windows is installed' 'New-TestbedVm.ps1 Invoke-Command, TestbedPool.ps1 New-PSSession' (@($openers | Sort-Object) -join ', ')
-    # What the guest holds once the tests are done, fetched again when a connection fails (2026-12-28).
+    # What the guest holds once the tests are done, fetched again when a connection fails.
     $fetchScratch = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-fetch-selftest-' + [guid]::NewGuid().ToString('N'))
     $script:TestbedLeaseDirectoryOverride = $fetchScratch
     try {
@@ -2047,7 +2126,7 @@ function Invoke-SelfTest {
     Assert-SelfTestTrue 'the results come back that way, on a lease of half an hour, and so do the crash events' ($fetchPart.IndexOf('Use-Lease 30') -gt 0 -and $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -gt $fetchPart.IndexOf('Use-Lease 30') -and $fetchPart.IndexOf('-Work { Copy-RunResults }') -gt $fetchPart.IndexOf('Invoke-WhileLeased -VMName') -and $runCode.Contains("-Work { Invoke-Guest 'crash-events' `$crashEvents 300 -Session0 }"))
     $retriedPart = $fetchPart.Substring($fetchPart.IndexOf('Invoke-WhileLeased -VMName'), $fetchPart.IndexOf('# VSTest''s logs decide nothing') - $fetchPart.IndexOf('Invoke-WhileLeased -VMName'))
     Assert-SelfTestTrue 'VSTest''s logs get one try outside of it, whose failure is said and ends nothing' (-not $retriedPart.Contains('$guestRunDir\diag') -and $fetchPart.Contains('-GuestPath "$guestRunDir\diag"') -and $fetchPart.Contains('catch { Say "VSTest''s logs did not all come back'))
-    # A suite that does not end: its own processes are ended before the fetch, and a file still in use stops no fetch (2026-12-29).
+    # A suite that does not end: its own processes are ended before the fetch, and a file still in use stops no fetch.
     $mark = 'oai' + [guid]::NewGuid().ToString('N').Substring(0, 10)
     $stopScratch = Join-Path ([System.IO.Path]::GetTempPath()) "$mark-stop-selftest"
     New-Item -ItemType Directory -Force -Path $stopScratch | Out-Null
@@ -2399,9 +2478,8 @@ STACK      the faulting thread
     $hl = @(Get-DumpHeadline $sample 2)
     Assert-SelfTestEqual 'the headline: the exception, where, how - and the top frames, no more than asked' @('access violation', 'wwlib.dll+0x7BA1A', 'READING', '00  wwlib.dll+0x7BA1A', '01  combase.dll!CoTaskMemFree+0x10', '5') @($hl[0].Substring(11, 16), $hl[1].Substring(23, 17), $hl[2].Substring(0, 7), $hl[3].Substring(0, 21), $hl[4], $hl.Count)
     Assert-SelfTestEqual 'a report with no exception has no headline' 0 @(Get-DumpHeadline 'DUMP x').Count
-    # Searched in the run's code alone: in the whole file the first of each text is in this check itself,
-    # and there they stood in the right order whatever the run did - a check that could not fail
-    # (found 2026-11-18).
+    # Searched in the run's code alone. This check holds each text too, in the right order, so over the whole file it
+    # could not fail.
     $fetchAt = $runCode.IndexOf('if ($suiteStarted) { Save-CrashDumps }')
     Assert-SelfTestEqual 'the dumps are fetched before the guest rests - the restore wipes them' $true ($fetchAt -gt 0 -and $fetchAt -lt $runCode.IndexOf('Restore-Guest $restOn'))
 
@@ -2621,7 +2699,7 @@ if ($filterDecision.Refusal) { Stop-Refused $filterDecision.Refusal }
 $runFilter = $filterDecision.Filter
 $narrowed = $filterDecision.Narrowed -or [bool]$SharedMailboxSeeds -or [bool]$SharedMailboxName -or [bool]$EarlierPolicy
 if ($RestOnGreen -and -not $GreenCheckpoint) { Stop-Refused '-RestOnGreen needs -GreenCheckpoint.' }
-# The Exchange VM carries its state forward unless a checkpoint is named (see the header) - read before
+# The Exchange VM carries its state forward unless a checkpoint is named (the help says why) - read before
 # Use-Guest gives either checkpoint its default.
 $exchangeCarry = [bool]$facts.Exchange -and -not $Checkpoint
 $exchangeRestCarry = [bool]$facts.Exchange -and -not $RestingCheckpoint
@@ -2642,9 +2720,8 @@ function Get-GuestRunRefusal([object] $Guest) {
     if ($GreenCheckpoint -and $checkpoints -contains $GreenCheckpoint) { return "$($Guest.Name) already has a checkpoint named '$GreenCheckpoint'." }
     return ''
 }
-# The guest this run uses from here on, its checkpoints, and whether its start is FROZEN: a
-# checkpoint whose time sync is off (Q130 (a)), the setting travelling with the checkpoint. A checkpoint
-# whose setting cannot be read stops the run: until 2026-12-28 it counted as not frozen.
+# The guest this run uses from here on, its checkpoints, and whether its start is frozen: a checkpoint whose time sync
+# is off, a setting that travels with the checkpoint. A checkpoint whose setting cannot be read stops the run.
 function Use-Guest([object] $Guest) {
     $script:facts = $Guest
     if (-not $script:Checkpoint) { $script:Checkpoint = $Guest.Checkpoint }
@@ -2664,7 +2741,7 @@ if (-not $Kind) {
     if ($exchangeCarry) { $startIsFrozen = $false }
     if ($startIsFrozen -and $RestOnGreen) { Stop-Refused "-RestOnGreen from the frozen checkpoint '$Checkpoint': a green checkpoint of this run would stand a run later than the frozen instant testbed.json records, and every later run would start there. Make a new frozen checkpoint with Set-GuestClockFrozen.ps1 and record it instead." }
 }
-# The add-in goes onto a frozen-clock Outlook guest only: a -Kind run's guest, taken later, is checked again once it is.
+# These switches work on a frozen-clock Outlook guest only. A -Kind run's guest, taken later, is checked again once it is.
 if ($SearchRepairs) { $SearchServiceRequests = $true }
 if ($SearchServiceRequests -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-SearchServiceRequests changes Windows Search on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint, which the run restores at its end.' }
 if ($WithoutAddIn -and ($facts.Exchange -or (-not $Kind -and -not $startIsFrozen))) { Stop-Refused '-WithoutAddIn turns the add-in off on a frozen-clock Outlook guest only: an Outlook guest or a clone, from its frozen checkpoint.' }
@@ -2692,20 +2769,21 @@ if (-not (Test-Path -LiteralPath $SdkInstallerPath)) { Stop-Refused "no SDK inst
 $sha = (@(Invoke-NativeCommand { & git -C $repo rev-parse --verify "$Ref^{commit}" 2>&1 }) | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') { Stop-Refused "git could not resolve '$Ref' to a commit in $repo - $sha" }
 $subject = (@(Invoke-NativeCommand { & git -C $repo log -1 --format=%s $sha 2>&1 }) | Out-String).Trim()
-# Stream K2, question 9 (a): whether the commit under test has the artifact ledger, whose sweep by EntryID PROVEN then
-# takes, and a whole run must show (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged as before.
+# Whether the commit under test has the artifact ledger. If it has, zero artifacts counts as proven only with the ledger's
+# sweep by EntryID, and a whole run must show that sweep (Get-ArtifactProof, Get-LiveVerdict). An older commit is judged
+# without it.
 Invoke-NativeCommand { & git -C $repo cat-file -e "${sha}:McpServer/OutlookAI.McpServer.Tests/T2/LiveArtifactLedger.cs" 2>&1 } | Out-Null
 $hasLedger = ($LASTEXITCODE -eq 0)
 $dirtyCount = 0
 if ($Ref -eq 'HEAD') { $dirtyCount = @(Invoke-NativeCommand { & git -C $repo status --porcelain 2>&1 } | Where-Object { $_ }).Count }
 if (-not $ResultsRoot) { $ResultsRoot = Join-Path $repo '.work\guest-live-runs' }
-# The run's own directory, claimed before anything is named after the run - its build tree, its folder
-# on the guest, its lease and its queue ticket: a run of the same commit on the same kind of guest
-# started in the same second gets -2, -3 ... (New-RunDirectory), and the name it gives is the run's.
+# The run's own directory, claimed before anything is named after the run - its build tree, its folder on the guest, its
+# lease and its queue ticket. A run of the same commit on the same kind of guest that started in the same second gets
+# -2, -3 and so on (New-RunDirectory), and the name it gets is the run's.
 $made = New-RunDirectory -Parent $ResultsRoot -RunId (New-RunId $started $sha (Get-RunLabel $facts.Name))
 $runId = $made.RunId
 $runDir = $made.Path
-# Held open until this process ends, so that no other run takes this one for over (RunCopies.ps1).
+# Held open until this process ends, so that no other run takes this one for a run that has ended (RunCopies.ps1).
 $runLock = Lock-RunFolder $runDir
 New-Item -ItemType Directory -Force -Path (Join-Path $runDir 'guest') | Out-Null
 $script:LogPath = Join-Path $runDir 'run.log'
@@ -2762,7 +2840,7 @@ $updatesReport = $null
 # The test account's offline period: the pair it had, and what became of it at the end - $null while it stands.
 $offlinePeriod = $null
 $fetched = $false
-# The Exchange VM's Office licence, read before the suite (decision 220 (a)), and whether it narrowed the run.
+# The Exchange VM's Office licence, read before the suite, and whether it narrowed the run.
 $officeLicence = $null
 $licenceNarrowed = $false
 $script:dumpsBefore = @()
@@ -2803,15 +2881,12 @@ function Request-GuestLease([string] $Name, [int] $Minutes) {
     }
     finally { $claim.Dispose() }
 }
-# The guest's Hyper-V id - asked once a run - its state and its heartbeat are TestbedPool.ps1's narrow
-# queries by the guest's name (stream W, 2026-11-18): Get-TestbedVmId, Get-TestbedVmState and
-# Wait-TestbedHeartbeat, every 2 s, which the trust-removal probe asks too.
-# ONE PowerShell Direct session for the run's own guest calls (stream W, 2026-11-18): every guest call
-# opened a session of its own, by the VM's name - nine in a run of one test class that morning.
-# Opened by the guest's id at the first call that needs it, and closed wherever the guest is restored
-# or restarted, which ends it. The scripts this runner starts - Copy-ToGuest.ps1 and the others - still
-# open their own. Every one of them opens through TestbedPool.ps1's Open-TestbedSession, again when an
-# opening fails (2026-12-28).
+# The guest's Hyper-V id - asked once a run - its state and its heartbeat are TestbedPool.ps1's narrow queries by the
+# guest's name: Get-TestbedVmId, Get-TestbedVmState and Wait-TestbedHeartbeat, every 2 s.
+# One PowerShell Direct session for the run's own guest calls. It is opened by the guest's id at the first call that needs
+# it, and closed wherever the guest is restored or restarted, which ends it. The scripts this runner starts, such as
+# Copy-ToGuest.ps1, open their own. All open through TestbedPool.ps1's Open-TestbedSession, which tries again when an
+# opening fails.
 $guestSession = $null
 function Close-GuestSession {
     if ($null -ne $script:guestSession) { try { Remove-PSSession -Session $script:guestSession -ErrorAction SilentlyContinue } catch { } }
@@ -2827,7 +2902,7 @@ function Get-GuestSession {
 # summary; each also a line in guest-clock.log, and a warning in run.log when the clock moved. A record
 # that cannot be written is said and passed over: it never fails the call.
 $guestClockRecords = New-Object System.Collections.Generic.List[object]
-# The clock held (THE CLOCK HELD): Get-ClockHoldVerdict's answer once a frozen guest is restored, else $null.
+# The clock held: Get-ClockHoldVerdict's answer once a frozen guest is restored, else $null.
 $clockHold = $null
 function Add-GuestClockRecord([string] $Call, [string] $Output, [DateTime] $HostBefore, [DateTime] $HostAfter) {
     try {
@@ -2839,9 +2914,9 @@ function Add-GuestClockRecord([string] $Call, [string] $Output, [DateTime] $Host
     }
     catch { Say "  (the guest's clock around '$Call' could not be recorded: $($_.Exception.Message))" }
 }
-# A checkpoint restored over the guest by TestbedPool.ps1's Restore-TestbedCheckpoint, which saves a
-# guest that runs first (2026-11-18), then the guest started and its heartbeat waited for. The restore
-# ends the run's guest session, so it is closed first.
+# A checkpoint restored over the guest by TestbedPool.ps1's Restore-TestbedCheckpoint, which saves a guest that runs
+# first, then the guest started and its heartbeat waited for. The restore ends the run's guest session, so it is closed
+# first.
 function Restore-Guest([string] $Name) {
     Close-GuestSession
     [void](Restore-TestbedCheckpoint -Name $facts.Name -Checkpoint $Name -Start)
@@ -2875,7 +2950,7 @@ $GuestCall = {
 # over PowerShell Direct for work that needs no desktop - both over the run's one session, each call
 # starting as a session of its own did: with no exit code left by the call before it, which
 # Get-TaskExit would read as this call's, and in the folder the session started in. Each also reads the
-# guest's clock and zone first and last, and this host's around it (THE GUEST'S CLOCK, above).
+# guest's clock and zone first and last, and this host's around it (Read-GuestClock).
 function Invoke-Guest([string] $Name, [string] $Script, [int] $TimeoutSeconds, [switch] $Session0) {
     Use-Lease ([int][Math]::Ceiling($TimeoutSeconds / 60) + 30)
     # The session first, so that this host's two readings of its clock hold the call and nothing more.
@@ -2975,9 +3050,9 @@ function Restore-OfflinePeriod {
     Restore-Guest $Checkpoint
     $script:offlinePeriod.Back = "came back with $Checkpoint, which was restored because putting it back failed: $why. The next run needs -Checkpoint"
 }
-# Session 0 work beside the run's other guest calls (2026-12-28): over a session of its own, since a session takes one
-# call at a time, and below normal priority there, so that the Outlook starting meanwhile gets the processors first.
-# Complete-GuestCall waits for it and gives what Invoke-Guest gives.
+# Session 0 work beside the run's other guest calls: over a session of its own, since a session takes one call at a time,
+# and below normal priority there, so that the Outlook starting meanwhile gets the processors first. Complete-GuestCall
+# waits for it and gives what Invoke-Guest gives.
 function Start-GuestCall([string] $Name, [string] $Script, [int] $TimeoutSeconds) {
     $session = Open-TestbedSession -VMId (Get-TestbedVmId $facts.Name) -Credential $credential -Say { param($line) Say $line }
     $before = [DateTime]::UtcNow
@@ -3016,17 +3091,16 @@ function Confirm-SuiteReady([string] $Output) {
 # The guest's own listing of its crash dumps, for ConvertFrom-DumpListing: at the arming, and again after the suite.
 function Get-DumpListCommand { return "Get-ChildItem -LiteralPath '$GuestDumpDir' -Filter '*.dmp' -File -ErrorAction SilentlyContinue | ForEach-Object { 'DUMP ' + `$_.Length + ' ' + `$_.Name }" }
 
-# The dumps WER wrote during the run, fetched into dumps\<guest>\ BEFORE the guest is restored - the
-# restore wipes them, where there is one. Waits, bounded, for WerFault.exe to finish writing first. Once per run; never throws.
+# The dumps WER wrote during the run, fetched into dumps\<guest>\ before the guest rests, because restoring a checkpoint
+# wipes them. Waits up to five minutes for WerFault.exe to finish writing first. Once a run; never throws.
 function Save-CrashDumps {
     if ($crashDumpState['fetched']) { return }
     $crashDumpState['fetched'] = $true
     try {
         # WER's own reports of an OUTLOOK.EXE crash written during the run - the machine's and each user's
         # queue and archive - copied beside the dumps with their report folder's name, each file listed as
-        # WERFILE (ConvertFrom-WerListing). On the test guests WER keeps only Report.wer in such a folder
-        # (measured 2026-11-18: telemetry is Required, so no dump goes with a report); a dump found there is
-        # copied too.
+        # WERFILE (ConvertFrom-WerListing). On the test guests WER keeps only Report.wer in such a folder: telemetry
+        # is set to Required there, so no dump goes with a report. A dump found there is copied too.
         $werSince = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc
         $werStage = @"
 `$cut = ([datetime]'$werSince').ToUniversalTime()
@@ -3098,8 +3172,8 @@ foreach (`$r in `$roots) {
 }
 
 try {
-    # ---- GATE (Q195 (e), TestbedLoad.ps1): the pause switch and the host's load, before the build puts
-    # this run's first load on the host. Waits holding nothing; a run the gate never lets through is INFRA.
+    # ---- GATE (TestbedLoad.ps1): the pause switch and the host's load, before the build puts this run's first load on
+    # the host. Waits holding nothing; a run the gate never lets through is INFRA.
     $t0 = Get-Date
     Say "gate: the pause switch, then the host's load over the last $TestbedLoadWindowSeconds s (Testbed/host/TestbedLoad.ps1)"
     $gate = Wait-TestbedGate -Run $runId -What "Invoke-LiveTierOnGuest run $runId, before its build" -TimeoutMinutes $LeaseWaitMinutes -Say { param($line) Say $line }
@@ -3124,7 +3198,7 @@ try {
         & (Join-Path $PSScriptRoot 'Publish-LiveTierPayload.ps1') -RepoRoot $tree -OutDir (Join-Path $runDir 'livetier') -Ref HEAD -SkipPackages -SdkInstallerPath $SdkInstallerPath -ExpectedSha512 $SdkSha512 *> (Join-Path $runDir 'publish-livetier.log')
         if ($LASTEXITCODE -ne 0) { throw "Publish-LiveTierPayload.ps1 failed ($LASTEXITCODE) - publish-livetier.log" }
         if ($installsAddIn) {
-            # The tested commit's add-in, built as a release is, with the Q81 guards: nothing of it reaches this host's Outlook.
+            # The tested commit's add-in, built as a release is, with the guards that keep it out of this host's Outlook.
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Publish-AddInPayload.ps1') -RepoRoot $tree -Ref HEAD -OutDir (Join-Path $runDir 'addin') -VstoRuntimePath $VstoRuntimePath *> (Join-Path $runDir 'publish-addin.log')
             if ($LASTEXITCODE -ne 0) { throw "Publish-AddInPayload.ps1 failed ($LASTEXITCODE) - publish-addin.log" }
@@ -3135,7 +3209,7 @@ try {
         $guestScripts = @(Get-ChildItem -LiteralPath (Join-Path $tree 'Testbed\guest') -File | Where-Object { $OwnGuestScripts -notcontains $_.Name } | ForEach-Object { $_.FullName })
         $guestScripts += @($OwnGuestScripts | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\guest\$_")) })
         # And the commit's Core window calls, NativeWindows.cs, which the guest scripts that look at windows compile
-        # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource; Q171 (c)).
+        # beside themselves (ScriptHelpers.ps1's Get-NativeWindowsSource).
         $nativeWindows = Join-Path $tree 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs'
         if (Test-Path -LiteralPath $nativeWindows) { $guestScripts += $nativeWindows }
         New-FlatArchive $guestScripts (Join-Path $runDir "payload\$GuestScriptsArchive")
@@ -3148,18 +3222,14 @@ try {
     $timings['build'] = Format-Seconds ((Get-Date) - $t0).TotalSeconds
     Say "built: payloads and settings ($($timings['build']))"
 
-    # ---- LEASE: wait, never take over. With -Kind, whichever guest of the kind is free: the source
-    # first, a clone only while the host has its startup memory and the reserve (TestbedPool.ps1).
-    # A run that waits asks Hyper-V nothing (2026-11-18, TestbedPool.ps1's banner): it holds a ticket
-    # in the testbed's queue and tries only the guests no earlier ticket wants; whether a guest is
-    # free is its lease file; Hyper-V is asked about a guest only once its lease is free - and the facts
-    # that do not change in a run, that it exists and its checkpoints, once a run: the answer is kept, a
-    # question that failed is asked again (Get-KeptRefusal, 2026-12-28), and a run that none of its guests
-    # can ever take ends there, refused, for it would hold up every run behind it. Every turn looks
-    # at the gate first, before its place in the queue, and a lease is taken only under the gate's
-    # claim, the VMs other runs took lately counted; a run told to wait lets the claim go
-    # (TestbedLoad.ps1). Between turns it sleeps until a lease, a lock's owner file, a ticket or the
-    # gate's switch changes, or 30 s pass.
+    # ---- LEASE: wait, never take over. With -Kind, whichever guest of the kind is free, the source first.
+    # A run that waits asks Hyper-V nothing: it holds a ticket in the testbed's queue and tries only the guests no earlier
+    # ticket wants, and whether a guest is free is its lease file. Hyper-V is asked about a guest only once its lease is
+    # free, and what does not change in a run - that it exists, and its checkpoints - once a run (Get-KeptRefusal). A run
+    # that none of its guests can ever take ends there, refused, because it would hold up every run behind it.
+    # Every turn looks at the gate first, before its place in the queue, and a lease is taken only under the gate's claim,
+    # with the VMs other runs just took counted in; a run told to wait lets the claim go (TestbedLoad.ps1). Between turns
+    # it sleeps until a lease, a lock's owner file, a ticket or the gate's switch changes, or 30 s pass.
     $t0 = Get-Date
     $deadline = (Get-Date).AddMinutes($LeaseWaitMinutes)
     $candidates = @($facts.Name)
@@ -3264,18 +3334,18 @@ try {
         }
         $o = Invoke-Guest 'scripts' "`$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath '$GuestPayloadDir\$GuestScriptsArchive' -DestinationPath '$GuestRoot' -Force; 'SCRIPTS-THERE'" 300 -Session0
         if ($o -notmatch 'SCRIPTS-THERE') { throw 'the guest scripts did not reach the guest - guest\scripts.log' }
-        # Before all else there: on 2026-12-30 an update began 7 s after the restore.
+        # Before all else there: an update can begin within seconds of the restore.
         if ($facts.Exchange) { Suspend-WindowsUpdates 'windows-updates-pause' }
-        # The clock held (THE CLOCK HELD, above), as soon as the script is on the guest after the restore: the
-        # check would come 38 to 54 minutes after it, and none of what follows sets the clock.
+        # The clock held, as soon as the script is on the guest after the restore: the check comes 38 to 54 minutes after
+        # it, and none of what follows sets the clock.
         if ($startIsFrozen) {
             $o = Invoke-Guest 'clock-hold' "& '$GuestRoot\$ClockHoldScript' -Execute; `"CLOCK-HOLD-EXIT `$LASTEXITCODE`"" 120 -Session0
             $clockHold = Get-ClockHoldVerdict $o
             if (-not $clockHold.Held) { throw "the guest's hourly clock check is still on - $($clockHold.Text) - and its clock would jump to today's date part-way through the run, so no tests run: guest\clock-hold.log" }
             Say "clock     held: $($clockHold.Text)"
         }
-        # What must not be running while the payload is swapped. The Exchange VM's Outlook stays up: its
-        # resting checkpoint holds it signed in, and it uses nothing the swap replaces.
+        # What must not be running while the payload is swapped. The Exchange VM's Outlook may stay up: it uses nothing the
+        # swap replaces.
         $swapGuard = 'OUTLOOK,OutlookAI.RemediationTools,OutlookAI.McpServer,OutlookAI.ComHost,testhost,dotnet'
         if ($facts.Exchange) { $swapGuard = 'OutlookAI.RemediationTools,OutlookAI.McpServer,OutlookAI.ComHost,testhost,dotnet' }
         $swap = @"
@@ -3378,8 +3448,8 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 Say "profile    ${makeProfile}: made, and its one account ($($secondProfile.Account)) signed in on it"
                 Restart-RunGuest 'restart-signed-in'
                 if ($SharedMailboxName) {
-                    # Outlook ran for half a minute with the account, and what it had fetched by then lacked folders of the
-                    # other mailbox for good, twice (2026-12-29 and 30); a data file made anew had them all, 7 of 7.
+                    # Outlook ran for half a minute with the account, and what it fetched by then can lack folders of the
+                    # other mailbox for good. A data file made anew has them all.
                     Reset-GuestDataFiles 'reset-ost-signed-in'
                     $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario NoSetting -OutlookProfile '$SharedProfileName' -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
                     if ($o -notmatch 'VERDICT: SET' -or $o -notmatch 'SIGNATURE-SETTINGS-EXIT 0') { throw 'the account''s two default signatures were not made before Outlook started - guest\signature-settings.log' }
@@ -3443,8 +3513,8 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
             # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
             & (Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1') -VMName $facts.Name -Mode Preflight -RepoRoot $CredentialRepoRoot @preflightAccount *> (Join-Path $runDir 'preflight.log')
             if ($LASTEXITCODE -ne 0) { throw "Invoke-ExchangeSignIn.ps1 -Mode Preflight did not pass (exit $LASTEXITCODE) - preflight.log: no network, Defender's signatures, or an account no longer signed in (-Mode Reauth -Account <address>)" }
-            # Office's licence (decision 220 (a)): the grace left goes into the summary, and past the grace the run
-            # keeps to the tests that write nothing - Outlook there then creates no item, and every write test fails.
+            # Office's licence: the grace left goes into the summary, and past the grace the run keeps to the tests that
+            # write nothing, because Outlook there then creates no item.
             $o = Invoke-Guest 'office-licence' (Get-OfficeLicenceScript $OfficeApplicationId) 300 -Session0
             $officeLicence = Read-OfficeLicence $o ([DateTime]::UtcNow)
             $licenceFilter = Get-OfficeLicenceFilter $runFilter $officeLicence
@@ -3475,17 +3545,16 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
                 $addInState = "the tested commit's, $($sha.Substring(0, 12)), installed over the checkpoint's (ADDIN-READY)"
             }
             if ($SignatureSettings) {
-                # Q200 (a), Q201: the setting, its test signatures and the hub's own defaults, made elevated while
-                # Outlook is closed - Outlook reads them when it starts, just below. The restore at REST undoes them.
+                # The setting, its test signatures and the hub's own defaults, made elevated while Outlook is closed:
+                # Outlook reads them when it starts, just below. The restore at REST undoes them.
                 $o = Invoke-Guest 'signature-settings' "& '$GuestRoot\$SignatureSettingsScript' -Scenario $SignatureSettings -ValueKind $SignatureValueKind -Execute; `"SIGNATURE-SETTINGS-EXIT `$LASTEXITCODE`"" 900 -Session0
                 $signatureSettingsState['set'] = ($o -match 'VERDICT: SET' -and $o -match 'SIGNATURE-SETTINGS-EXIT 0')
                 if (-not $signatureSettingsState['set']) { throw "the signature setting $SignatureSettings was not made before Outlook started - guest\signature-settings.log" }
                 Say "signature  $SignatureSettings made before Outlook starts, its values $($SignatureValueKind): the setting, its test signatures and the hub's own defaults (guest\signature-settings.log)"
             }
             if ($WithoutAddIn) {
-                # A run without OutlookAI's own add-in (2026-11-18): its LoadBehavior 0 for this run, in the session
-                # Outlook runs in and before it starts, so no Outlook of the run loads it. The restore at REST puts the
-                # checkpoint's value back.
+                # OutlookAI's own add-in off: LoadBehavior 0 for this run, in the session Outlook runs in and before it
+                # starts, so that no Outlook of the run loads it. The restore at REST puts the checkpoint's value back.
                 Disable-GuestAddIn
             }
             if ($SearchServiceRequests) {
@@ -3546,7 +3615,7 @@ if (Test-Path -Path (Join-Path `$env:ProgramFiles 'dotnet\sdk\$SdkVersionPrefix*
         # The ledger read again: this run may have waited for the guest behind another, which wrote its marker since.
         if (Test-Path -LiteralPath $ledgerPath) { $priorMarkers = @(Get-PriorRunMarkers @(Get-Content -LiteralPath $ledgerPath) $runMarker) }
         $markerLines = "`$env:OUTLOOKAI_LIVE_RUN_MARKER = '$runMarker'`r`n`$env:OUTLOOKAI_LIVE_PRIOR_RUN_MARKERS = '$($priorMarkers -join ',')'`r`n"
-        # Recorded BEFORE the suite starts: a run that dies half-way still leaves its marker for the next one.
+        # Recorded before the suite starts: a run that dies half-way still leaves its marker for the next one.
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'started' $null ([DateTime]::UtcNow)) -Encoding UTF8
     }
     $liveScript = @"
@@ -3558,9 +3627,9 @@ $($dialogLines)Set-Location '$GuestRoot\src'
 exit `$LASTEXITCODE
 "@
     $runStartUtc = [DateTime]::UtcNow
-    # The GUEST's clock at the start, for the crash events below, which carry the guest's time: on a
-    # frozen guest (Q130 (a)) the host's clock is hours or days ahead of it, and filtering the guest's
-    # Application log from the host's time found no crash at all (measured 2026-10-03).
+    # The guest's clock at the start, for the crash events below, which carry the guest's time. On a frozen guest the
+    # host's clock is days ahead of it, and a search of the guest's Application log from the host's time would find no
+    # crash at all.
     $guestRunStartUtc = ''
     try { $guestRunStartUtc = [string](Invoke-Command -Session (Get-GuestSession) -ErrorAction Stop -ScriptBlock { [DateTime]::UtcNow.ToString('o') }) }
     catch { Say "  (the guest's clock could not be read before the suite - the crash count falls back to the host's: $($_.Exception.Message))" }
@@ -3585,7 +3654,7 @@ exit `$LASTEXITCODE
     # the lease lasts (TestbedPool.ps1's Invoke-WhileLeased): the tests are done, and only this brings them back.
     Use-Lease 30
     Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'fetching the results' -Say { param($line) Say $line } -Work { Copy-RunResults }
-    # VSTest's logs decide nothing, so they get one try of their own: on 2026-12-29 one of them held up all the rest.
+    # VSTest's logs decide nothing, so they get one try of their own and hold up nothing else.
     try {
         # ps51-native-stderr-ok: a PowerShell script, not a program - every program it starts goes through its own Invoke-NativeCommand, under 'Continue' inside a try
         & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -GuestPath "$guestRunDir\diag" -Include '*.log' -Destination (Join-Path $resultsDir 'diag') -Force *>> (Join-Path $runDir 'fetch.log')
@@ -3597,9 +3666,9 @@ exit `$LASTEXITCODE
     $consoleFile = Get-ChildItem -LiteralPath $resultsDir -Filter 'console.txt' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($consoleFile) { $consoleFacts = Read-ConsoleFacts (ConvertFrom-ConsoleBytes ([System.IO.File]::ReadAllBytes($consoleFile.FullName))) }
     $since = Get-CrashEventsSince -GuestRunStartUtc $guestRunStartUtc -HostRunStartUtc $runStartUtc
-    # Event 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash
-    # that left an Application Error event and no dump can be told apart (2026-11-18, runbook section 4.15).
-    # WER-REPORTS counts the reports the events name: WER logs 1001 more than once for one report.
+    # Event 1001 too, whole: WER's report of each crash - its kind and where it filed it - which is how a crash that left an
+    # Application Error event and no dump can be told apart (Docs/live-tier-on-the-vm.md section 4.15). WER-REPORTS counts
+    # the reports the events name: WER logs 1001 more than once for one report.
     $crashEvents = "`$s = ([datetime]'$since').ToLocalTime(); `$e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1000 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `"CRASHES `$(`$e.Count)`"; `$e | ForEach-Object { `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | Select-Object -First 4) -join ' | ') }; `$w = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = `$s; Id = 1001 } -ErrorAction SilentlyContinue | Where-Object { `$_.Message -match 'OUTLOOK\.EXE' }); `$ids = @(`$w | ForEach-Object { if (`$_.Message -match 'Report Id: ([0-9a-fA-F-]+)') { `$Matches[1] } } | Sort-Object -Unique); `"WER-REPORTS `$(`$ids.Count)`"; `$w | ForEach-Object { 'WER-REPORT ' + `$_.TimeCreated.ToString('o') + ' ' + ((`$_.Message -split [char]10 | ForEach-Object { `$_.Trim() } | Where-Object { `$_ }) -join ' | ') }"
     $o = Invoke-WhileLeased -VMName $facts.Name -Reason "$LeaseReasonPrefix $runId" -What 'reading the crash events' -Say { param($line) Say $line } -Work { Invoke-Guest 'crash-events' $crashEvents 300 -Session0 }
     $cm = [regex]::Match($o, 'CRASHES (\d+)')
@@ -3609,9 +3678,9 @@ exit `$LASTEXITCODE
     Save-CrashDumps
     $crashes = Merge-CrashCount $crashes $script:dumpsFound
     if ($facts.Exchange) {
-        # Clean when a sweep ran and left nothing this run is answerable for - its own items and the
-        # priors it was handed are then gone, and the ledger stops handing them on.
-        # Since stream K2's question 9 (a), on a commit with the artifact ledger, its sweep by EntryID must have left nothing too.
+        # Clean when zero artifacts is proven: a sweep ran and left nothing of this run or of the earlier runs it was
+        # handed, and on a commit with the artifact ledger the sweep by EntryID left nothing too. The next run is handed this
+        # marker all the same (Get-PriorRunMarkers).
         $ledgerOutcome = (Get-ArtifactProof $consoleFacts $crashes $hasLedger).Proven
         Add-Content -LiteralPath $ledgerPath -Value (ConvertTo-LedgerLine $runMarker $runId 'finished' $ledgerOutcome ([DateTime]::UtcNow)) -Encoding UTF8
         Say "ledger: $runMarker finished, clean=$ledgerOutcome"
@@ -3722,8 +3791,8 @@ if ($facts.Exchange) {
 }
 $summary['clockHold'] = $null
 if ($null -ne $clockHold) { $summary['clockHold'] = [ordered]@{ held = [bool]$clockHold.Held; state = $clockHold.Text } }
-# ToArray(), never @(...): @() of a List[object] given to an [object[]] parameter fails with "Argument
-# types do not match" under Windows PowerShell 5.1 and PowerShell 7.7 alike (measured 2026-11-18).
+# ToArray(), never @(...): @() of a List[object] given to an [object[]] parameter fails with "Argument types do not
+# match" under Windows PowerShell 5.1 and PowerShell 7.7 alike.
 $summary['guestClock'] = New-GuestClockSummaryJson $guestClockRecords.ToArray()
 $summary['disk'] = New-RunCopyRecord $ownCopies $earlierCopies
 [System.IO.File]::WriteAllText((Join-Path $runDir 'summary.json'), ($summary | ConvertTo-Json -Depth 8))

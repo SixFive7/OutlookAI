@@ -7,26 +7,25 @@
     hash, and makes the disc images Office is installed from.
 
 .DESCRIPTION
-    RUN ON THE HOST, which has a network; the guests have none, and nothing in them downloads. Testbed/MEDIA.md
-    says what each file is for, Testbed/media/media.json holds the list: name, version, length, hash, address.
+    Run it on the host, which has a network; nothing on a guest downloads. Testbed/MEDIA.md says what each
+    file is for, Testbed/media/media.json has the list: name, version, length, hash, address.
 
-    A file that is there is checked and never fetched again. One that is missing is downloaded under another
+    A file that is there is checked and not fetched again. One that is missing is downloaded under another
     name and gets its own once its hash is right. A file that is there and is wrong is named and left alone.
-    One file has no address to download from, the Windows image: get it from the page the script names, put it
-    in the same folder, and this script checks it.
+    The Windows image has no address to download from: get it from the page the script names and put it in
+    the same folder, and the script checks it.
 
-    OFFICE comes through Microsoft's Office Deployment Tool, with the tracked configuration of each version
+    Office comes through Microsoft's Office Deployment Tool, with the configuration of each version
     (Testbed/media/office-*.xml): setup.exe /download, every file checked, and then one disc image that holds
-    the files, setup.exe and all three configurations. The downloaded folder goes once the image has it.
-    An image that is there counts as done: it got its name after its files were checked.
+    the files, setup.exe and all the configurations. The downloaded folder goes once the image has it. An
+    image that is there counts as done, because it gets its name only after its files were checked.
 
 .PARAMETER Id
-    Only these, by their id in the list: windows, dotnet-sdk, mail-sink, vsto-runtime, registerai, office-tool,
-    office-ltsc2024, office-ltsc2021. The build VM needs windows and dotnet-sdk. Default: all.
+    Only these, by their id in the list. The build VM needs windows and dotnet-sdk. Default: all.
 
 .PARAMETER Destination
-    Where they go. Default: .work\media of this checkout, where every script looks. Inside a checkout it has
-    to be a gitignored folder.
+    Where they go. Default: .work\media of this checkout, where every script looks. A folder inside a
+    checkout has to be gitignored.
 
 .PARAMETER Execute
     Fetch what is missing. Without it nothing is downloaded or written: what is there is checked.
@@ -55,8 +54,8 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $list = Get-TestbedMediaList
 
-# What is wrong with the Office files setup.exe fetched into $Folder: one that is missing or not the recorded
-# one, or one the list does not have.
+# What is wrong with the Office files setup.exe fetched into $Folder: one that is missing, one that is not
+# the recorded one, and one the list does not have.
 function Get-OfficeFolderProblem {
     param($Office, [string] $Folder)
     foreach ($f in $Office.files) {
@@ -97,7 +96,7 @@ if ($SelfTest) {
         Assert-SelfTestEqual 'updates are off' 'FALSE' $xml.Configuration.Updates.Enabled
         Assert-SelfTestTrue 'every file of it stands under Office/' (@($o.files | Where-Object { $_.path -notlike 'Office/*' -or $_.sha256 -notmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($o.files).Count -gt 5)
     }
-    # The guest's script goes in alone and so holds the one hash of its own.
+    # The guest's script is copied in alone, so it holds this one hash itself.
     $guest = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'Testbed\guest\Install-OutlookAIAddIn.ps1'))
     Assert-SelfTestTrue 'the guest''s add-in script expects the same VSTO runtime' $guest.Contains((Get-TestbedMediaItem 'vsto-runtime').sha256.ToUpperInvariant())
     $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('media-selftest-' + [guid]::NewGuid().ToString('N'))
@@ -159,8 +158,8 @@ foreach ($o in @($list.office | Where-Object { $Id -contains $_.id })) {
     if (Test-Path -LiteralPath $image) { Write-Host "  made before $image"; continue }
     if (-not $Execute) { $open += "$($o.id): $($o.image) is missing; -Execute fetches its files and makes it"; continue }
     try {
-        # The tool: a self-extracting cabinet that wants administrator rights to unpack itself. Windows' own tar
-        # reads the cabinet in it without.
+        # The tool is a self-extracting cabinet that wants administrator rights to unpack itself. Windows' own
+        # tar reads the cabinet without them.
         $tool = Get-TestbedMediaItem 'office-tool'
         $archive = Get-VerifiedDownload -Path (Join-Path $Destination $tool.file) -Url $tool.url -Bytes $tool.bytes -Hash $tool.sha256
         $folder = Join-Path $Destination $o.id

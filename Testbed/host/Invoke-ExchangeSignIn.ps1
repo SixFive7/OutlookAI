@@ -3,130 +3,107 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Signs the Exchange test VM's Outlook in to a Microsoft 365 mailbox - a new profile's first
-    account, a second account added to that profile, or a re-authentication - typing the password
-    and, where Microsoft asks and a TOTP secret exists, a fresh code into the guest through its
-    synthetic keyboard, so that no guest process or file ever holds either.
+    Signs the Exchange VM's Outlook in to a Microsoft 365 mailbox: the first account of a new profile, a
+    second account in that profile, or an account whose sign-in has lapsed. It also signs the test account in
+    to Outlook on the web, and checks before a live run that both accounts are signed in.
 
 .DESCRIPTION
-    RUN ON THE HOST, as the Windows user who stored the credential (DPAPI, CurrentUser), with a lease
-    on the VM (Testbed/host/Set-TestbedLease.ps1). Windows PowerShell 5.1 or PowerShell 7.
+    Run it on the host, as the Windows user who stored the credential (DPAPI, CurrentUser), with a lease on the
+    VM (Testbed/host/Set-TestbedLease.ps1).
 
-    EVERY MODE LOOKS AT THE GUEST'S NETWORK FIRST: whether it reaches the two Microsoft 365 servers a
-    sign-in and a mailbox need. When it does not, its network adapter is restarted, once, and when that does
-    not help the run ends there and says so. Hyper-V's Default Switch takes another range of addresses when
-    the host restarts, and a VM that was saved across it wakes with its old one, which leads nowhere: both
-    accounts then stand disconnected (ExchangeConnectionMode 400) with no sign-in page to answer, which reads
-    as a lapsed sign-in and is none. Measured 2026-12-28: a new address asked for (ipconfig /renew, and
-    /release before it) got no answer in two minutes; the adapter restarted had one in 6 s, and both accounts
-    were connected at the next look, 5 minutes later, with nothing typed.
+    THE NETWORK FIRST. Every mode asks whether the guest reaches the two Microsoft 365 servers that a sign-in
+    and a mailbox need. When it does not, the script restarts the guest's network adapter once, and when that
+    does not help the run ends and says so. Hyper-V's Default Switch takes another range of addresses when the
+    host restarts, and a VM that was saved across it wakes with an address that leads nowhere. Both accounts
+    then stand disconnected (ExchangeConnectionMode 400) without a sign-in page, which looks like a lapsed
+    sign-in and is none. Asking for a new address (ipconfig /renew) gets no answer then; the restarted adapter
+    has one in seconds.
 
-    WHAT IT DOES, step by step, each one a call into the guest's Testbed/guest/Connect-ExchangeAccount.ps1
-    in session 1 at -RunLevel Limited (the level the Outlook it drives runs at):
+    THE STEPS, each a call of Testbed/guest/Connect-ExchangeAccount.ps1 on the guest in session 1 at -RunLevel
+    Limited, the level of the Outlook it drives:
 
-      -Mode NewProfile (Outlook's first start, no profile yet; -StartOutlook starts it, NOT elevated):
-        1. Address   the "Email Account Setup" box gets the focus; the HOST types the address, Enter.
-        2. Password  the Microsoft sign-in page's password field (IsPassword) gets the focus and is held;
-                     the host types the password, then Enter. When Outlook's own dialog says the account is
-                     added before any password page came - Windows still held the account's sign-in, as for a
-                     second profile of one account - steps 2 to 4 have nothing to do and are skipped (2026-12-28).
-        3. Code      only if the sign-in asks: the code field gets the focus; the host makes a TOTP code
-                     with at least 12 s left on it and types it, then Enter.
-        4. Choose "No, this app only" when Windows offers to sign in to all apps and register the
-           device with the organisation - NEVER "Yes": that would add a device to the maintainer's
-           tenant. Measured 2026-10-03: dsregcmd then reads AzureAdJoined NO, WorkplaceJoined NO.
+      -Mode NewProfile (Outlook's first start, with no profile yet):
+        1. Address   the guest puts the focus on the "Email Account Setup" box; the host types the address and Enter.
+        2. Password  the guest holds the focus on the password field of Microsoft's page; the host types the
+                     password and Enter. When Outlook's own dialog says first that the account is added, because
+                     Windows still holds its sign-in, steps 2 to 4 are skipped.
+        3. Code      only when the sign-in asks for one: the host makes a code that is good for at least 12 s
+                     more and types it.
+        4. Choose "No, this app only" when Windows offers to sign in to all apps and to register the device.
+           Never "Yes": that adds a device to the tenant.
         5. Clear Outlook's "Set up Outlook Mobile on my phone, too", then "Done".
-        6. Verify    over COM, in session 1: an Exchange account with this address, cached.
-      -Mode AddAccount -Account <address> (a SECOND mailbox in the existing profile, 2026-10-08): step 0
-        asks the running Outlook for its own "Add Account..." command (ExecuteMso('AddAccount')),
-        which opens the same "Email Account Setup" dialog as its first start; then steps 1 to 5 as
-        for a new profile, with the account's own credential file. When Outlook then says that it has to be
-        restarted, which it did both times, step 6 is left to -Mode Preflight after that restart.
-      -Mode Reauth (an existing profile whose token has lapsed - after a checkpoint restore, say): the
-        same steps from 2, for whatever sign-in page Outlook has raised.
+        6. Verify    over COM: an Exchange account with this address, cached.
+      -Mode AddAccount -Account <address> (a second mailbox in the existing profile): the running Outlook opens
+        its own "Add Account" dialog, and steps 1 to 5 follow. When Outlook says that it has to be restarted,
+        step 6 is left to -Mode Preflight after that restart.
+      -Mode Reauth (a profile whose sign-in has lapsed): the same from step 2, for the page Outlook has raised.
 
-    STEP 3 READS THE PAGE BEFORE IT TYPES ANYTHING (2026-10-08). After the password, the guest's
-    -Step Page says which page Microsoft shows next. A code page is answered only for an account whose
-    credential file holds a TOTP secret. ANY OTHER SECOND-FACTOR PAGE - "More information required"
-    (MFA registration), "Approve sign in request", "Verify your identity" - STOPS the run with exit 5
-    and the page's own words printed, so that the maintainer can do what only he can: nothing is
-    clicked or skipped on his behalf, "Skip for now" included. A code page for an account WITHOUT a
-    TOTP secret stops the same way.
+    WHEN ONLY A PERSON CAN GO ON. After the password the script reads which page Microsoft shows. It answers a
+    page that asks for a code only when the account's credential file holds a secret for codes. Every other
+    page for a second factor - "More information required", "Approve sign in request", "Verify your identity" -
+    ends the run with exit 5 and prints the page's words. It clicks and skips nothing there, "Skip for now"
+    included.
 
-    THE SECRETS. Testbed/host/Get-ExchangeCredential.ps1 decrypts them in memory at the moment each is
-    typed; the password leaves it as a SecureString and becomes a string only for the one call that
-    types it; the TOTP secret never leaves it - only a code does. Neither is printed, logged or passed
-    to the guest any other way than as keystrokes: not in a script block, not as an argument, not in a
-    file. Hyper-V's Msvm_Keyboard.TypeText delivers them to whatever has the keyboard focus on the
-    guest's console - which is why the guest step must report READY, with the focus verified on the
-    right field of the right window and HELD, before a single key is typed, and why a LOST-FOCUS, a
-    NOT-FOUND or a TIMEOUT stops the run with nothing typed.
+    THE SECRETS. Testbed/host/Get-ExchangeCredential.ps1 decrypts them in memory at the moment each is typed.
+    They reach the guest as keystrokes alone: not in a script block, not as an argument, not in a file, and
+    nothing prints or logs them. Hyper-V's Msvm_Keyboard.TypeText gives the keys to whatever has the focus on
+    the guest's screen. So nothing is typed until the guest reports READY, with the focus on the right field of
+    the right window and held there; LOST-FOCUS, NOT-FOUND and TIMEOUT end the run with nothing typed.
 
-    MEASURED 2026-10-03 on OutlookAI-Exchange (Testbed/README.md section 4e): the whole of steps 1-5 in
-    about three minutes, the password accepted without an MFA prompt that time, the account added in
-    cached mode.
+    ONE PowerShell Direct SESSION. A second connection that is opened while another is being set up fails with
+    "The credential is invalid", and each of those counts as a failed logon on the guest, which locks the
+    account after 10 in 10 minutes. So every call goes through one session, one after another, and the step
+    that stays alive while the host types runs as a background job on the guest.
 
-    WHY ONE PowerShell Direct SESSION. A second PowerShell Direct connection opened while one is being
-    set up failed with "The credential is invalid" - and each such failure is a failed logon on the
-    guest, whose lockout threshold is 10 in 10 minutes (measured: five failures from two concurrent
-    attempts). So every guest call here goes through one session, sequentially, and the step that has
-    to stay alive while the host types runs as a background job INSIDE the guest.
+    EXIT CODES: 0 signed in (Preflight: everything holds); 1 failed; 4 refused; 5 stopped for a person, because
+    Microsoft asked for a second factor that only the owner of the account can give.
 
 .PARAMETER VMName
-    MANDATORY. Must be the VM testbed.json's exchangeVm block names - the script refuses any other:
-    typing a mailbox password into a VM nobody meant is the mistake it exists to make impossible.
+    Must be the VM that the exchangeVm block of Testbed/testbed.json names. Any other is refused, because the
+    script types a mailbox's password into it.
 
 .PARAMETER Account
-    The mailbox to sign in: the role testbed.json's exchangeVm.accounts gives it - hub or bystander - or
-    its address. The script refuses any other. The record names no address (Q189 (b)): each account's is
-    the "account" field of its own gitignored credential file, which Get-ExchangeCredential.ps1
-    -AddressOf reads at run time. Mandatory with -Mode AddAccount; elsewhere the default is the VM's
-    first account, the bystander, and -Mode Preflight checks EVERY listed account - or, given one, that one
-    alone: the Exchange VM's second profile holds only the bystander's (Docs/live-tier-on-the-vm.md section 4.21).
+    The mailbox to sign in: the role that testbed.json's exchangeVm.accounts gives it, hub or bystander, or its
+    address. Any other is refused. testbed.json holds no address; each is the "account" field of the account's
+    own gitignored credential file. AddAccount, OwaSignIn and OwaSignOut need it. Without it Preflight checks
+    every account, and the other modes take the first one, the bystander.
 
 .PARAMETER Mode
-    NewProfile, AddAccount, Reauth or Preflight. Preflight types nothing: before every live run it brings Defender's
-    signatures up to date and waits for Security Center to say so - while they are stale, Outlook's
-    Object Model Guard puts an Allow/Deny prompt in front of every out-of-process address read, and a
-    run hangs on it (measured 2026-10-03: six stacked prompts, after a checkpoint restore brought back
-    year-old signatures) - and then reads whether the account is still signed in. Exit 0 when both
-    hold; when only the sign-in does not, run -Mode Reauth - unless it says OLD-OST: an account
-    Outlook holds disconnected (ExchangeConnectionMode 400) since it refused the account's .ost as an
-    old copy of the mailbox - Office's alert, OAlerts event 300, since the running Outlook started -
-    has no lapsed sign-in, Outlook raises no sign-in page for it, and Reauth cannot fix it. Then the
-    .ost files go aside: the live runner's -Checkpoint path, or guest/Reset-OutlookOfflineStore.ps1.
-    Measured 2026-11-18: the VM restored to a checkpoint outside the runner, its .ost files left in
-    place, held the bystander at 400 from Outlook's next start, and a Reauth found no page.
+    NewProfile, AddAccount and Reauth: see the steps above.
 
-    EXIT CODES: 0 signed in (Preflight: everything holds); 1 failed; 4 refused; 5 STOPPED FOR THE
-    MAINTAINER - Microsoft asked for a second factor, or for one to be registered, that only he can
-    give (the page's words are printed).
+    Preflight types nothing and comes before every live run. First it brings Defender's signatures up to date
+    and waits until Security Center says so: while they are old, Outlook's Object Model Guard asks Allow or
+    Deny for every address that another process reads, and a run hangs on that. Then it reads whether each
+    account is still signed in. Exit 0 when both hold. When an account is not signed in, run -Mode Reauth,
+    unless it says OLD-OST: Outlook has refused the account's .ost file as an old copy of the mailbox (Office's
+    alert, OAlerts event 300) and holds the account disconnected. That is no lapsed sign-in, Outlook shows no
+    sign-in page for it, and Reauth cannot help. Put the .ost files aside: the live runner does that with
+    -Checkpoint, and by hand it is guest/Reset-OutlookOfflineStore.ps1. It happens when the VM goes back to a
+    checkpoint outside the runner and keeps its .ost files.
 
-.PARAMETER Mode (OwaSignIn, OwaSignOut)
-    OUTLOOK ON THE WEB, for measuring roaming signatures (Q161 (c), decided by the maintainer 2026-11-17).
     OwaSignIn opens Outlook on the web in an InPrivate Edge window on the guest, types the address, the
-    password and - if asked - a TOTP code exactly as the other modes do, answers "Stay signed in?" with
-    No, and waits for the mail page. OwaSignOut signs out through Outlook on the web's own sign-out and
-    closes every InPrivate window. THE TEST ACCOUNT ONLY: both refuse any account testbed.json does not
-    record with the role "hub" - never the VM's real mailbox. The VM is restored to its checkpoint
-    afterwards by whoever ran it (AGENTS.md, Q161 (c)) - and its .ost files set aside, as after every
-    restore outside the runner: a restored .ost is older than the server, and Outlook refuses it.
+    password and a code when one is asked for, answers "Stay signed in?" with No, and waits for the mail page.
+    OwaSignOut signs out there and closes every InPrivate window. Both take the test account alone, the one
+    with the role "hub", and never the VM's real mailbox. Whoever ran them puts the VM back to its checkpoint
+    afterwards (AGENTS.md), and its .ost files aside.
 
 .PARAMETER DefenderOnly
-    With -Mode Preflight: bring Defender's signatures up to date and stop there - for the moment
-    before Outlook starts, so that the Outlook which then starts finds them current (an Outlook started
-    on stale signatures prompted on its first address read on 2026-10-08, although they were current a
-    minute later).
+    With -Mode Preflight: bring Defender's signatures up to date and stop there. For the moment before Outlook
+    starts: an Outlook that was started on old signatures still asks, although they are new a minute later.
 
 .PARAMETER StartOutlook
-    With -Mode NewProfile: start OUTLOOK.EXE in session 1, NOT elevated, before step 1.
+    With -Mode NewProfile: start Outlook in session 1, not elevated, before step 1.
 
 .PARAMETER RepoRoot
-    The main checkout: the guest credential and the Exchange credential are gitignored and live there.
+    The main checkout, where the gitignored credential files of the guest and of the accounts are. Defaults to
+    two levels above this script.
+
+.PARAMETER PageWaitSeconds
+    How long a step waits for the page or the dialog it needs. Default 90.
 
 .PARAMETER SelfTest
-    The pure parts - reading a step's status file, the decisions taken from it, the VM-name guard.
-    No VM, no credential.
+    Tests reading a step's status file, the decisions taken from it, and the checks of the VM's name and the
+    account. No VM, no credential.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
@@ -143,7 +120,7 @@ if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -
 $ErrorActionPreference = 'Stop'
 
 # =============================================================================================
-# PURE DECISIONS
+# Pure decisions
 # =============================================================================================
 
 # A status file as Connect-ExchangeAccount.ps1 writes it: 'STATE <word>', 'AT <time>', detail lines.
@@ -159,8 +136,8 @@ function ConvertFrom-StepStatus {
     return [pscustomobject]@{ State = $state; Detail = $detail }
 }
 
-# Whether the host may type now: only on READY, and only when the focus line the guest wrote says
-# the focus is where this step needs it - a password field for the password.
+# Whether the host may type now: only on READY, and only when the guest says the focus is where this step
+# needs it - a password field for the password, any other field for the rest.
 function Test-MayType {
     param($Status, [string] $Step)
     if ($null -eq $Status -or $Status.State -ne 'READY') { return $false }
@@ -184,10 +161,9 @@ function Get-ExchangeVmProblem {
     return $null
 }
 
-# The accounts this may type a password for: exactly the ones testbed.json's exchangeVm.accounts lists.
-# Q189 (b): the record names each by its role and its credential file, never by its address - the
-# address is that gitignored file's "account" field, which $AddressOf reads at run time
-# (Get-ExchangeCredential.ps1 -AddressOf). In the record's order: the first is the default.
+# The accounts this may type a password for: exactly those in testbed.json's exchangeVm.accounts, in its
+# order; the first is the default. That record gives each a role and a credential file, and no address:
+# the address is the file's "account" field, which $AddressOf reads at run time.
 function Get-ExchangeAccounts {
     param($Testbed, [scriptblock] $AddressOf)
     if ($null -eq $Testbed -or -not ($Testbed.PSObject.Properties.Name -contains 'exchangeVm')) { return @() }
@@ -201,8 +177,8 @@ function Get-ExchangeAccounts {
     }
     return $list.ToArray()
 }
-# -Account as a role or an address, compared ignoring case (an address is case-insensitive). Returns the
-# address as its credential file spells it, and its role - or the refusal, which names roles, never addresses.
+# -Account as a role or an address, whatever its case. Returns the address as its credential file spells it,
+# and its role - or the refusal, which names roles and never the address of a recorded account.
 function Resolve-ExchangeAccount {
     param([string] $Account, [object[]] $Known)
     $Known = @($Known | Where-Object { $null -ne $_ })
@@ -217,7 +193,7 @@ function Resolve-ExchangeAccount {
     return [pscustomobject]@{ Account = $null; Role = $null; Problem = "REFUSING: '$Account' is neither the role nor the address of an account testbed.json's exchangeVm.accounts records (roles: $(@($Known | ForEach-Object { $_.Role }) -join ', ')). This script types a mailbox password; it types one only for a mailbox the record names." }
 }
 
-# Q161 (c): Outlook on the web signs in the TEST account only - the one testbed.json records as the hub.
+# Outlook on the web signs in the test account only: the one testbed.json records as the hub.
 function Get-OwaAccountProblem {
     param([string] $Account, $Resolved)
     if ([string]::IsNullOrWhiteSpace($Account)) { return 'REFUSING: Outlook on the web needs -Account hub (or the test account''s address), and only the test account may be given (Q161 (c)).' }
@@ -246,8 +222,8 @@ function Get-AfterPasswordAction {
     }
 }
 
-# What the run does with the page that follows the address, read until it says something: PASSWORD, type it; ADDED,
-# Outlook has the account already, with no sign-in page; STOP-MAINTAINER (exit 5); FAIL; or WAIT, read it again.
+# What the run does with the page that follows the address: PASSWORD, type it; ADDED, Outlook has the account
+# already, without a sign-in page; STOP-MAINTAINER (exit 5); FAIL; or WAIT, read the page again.
 function Get-AfterAddressAction {
     param([string] $Kind)
     switch ($Kind) {
@@ -260,25 +236,23 @@ function Get-AfterAddressAction {
     }
 }
 
-# The accounts a preflight asks about: every one on record, or the one -Account named. Pure.
+# The accounts a preflight asks about: all of them, or the one -Account named.
 function Get-PreflightAccounts {
     param([object[]] $Known, [bool] $OneNamed, [string] $Address)
     if (-not $OneNamed) { return @($Known) }
     return @($Known | Where-Object { [string]::Equals([string]$_.Address, $Address, [StringComparison]::OrdinalIgnoreCase) })
 }
 
-# Whether an Office alert is the one Outlook raises when it refuses a data file as older than the mailbox on
-# the server: OAlerts event 300, recorded on OutlookAI-Exchange on 2026-11-18 as "Outlook is using an old copy
-# of your Outlook data file (.ost). Exit Outlook, delete the file, and restart Outlook." English Office only: a
-# translated alert does not match, and the advice falls back to the sign-in's. Pure.
+# Whether an Office alert is the one Outlook raises when it refuses a data file as older than the mailbox on the
+# server (OAlerts event 300, Office LTSC 2024). In English only: a translated alert does not match, and then the
+# advice is the one for a lapsed sign-in.
 function Test-OldCopyAlert {
     param([string] $Text)
     return ([string]$Text) -match '(?i)\bold copy of your Outlook data file\b'
 }
 
-# What one look from the guest at its network ($NetworkLook, below) says: '' when it reached every server it
-# asked, or what it did not reach, and with which address of its own. A look that brought nothing back is no
-# network either. Pure.
+# What the guest says of its network ($NetworkLook, below): '' when it reached every server, or else which ones it
+# did not reach, and its own address. A guest that says nothing has no network either.
 function Get-NetworkProblem {
     param([object] $Look)
     if ($null -eq $Look -or @($Look.Servers).Count -eq 0) { return 'the guest did not say what it reaches' }
@@ -289,8 +263,8 @@ function Get-NetworkProblem {
     return "the guest does not reach $($missed -join ' or ') (its own address: $address)"
 }
 
-# The ExchangeConnectionMode a Verify status names - 'account <a>: type 0, ExchangeConnectionMode 400, ...' -
-# or $null when it names none. Pure.
+# The ExchangeConnectionMode in a Verify status - 'account <a>: type 0, ExchangeConnectionMode 400, ...' - or
+# $null when it names none.
 function Get-VerifyConnectionMode {
     param([string[]] $Detail)
     foreach ($line in @($Detail)) {
@@ -301,10 +275,8 @@ function Get-VerifyConnectionMode {
 }
 
 # What preflight 2 says of an account that is not signed in. OLD-OST when Outlook holds it disconnected
-# (ExchangeConnectionMode 400) and an old-copy alert (Test-OldCopyAlert) came since the running Outlook started:
-# that is no lapsed sign-in, Outlook raises no sign-in page for it, and -Mode Reauth cannot fix it (measured on
-# OutlookAI-Exchange on 2026-11-18). Otherwise the sign-in's advice. Names the alert's time, never its text.
-# Pure.
+# (ExchangeConnectionMode 400) and an old-copy alert came since this Outlook started: Outlook raises no sign-in page
+# for that, so -Mode Reauth cannot help. Otherwise the advice to sign in. It names the alert's time, never its text.
 function Get-NotSignedInAdvice {
     param([string] $Role, [string[]] $Detail, [object[]] $Alerts, [string] $Checkpoint)
     $old = @(@($Alerts) | Where-Object { $null -ne $_ -and (Test-OldCopyAlert ([string]$_.Text)) })
@@ -320,10 +292,9 @@ function Get-NotSignedInAdvice {
     return "not signed in - run this script with -Mode Reauth -Account $Role"
 }
 
-# Say, and the shared assertions the self-test makes (Q232 (1)), are among the helpers the scripts share,
-# dot-sourced from Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+# Say, the assertions of the self-test and the other helpers the scripts share.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
-# The session to the guest is opened there, and opened again when that fails.
+# Opens the session to the guest, and opens it again when that fails.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 if ($SelfTest) {
@@ -386,7 +357,7 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'and never the bystander' $true ([string](Get-OwaAccountProblem 'first@example.invalid' (Resolve-ExchangeAccount 'first@example.invalid' $known))).StartsWith('REFUSING')
     Assert-SelfTestEqual 'nor by its role' $true ([string](Get-OwaAccountProblem 'bystander' (Resolve-ExchangeAccount 'bystander' $known))).StartsWith('REFUSING')
     Assert-SelfTestEqual 'nor an account given by nobody' $true ([string](Get-OwaAccountProblem '' (Resolve-ExchangeAccount '' $known))).StartsWith('REFUSING')
-    # The two OAlerts entries OutlookAI-Exchange recorded at Outlook's start on 2026-11-18, word for word.
+    # Two alerts of Office LTSC 2024 at Outlook's start, word for word.
     $oldCopy = [pscustomobject]@{ Utc = '2026-11-18T07:41:14Z'; Text = 'Microsoft Outlook Outlook is using an old copy of your Outlook data file (.ost). Exit Outlook, delete the file, and restart Outlook. A new file will be automatically created the next time you initiate a send/receive. P1: 301737 P2: 16.0.17932.21000 P3: 4q0i4P4:' }
     $compositor = [pscustomobject]@{ Utc = '2026-11-18T07:41:08Z'; Text = 'Compositor Type: 1OUTLOOKP1: %3P2: %4P3: %5P4: %6' }
     Assert-SelfTestEqual 'the old-copy alert is told by its words' $true (Test-OldCopyAlert $oldCopy.Text)
@@ -401,15 +372,15 @@ if ($SelfTest) {
     Assert-SelfTestEqual 'disconnected with no such alert is the sign-in''s' 'not signed in - run this script with -Mode Reauth -Account bystander' (Get-NotSignedInAdvice 'bystander' $disconnected @($compositor) 'CP-10-SDK11')
     Assert-SelfTestEqual 'an old-copy alert with the account in another mode is the sign-in''s' $true ((Get-NotSignedInAdvice 'hub' @('account hub@example.invalid: type 0, ExchangeConnectionMode 300') @($oldCopy) 'CP-10-SDK11').StartsWith('not signed in'))
     Assert-SelfTestEqual 'and an account Outlook could not be asked about too' $true ((Get-NotSignedInAdvice 'hub' @('no Outlook to attach to') @($oldCopy) '').StartsWith('not signed in'))
-    # The Verify step attaches as the scripts share it, so an Outlook not yet in the Running Object Table is reached
-    # through its class factory: run 20261216-122146-exchange met MK_E_UNAVAILABLE for two minutes from a running one.
+    # An Outlook that is not yet in the Running Object Table still answers through its class factory, and the shared
+    # Connect-RunningOutlook asks both. A step that asked the table alone would find no Outlook while one runs.
     $connectText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\Connect-ExchangeAccount.ps1'))
     $verifyAt = $connectText.IndexOf("if (`$Step -eq 'Verify') {")
     $verifyEnd = $connectText.IndexOf("if (`$Step -eq 'Choose') {")
     $verifyText = if ($verifyAt -ge 0 -and $verifyEnd -gt $verifyAt) { $connectText.Substring($verifyAt, $verifyEnd - $verifyAt) } else { '' }
     Assert-SelfTestEqual 'the guest''s Verify step attaches through the shared Connect-RunningOutlook, and never asks the Running Object Table alone' @($true, $false, $true) @($verifyText.Contains('$attach = Connect-RunningOutlook'), $verifyText.Contains('GetActiveObject'), $connectText.Contains(". (Join-Path `$PSScriptRoot 'ScriptHelpers.ps1')"))
-    # And so does its OpenAddAccount step, twice: itself, and the hidden process that issues the modal command, which is
-    # handed the shared attach as text (stream K2, the coordinator's follow-up of 2026-12-16).
+    # The OpenAddAccount step attaches twice: itself, and in the hidden process that opens the modal dialog, which gets
+    # the shared function as text.
     $addAt = $connectText.IndexOf("if (`$Step -eq 'OpenAddAccount') {")
     $addEnd = $connectText.IndexOf("if (`$Step -eq 'Page') {")
     $addText = if ($addAt -ge 0 -and $addEnd -gt $addAt) { $connectText.Substring($addAt, $addEnd - $addAt) } else { '' }
@@ -423,7 +394,8 @@ if ($SelfTest) {
     $bothReached.Address = ''
     Assert-SelfTestEqual 'both, and no address' 'the guest does not reach a.example or b.example (its own address: none)' (Get-NetworkProblem $bothReached)
     Assert-SelfTestEqual 'a look that brought nothing back is no network' @('the guest did not say what it reaches', 'the guest did not say what it reaches') @((Get-NetworkProblem $null), (Get-NetworkProblem ([pscustomobject]@{ Address = '10.0.0.2'; Servers = @() })))
-    # Every mode looks at the network before it does anything else on the guest, and restarts the adapter once.
+    # Every mode looks at the network before anything else on the guest, and restarts the adapter once. The code is found
+    # by the heading over the run, below.
     $own = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Invoke-ExchangeSignIn.ps1'))
     $own = $own.Substring($own.LastIndexOf('# THE RUN'))
     $lookAt = $own.IndexOf('$look = Invoke-Command -Session $session -ScriptBlock $NetworkLook')
@@ -439,8 +411,7 @@ if ($SelfTest) {
 # =============================================================================================
 # THE RUN
 # =============================================================================================
-# The record this script belongs to - its own checkout's, not -RepoRoot's, which is only where the
-# gitignored credentials live (from a worktree, the main checkout).
+# The record of this script's own checkout, and not of -RepoRoot: that is only where the credential files are.
 $testbed = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'testbed.json') -Raw | ConvertFrom-Json
 $problem = Get-ExchangeVmProblem $VMName $testbed
 if ($null -ne $problem) { Write-Host $problem; exit 4 }
@@ -448,19 +419,19 @@ if ($null -ne $problem) { Write-Host $problem; exit 4 }
 
 if ($Mode -eq 'AddAccount' -and [string]::IsNullOrWhiteSpace($Account)) { Write-Host 'REFUSING: -Mode AddAccount needs -Account <address>: which mailbox to add is never a default.'; exit 4 }
 $owa = ($Mode -eq 'OwaSignIn' -or $Mode -eq 'OwaSignOut')
-# Q189 (b): every recorded account's address, read from its credential file in the main checkout.
+# The address of every recorded account, from its credential file.
 $addressOf = { param([string] $File) & (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -AddressOf $File }
 try { $known = @(Get-ExchangeAccounts $testbed $addressOf) }
 catch { Write-Host "REFUSING: an account's address could not be read from its credential file - $($_.Exception.Message)"; exit 4 }
 $resolved = Resolve-ExchangeAccount $Account $known
 if ($owa) { $owaProblem = Get-OwaAccountProblem $Account $resolved; if ($null -ne $owaProblem) { Write-Host $owaProblem; exit 4 } }
-# Every guest step of the Outlook-on-the-web modes reads the InPrivate Edge window instead of Outlook's.
+# For Outlook on the web every guest step reads the InPrivate Edge window instead of Outlook's.
 $GuestFlags = ''
 if ($owa) { $GuestFlags = ' -Browser' }
 if ($null -ne $resolved.Problem) { Write-Host $resolved.Problem; exit 4 }
 $guestCred = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $VMName
 $credential = & (Join-Path $PSScriptRoot 'Get-ExchangeCredential.ps1') -RepoRoot $RepoRoot -Account $resolved.Account
-# Read before the line below: $account and the parameter -Account are one variable to PowerShell.
+# Read before the line below it: $account and the parameter -Account are one variable to PowerShell.
 $oneNamed = -not [string]::IsNullOrWhiteSpace($Account)
 $account = $credential.Account
 $hasTotp = [bool]$credential.HasTotp
@@ -483,7 +454,7 @@ function Send-Enter {
 
 $session = Open-TestbedSession -VMName $VMName -Credential $guestCred -Say { param($line) Say $line }
 
-# A step that only reads or invokes: run it in session 1 and wait for it.
+# A step that only reads or clicks: runs it in session 1 and waits for it.
 function Invoke-GuestStep([string] $Arguments, [int] $Timeout = 300) {
     $lines = Invoke-Command -Session $session -ScriptBlock {
         param($a, $t)
@@ -536,12 +507,10 @@ function Invoke-TypedStep([string] $Step, [scriptblock] $GetText, [int] $WaitSec
 
 $exit = 1
 try {
-    # Every guest step is a scheduled task whose powershell.exe is started -WindowStyle Hidden - which
-    # Windows Terminal, the default console host on this Windows 11 build, does not honour: measured
-    # 2026-10-03, the task's console came up as a visible Windows Terminal window, and a visible window
-    # can take the keyboard focus the host is about to type into. The documented per-user setting
-    # (Settings > Privacy & security > For developers > Terminal: Windows Console Host) puts consoles
-    # back in conhost, which does honour it. Set before anything else, every run; it is idempotent.
+    # Every guest step is a scheduled task that starts powershell.exe with -WindowStyle Hidden. Windows Terminal, the
+    # default console of Windows 11, ignores that, and a window that shows can take the focus the host is about to
+    # type into. This per-user setting (For developers > Terminal: Windows Console Host) gives the consoles back to
+    # conhost, which hides them.
     Invoke-Command -Session $session -ScriptBlock {
         $key = 'HKCU:\Console\%%Startup'
         if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
@@ -549,7 +518,7 @@ try {
         Set-ItemProperty -LiteralPath $key -Name DelegationTerminal -Value '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}'
     }
 
-    # The network, before anything that needs it - Defender's update, a sign-in page, the mailboxes (above).
+    # The network, before anything that needs it: Defender's update, a sign-in page, the mailboxes.
     $NetworkLook = {
         param([int] $Seconds, [bool] $RestartAdapter)
         if ($RestartAdapter) { Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Restart-NetAdapter -Confirm:$false }
@@ -597,8 +566,8 @@ try {
                 if (($state -band 0xFF) -eq 0) { break }
                 Start-Sleep -Seconds 10
             } while ((Get-Date) -lt $deadline)
-            # Defender's WMI provider can be briefly unavailable right after an update ("Provider load
-            # failure", measured): the age is a detail, the Security Center state above is the answer.
+            # Right after an update Defender's WMI provider can answer "Provider load failure". The age is a detail; the
+            # answer is Security Center's state, above.
             $age = -1
             try { $age = (Get-MpComputerStatus -ErrorAction Stop).AntivirusSignatureAge } catch { $age = -1 }
             [pscustomobject]@{ Updated = $updated; State = $state; Age = $age }
@@ -617,8 +586,7 @@ try {
             $v = Invoke-GuestStep "-Step Verify -Account '$recorded' -WaitSeconds $connectWaitSeconds" ($connectWaitSeconds + 240)
             Say "  $($v.State) $($v.Detail -join ' | ')"
             if ($v.State -ne 'SIGNED-IN') {
-                # Office's alerts since the running Outlook started, read once (session 0, read only): an old-copy
-                # alert there means no sign-in will fix the account (Get-NotSignedInAdvice).
+                # Office's alerts since the running Outlook started, read once: with an old-copy alert no sign-in helps.
                 if ($null -eq $alerts) {
                     $alerts = @(Invoke-Command -Session $session -ScriptBlock {
                             $outlook = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Sort-Object StartTime)
@@ -680,9 +648,8 @@ try {
         if (-not $r.Typed) { Say "  stopped: $($r.Status.State) $($r.Status.Detail -join ' | ')"; exit 1 }
     }
 
-    # What follows the address: a sign-in page, or nothing but Outlook's own dialog when Windows still holds this account's
-    # sign-in. Read until one of them says so; a page that says nothing in that time is left to step 2, which waits for
-    # the password field and reports what stands there instead.
+    # What follows the address: a sign-in page, or Outlook's own dialog alone when Windows still holds this account's
+    # sign-in. When neither shows in time, step 2 waits for the password field and reports what stands there instead.
     $added = $false
     if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
         $after = 'WAIT'
@@ -750,9 +717,8 @@ try {
     }
 
     if ($Mode -eq 'NewProfile' -or $Mode -eq 'AddAccount') {
-        # Outlook now finds and configures the mailbox, a page or two of its own setup dialog. Read
-        # until it says added or failed, each page it shows printed once (2026-10-08: the second
-        # account's first attempt ended back on the address page, and nothing said why).
+        # Outlook now finds and sets up the mailbox, in a page or two of its own dialog. Read until it says added or failed;
+        # each page is printed once, so that a failure shows what Outlook said.
         Say "step 4b: Outlook's setup dialog, until it says the account is added (read, nothing clicked)"
         $outcome = 'SETUP-BUSY'
         $seenPages = @{}
@@ -771,13 +737,13 @@ try {
         Say "step 5: clear 'Set up Outlook Mobile on my phone, too', then Done"
         $c = Invoke-GuestStep "-Step Choose -ControlName 'Set up Outlook Mobile on my phone, too' -WaitSeconds 30"
         Say "  $($c.State) $($c.Detail -join ' | ')"
-        # The box is offered with a profile's FIRST account; a second one's success page may not carry
-        # it, and a box that is not there is a box that will not send anybody to a phone set-up page.
+        # The box comes with a profile's first account. The last page of a second one may not have it, and a box that is
+        # not there sends nobody to a set-up page for the phone.
         if ($c.State -ne 'DONE' -and -not ($Mode -eq 'AddAccount' -and $c.State -eq 'NOT-FOUND')) { exit 1 }
         $c = Invoke-GuestStep "-Step Choose -ControlName 'Done' -WaitSeconds 30"
         Say "  $($c.State) $($c.Detail -join ' | ')"
         if ($c.State -ne 'DONE') { exit 1 }
-        # The page read last. A second account is in the profile then, but the running Outlook does not have it yet.
+        # The last page. A second account is in the profile then, but the running Outlook does not have it yet.
         if ($Mode -eq 'AddAccount' -and $text -match 'You need to restart Outlook') {
             Say 'step 6: none - Outlook has the new account only after a restart. Restart the guest, start Outlook, then -Mode Preflight checks every account'
             exit 0

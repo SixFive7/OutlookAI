@@ -3,74 +3,40 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Save every testbed VM that nobody is using, so the host gets its RAM and CPU back.
+    Saves every testbed VM that nobody is using, so that this PC gets its memory and processors back.
 
 .DESCRIPTION
-    SAVED, NOT PAUSED. `Suspend-VM` freezes a VM but keeps its memory resident - the host gets
-    its CPU back and none of its RAM. `Save-VM` writes the guest's memory to disk and releases
-    the RAM entirely, and resuming is still far faster than a boot because the guest never shut
-    down: Outlook is still running, the profile is still open, the index service is still
-    warm. That combination - resources back, fast restart - is the whole requirement, and it is
-    the reason this script saves rather than pauses. The cost is disk: a saved VM's memory file
-    is roughly its assigned RAM.
+    A VM is saved and not paused. `Suspend-VM` keeps a guest's memory in RAM. `Save-VM` writes it to disk and
+    frees the RAM, and the guest comes back faster than from a boot: Outlook still runs, the profile is still
+    open. The price is disk space, about the size of the VM's memory.
 
-    WHAT COUNTS AS "IN USE" IS DECLARED, NOT MEASURED. See Set-TestbedLease.ps1 for why guest
-    CPU is the wrong signal: a live tier run spends much of its 27 minutes waiting on Outlook,
-    so an idle-looking guest mid-run is ordinary, and saving it there suspends a COM call and
-    surfaces later as a test that timed out on a machine that looks fine.
+    Whether a VM is in use is read from its lease (Set-TestbedLease.ps1), not from its processor: a live run
+    spends much of its time waiting on Outlook. Saving a guest then stops a COM call halfway, which looks
+    later like a test that timed out for no reason.
 
-    A VM is saved only when ALL of these hold:
-      - it is one of the testbed VMs (this never touches a VM it was not told about),
-      - it is Running,
-      - it holds no live lease,
-      - it has been up longer than -MinimumUptimeMinutes, so a VM that has just been started
-        for work that has not taken its lease yet is not immediately put back to sleep.
+    A VM is saved only when all of these hold:
+      - it is one of -VMName,
+      - it is running,
+      - it has no live lease,
+      - it has been up longer than -MinimumUptimeMinutes.
+
+    When Hyper-V cannot be asked, it says so, saves nothing and exits 1. Every line also goes to
+    C:\OutlookAI-Testbed\idle-save.log.
 
 .PARAMETER VMName
-    The testbed VMs. Defaults to the names the testbed uses. Anything not named here is ignored
-    entirely - this script must never be able to save a VM that is not part of the testbed.
+    The only VMs this script may touch. Default: every VM of every pool in Testbed/host/TestbedPool.ps1, and
+    OutlookAI-Exchange. One that is not on this PC is skipped, and a testbed VM that is missing there is never
+    saved.
 
-    THIS ONE KEEPS ITS DEFAULT, AND IT IS THE ONLY ONE IN Testbed/host/ THAT DOES. Every other
-    script there now requires -VMName / -Name, because FOUR MACHINES COEXIST (OutlookAI-Indexed,
-    OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange) and a default that silently picks ONE OF FOUR is
-    the exact shape of mistake this testbed keeps making. Two things make this parameter
-    different:
-
-      - It is an ALLOWLIST, not a target. It does not pick a machine to act on; it bounds the
-        set this script is permitted to touch at all. Naming all four is the whole intent -
-        "save any testbed VM nobody is using" - not an unstated guess at one of them.
-      - Its failure direction is the safe one. A wrong or stale entry makes this script do LESS:
-        it skips a VM and the host keeps holding RAM, which is visible in Get-VM and fixed by
-        saving by hand. A wrong default in Copy-ToGuest or New-TestbedVm acts on a machine the
-        operator was not looking at, which is not visible at all.
-
-    Making it mandatory would also break the scheduled task outright. Register-IdleSaveTask.ps1
-    invokes this file with -NonInteractive and no arguments, so a mandatory parameter cannot
-    prompt - it throws, every fifteen minutes, for ever, and the symptom is a host that never
-    reclaims its RAM with nothing anywhere saying why. That is strictly worse than the mistake
-    the mandatory rule exists to prevent.
-
-    KEEP THIS LIST IN STEP WITH THE VMS THAT EXIST. Add a testbed VM the day it is built - one
-    missing from this list is simply never saved - and drop one the day it is deleted.
-    OutlookAI-TestVM, the original guest, left it on 2026-10-03, the day it was deleted (Q105).
-    SINCE 2026-11-17 THE DEFAULT IS READ FROM Testbed/host/TestbedPool.ps1: every member of every
-    pool - the build VM, the two Outlook guests and their clones - and OutlookAI-Exchange, which is
-    in no pool. A clone joins this list the moment it joins its pool, so it cannot be forgotten
-    here. The list is still an allowlist: a pool member that is not on this host is skipped.
-
-    OutlookAI-Build, the build-and-test VM, joined it the day it was built (2026-10-03, Q102).
-    OutlookAI-Exchange, the Exchange test VM, joined it the day it was built too (2026-10-03,
-    Q108) - in its own branch first, so until that merges and the main checkout the scheduled task
-    runs from is updated, nothing saves it but the agent using it.
-    Testbed/host/Invoke-TestsOnBuildVm.ps1 leaves it saved after every run by restoring its base
-    checkpoint, so this only ever finds it running when a run died part-way - and then saving it
-    is right: the next run restores the checkpoint whatever state it finds.
+    It has a default because the scheduled task gives no arguments and cannot answer a prompt: without one the
+    task would fail at every start, and nobody would see it.
 
 .PARAMETER MinimumUptimeMinutes
-    Grace period after a VM starts, before it becomes eligible to be saved.
+    How long a VM must have been up before it may be saved. A VM that was just started may be for work that
+    has not taken its lease yet.
 
 .PARAMETER WhatIf
-    Report what would be saved and change nothing.
+    Says what would be saved and changes nothing.
 
 .EXAMPLE
     Testbed/host/Invoke-TestbedIdleSave.ps1 -WhatIf
@@ -78,11 +44,8 @@
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    # An allowlist, not a target - see .PARAMETER VMName. This is the one script in Testbed/host/
-    # that keeps a default, because naming every known guest IS the intent here, and a name that
-    # is wrong or stale makes it skip a VM rather than act on the wrong one. The default is set in
-    # the body, from TestbedPool.ps1: Windows PowerShell 5.1 leaves $PSScriptRoot empty while
-    # param() defaults are evaluated (Tools/Checks/check-powershell-51.ps1, rule 1).
+    # Its default is set below and not here: Windows PowerShell 5.1 leaves $PSScriptRoot empty while it
+    # evaluates param() defaults (Tools/Checks/check-powershell-51.ps1, rule 1).
     [string[]] $VMName,
     [int] $MinimumUptimeMinutes = 10
 )
@@ -104,9 +67,8 @@ function Write-Line {
     try { Add-Content -LiteralPath $log -Value $line -Encoding UTF8 } catch { }
 }
 
-# THE LEASE FIRST (2026-11-18, stream W): a leased VM is left alone without a question to Hyper-V,
-# and the others are asked about in ONE narrow query of their state (TestbedPool.ps1's
-# Get-TestbedVms) - where every VM was a Get-VM, and the check below one more for every VM there is.
+# The lease first: a leased VM is left alone without a question to Hyper-V, and the others are asked
+# about in one query.
 $unleased = @()
 foreach ($name in $VMName) {
     $lease = Get-TestbedLease -VMName $name
@@ -117,12 +79,10 @@ foreach ($name in $VMName) {
     $unleased += $name
 }
 
-# Prove Hyper-V is reachable BEFORE the loop - with that one query. Without this the per-VM
-# '-ErrorAction SilentlyContinue' swallows a permissions failure exactly as it swallows a VM
-# that lives on another host, and a run without Hyper-V access would skip every VM, print
-# nothing, exit 0, and look like a machine where nothing was ever idle. Measured: that is
-# precisely what an unelevated dry run did - the cause being the account's Hyper-V group
-# membership, not the elevation, which this task deliberately does not have.
+# Hyper-V must answer before the loop starts. Get-VM with -ErrorAction SilentlyContinue hides a missing
+# permission just as it hides a VM that is not on this PC, so a run without access to Hyper-V would skip
+# every VM and look like one that found nothing to save. Access comes from the account's membership of
+# the Hyper-V group; the task is not elevated.
 $states = @()
 try {
     $states = @(Get-TestbedVms -Name $unleased)
@@ -137,20 +97,19 @@ try {
 
 foreach ($name in $unleased) {
     $row = @($states | Where-Object { $_.Name -eq $name })
-    if ($row.Count -eq 0) { continue }               # genuinely not on this host
+    if ($row.Count -eq 0) { continue }               # not on this PC
 
     if ($row[0].State -ne 'Running') {
         Write-Verbose "$name is $($row[0].State); nothing to do."
         continue
     }
 
-    # Running and unleased: only now Get-VM, for its uptime and the memory a save gives back.
+    # Running and without a lease: Get-VM, for its uptime and the memory a save gives back.
     $vm = Get-VM -Name $name -ErrorAction SilentlyContinue
     if (-not $vm) { continue }
 
     if ($vm.Uptime.TotalMinutes -lt $MinimumUptimeMinutes) {
-        # A VM that has just come up may belong to work that has not taken its lease yet.
-        # Saving it here would fight whoever started it.
+        # It may be for work that has not taken its lease yet.
         Write-Verbose "$name has been up $([math]::Round($vm.Uptime.TotalMinutes,1)) min, under the $MinimumUptimeMinutes min grace; leaving it alone."
         continue
     }

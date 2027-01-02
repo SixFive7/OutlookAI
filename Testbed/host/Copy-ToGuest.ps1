@@ -3,37 +3,30 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Copies a file into the guest over PowerShell Direct.
+    Copies files from this PC into a guest over PowerShell Direct.
 
 .DESCRIPTION
-    PowerShell Direct needs no network on the guest, which is the point: the testbed's guest is
-    meant to have no route to the outside once the toolchain is in, and a file transfer that
-    needed one would undo that.
+    PowerShell Direct needs no network on the guest, and the offline guests have none. `Copy-VMFile` would need
+    the Guest Service Interface switched on, and it only copies towards the guest.
 
-    This lands in SESSION 0. That is fine for what this does - copying bytes touches no COM - but
-    it is why nothing here starts Outlook or runs a corpus verb. Those go through
-    Testbed/guest/Register-InteractiveTask.ps1.
-
-    `Copy-VMFile` is deliberately not used. It needs the Guest Service Interface integration
-    service enabled, it is host-to-guest only, and it gives no error worth reading when the
-    service is off. A PSSession over VMBus does both directions with one mechanism.
+    The session is in session 0, where Outlook cannot be started. Copying needs no Outlook; what does goes
+    through Testbed/guest/Register-InteractiveTask.ps1.
 
 .PARAMETER VMName
-    MANDATORY. Which guest to copy into. There is no default: FOUR MACHINES COEXIST -
-    OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange - and a default that silently
-    picks one of four is the exact shape of mistake this testbed keeps making. Here it would be
-    staging a payload on a machine you were not looking at, which then looks like a copy that
-    did not happen.
+    Which guest to copy into: OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build or OutlookAI-Exchange, or a
+    clone. It has no default, because a default would copy to a machine you did not mean.
 
 .PARAMETER Path
-    Host file to copy. Repeatable.
+    One file on this PC, or several with a comma between them - not with `pwsh -File`, which hands the
+    script that list as one name.
 
 .PARAMETER Destination
-    Guest path. A directory when several files are given; a file path when one is.
+    Path on the guest: the file's own path for one file, a directory for several. A directory that is not there
+    is made.
 
 .PARAMETER Session
-    A session into that guest which the caller holds: used, and left open. Without it the script
-    opens one of its own and closes it.
+    An open session into that guest. The script uses it and leaves it open. Without it the script opens one of
+    its own and closes it.
 
 .EXAMPLE
     pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path .work/testbed-payload/McpServer.zip -Destination C:\OutlookAI-Q5\McpServer.zip
@@ -46,14 +39,13 @@ param(
     [string] $RepoRoot,
     [System.Management.Automation.Runspaces.PSSession] $Session
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
-# The session to the guest is opened there, and opened again when that fails.
+# Opens the session to the guest, and opens it again when that fails.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 $resolved = @()

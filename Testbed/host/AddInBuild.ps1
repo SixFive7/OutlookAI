@@ -3,46 +3,42 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    The add-in build's three guards and the helpers around them, in one copy for the two scripts that
-    may build the add-in (Q81 rule 2): Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1.
-    Not run on its own: dot-sourced by both, after Testbed/guest/ScriptHelpers.ps1, whose
-    Invoke-NativeCommand and Say it uses.
+    The guards of an add-in build and the helpers around them, for the two scripts that may build the
+    add-in: Testbed/host/Publish-AddInPayload.ps1 and Tools/Switch-AddInBuild.ps1. Not run on its own:
+    both dot-source it, after Testbed/guest/ScriptHelpers.ps1, whose Invoke-NativeCommand and Say it uses.
 
 .DESCRIPTION
-    WHY ONE FILE (Q154, the survey's P07). The two scripts restated 21 functions, 6 of them word for
-    word and 15 drifted apart: the registering behaviour of Visual Studio was pinned off in one build's
-    MSBuild command line and not in the other's, and one script's comparison of its stand-ins with the
-    installed VSTO targets (D7 (c)) checked three things fewer than the other's. Each now builds the same
-    way, compares the same way and proves the same way, from here.
+    A plain build of a VSTO add-in registers it in the Outlook of the machine that builds it. On a
+    workstation that points somebody's own Outlook at a build output. Three guards keep a build from doing
+    that, and prove it: 1. the target that registers the add-in is not scheduled; 2. the three build tasks
+    that write the registry are replaced by stand-ins that write nothing; 3. the registry and the
+    certificate stores are compared before and after the build.
 
         Testbed/host/*.ps1     . (Join-Path $PSScriptRoot 'AddInBuild.ps1')
         Tools/*.ps1            . (Join-Path $PSScriptRoot '..\Testbed\host\AddInBuild.ps1')
 
-    WHAT IT DEFINES WHEN DOT-SOURCED, besides its functions: the four values the guards rest on, which
-    the two scripts declared alike - $PrepareForRunChain (guard 1), $StandInTasks (guard 2), and
-    $WatchedRegistry and $WatchedCertStores (guard 3). WHAT EACH SCRIPT KEEPS: its stand-ins' sentinel,
-    $StandInSentinel, which tells its build log's lines from the other's; its throwaway certificate's
-    subject; its -MSBuildPath, which Resolve-MSBuild reads; and the names it hands the functions here -
-    its own path, for the stand-in file it writes and for -CompareInstalledTargets, and the parameter
-    under which every path it hands MSBuild lies.
+    Besides its functions it defines what the guards rest on: $PrepareForRunChain (guard 1), $StandInTasks
+    (guard 2), $WatchedRegistry and $WatchedCertStores (guard 3). Each script keeps its own
+    $StandInSentinel, which tells its build log's lines from the other's, the subject of its throwaway
+    certificate, and its -MSBuildPath, which Resolve-MSBuild reads. It hands the functions its own path, for
+    the header of the stand-in file and for -CompareInstalledTargets, and the name of the parameter under
+    which every path it gives MSBuild lies.
 
-    It builds nothing and writes nothing when dot-sourced. Tools/Checks/check-powershell-51.ps1 check 4
-    holds every function in it to one copy. ASCII only, so Windows PowerShell 5.1 reads it the same
-    without a byte order mark.
+    Dot-sourcing it builds and writes nothing. Tools/Checks/check-powershell-51.ps1 check 4 holds every
+    function in it to one copy. ASCII only, because Windows PowerShell 5.1 reads a file without a byte order
+    mark as ANSI.
 #>
 
 # ---------------------------------------------------------------------------------------------
 # What the guards rest on.
 # ---------------------------------------------------------------------------------------------
 
-# The chain the VSTO targets would have given PrepareForRun, minus RegisterOfficeAddin. The
-# common targets' own default is CopyFilesToOutputDirectory; the VSTO targets append
-# VisualStudioForApplicationsBuild and then, for an add-in, RegisterOfficeAddin.
+# What the VSTO targets give PrepareForRun, minus RegisterOfficeAddin, which registers the add-in.
+# The common targets' own default is CopyFilesToOutputDirectory alone.
 $PrepareForRunChain = @('CopyFilesToOutputDirectory', 'VisualStudioForApplicationsBuild')
 
 # The three VSTO build tasks that write the build machine's registry, and every parameter the
-# targets pass each of them. An inline stand-in must declare all of them or MSBuild refuses the
-# call (MSB4064) - which is loud, and the self-tests check the list against the installed targets.
+# targets pass each of them. A stand-in that lacks one stops the build with MSB4064.
 $StandInTasks = [ordered]@{
     'SetOffice2007AddInRegistration' = @{
         Parameters = @('Url', 'AddInName', 'OfficeApplication', 'FriendlyName', 'Description', 'LoadBehavior', 'Unregister', 'SolutionID', 'IsDocument')
@@ -64,7 +60,7 @@ $StandInTasks = [ordered]@{
     }
 }
 
-# The host state guard 3 compares. Keys under HKCU, and CurrentUser certificate stores.
+# What guard 3 compares: keys under HKCU, and CurrentUser certificate stores.
 $WatchedRegistry = @(
     'Software\Microsoft\Office\Outlook\Addins',
     'Software\Microsoft\VSTO',
@@ -84,9 +80,8 @@ function Get-PrepareForRunOverride {
     return ($PrepareForRunChain -join ';')
 }
 
-# Guard 1's proof, BEFORE anything runs: MSBuild's own evaluation of the project with the same
-# global properties (-getProperty evaluates and executes no target). What it prints is what
-# PrepareForRun will depend on.
+# Guard 1's proof before anything runs. $EvaluatedValue is what MSBuild's own evaluation of the
+# project, with the build's global properties, says PrepareForRun will depend on.
 function Test-EvaluatedPrepareForRun {
     param([string] $EvaluatedValue)
     $v = ''
@@ -100,12 +95,12 @@ function Test-EvaluatedPrepareForRun {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Guard 2: the three writing tasks replaced by stand-ins that only say they did not run.
+# Guard 2: stand-ins for the three writing tasks.
 # ---------------------------------------------------------------------------------------------
 
-# The generated targets file. Only the task NAMES and parameters come from outside; the body of
-# every stand-in is a single log line, so there is nothing in it that can write anything. -WrittenBy
-# is the script that writes it, named in its header; the stand-ins log the caller's $StandInSentinel.
+# The targets file of one build. The body of every stand-in is a single log line, so there is
+# nothing in it that can write anything. -WrittenBy is the script that writes the file, named in
+# its header; the stand-ins log the caller's $StandInSentinel.
 function Get-NoHostWriteTargets {
     param([Parameter(Mandatory = $true)] [string] $WrittenBy)
     $blocks = @()
@@ -155,11 +150,10 @@ $($blocks -join "`r`n")
 "@
 }
 
-# Guard 1 and guard 2, proven from the build's own DETAILED log. VisualStudioForApplicationsBuild
-# must have finished (it makes and signs the manifests); RegisterOfficeAddin must not appear at
-# all; each stand-in that is scheduled must have said so; and the registration stand-in must NOT
-# have run, because guard 1 removed its target - if it did, guard 1 failed and only guard 2
-# caught it, which is worth knowing.
+# Guards 1 and 2, proven from the build's own detailed log. VisualStudioForApplicationsBuild must
+# have finished, because it makes and signs the manifests; RegisterOfficeAddin must not appear at
+# all; and each scheduled stand-in must have said so. The registration stand-in is not scheduled:
+# when it ran, guard 1 failed and only guard 2 caught it, which is a note.
 function Test-StandInSentinels {
     param([string] $LogText)
     $problems = @()
@@ -185,8 +179,8 @@ function Test-StandInSentinels {
     return [pscustomobject]@{ Ok = ($problems.Count -eq 0); Problems = $problems; Notes = $notes }
 }
 
-# A form region would make RegisterFormRegions' output non-empty, and then the stand-in would
-# change the add-in manifest. This add-in has none; refuse loudly the day one is added.
+# With a form region in the add-in, RegisterFormRegions has an output and its stand-in would change
+# the add-in's manifest. This add-in has none, and a build with one is refused.
 function Find-FormRegionDeclarations {
     param([string[]] $SourceTexts)
     $hits = @()
@@ -203,14 +197,12 @@ function Find-FormRegionDeclarations {
 # The MSBuild command line.
 # ---------------------------------------------------------------------------------------------
 
-# One argument string for MSBuild.exe. Values with spaces are quoted. A semicolon inside a value
-# needs one of TWO spellings, and they are not interchangeable:
-#   * a SCALAR (DefineConstants) takes %3B, the release workflow's spelling - the value is unescaped when a
-#     task reads it;
-#   * a LIST (PrepareForRunDependsOn) needs a REAL semicolon inside double quotes, because a target
-#     list is split on semicolons BEFORE it is unescaped. MEASURED 2026-09-24, first run of
-#     Testbed/host/Publish-AddInPayload.ps1: %3B there made MSBuild look for ONE target called
-#     "CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild" and stop with MSB4057.
+# One argument for MSBuild.exe. A value with spaces is quoted. A semicolon inside a value needs one
+# of two spellings, and they are not interchangeable:
+#   * in a single value (DefineConstants) %3B, which MSBuild unescapes when a task reads it;
+#   * in a list (PrepareForRunDependsOn) a real semicolon inside double quotes, because a list of
+#     targets is split before it is unescaped. With %3B there MSBuild looks for one target called
+#     "CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild" and stops with MSB4057.
 function Format-MSBuildProperty {
     param([string] $Name, [string] $Value, [switch] $List)
     if ($List) { return "/p:$Name=`"$Value`"" }
@@ -219,11 +211,9 @@ function Format-MSBuildProperty {
     return "/p:$Name=$v"
 }
 
-# The release workflow's "Build and Publish", property for property - since 2026-10-03 the release's
-# own build is Publish-AddInPayload.ps1's (-ReleaseSigningThumbprint) - with guards 1 and 2. Both
-# builds pin BuildingInsideVisualStudio to false: inside Visual Studio OutlookAI.csproj lets the VSTO
-# tasks register the build (Q81), so a value from the environment could otherwise turn that back on.
-# Switch-AddInBuild.ps1's build pinned it; Publish-AddInPayload.ps1's did not, until 2026-11-20.
+# The build of the add-in, for a release too, with guards 1 and 2. BuildingInsideVisualStudio is
+# pinned to false: inside Visual Studio OutlookAI.csproj lets the VSTO tasks register the build,
+# and a value from the environment could otherwise turn that on.
 function Get-MSBuildArgumentList {
     param(
         [Parameter(Mandatory = $true)] [string] $ProjectPath,
@@ -231,8 +221,8 @@ function Get-MSBuildArgumentList {
         [Parameter(Mandatory = $true)] [string] $StandInTargets,
         [Parameter(Mandatory = $true)] [string] $ApplicationVersion,
         [Parameter(Mandatory = $true)] [string] $FileLog,
-        # The release build's -Version, for the assemblies MSBuild stamps from a property - Core's.
-        # The add-in's own comes from Properties/AssemblyInfo.cs, which the release stamps itself.
+        # The version of the assemblies MSBuild stamps from a property: Core's. The add-in's own
+        # comes from Properties/AssemblyInfo.cs, which the release stamps itself.
         [string] $AssemblyVersion
     )
 
@@ -242,8 +232,7 @@ function Get-MSBuildArgumentList {
     $list = @(
         $projectArg,
         '/t:Publish',
-        # OutlookAI.Core's packages (Q167 (a)): restored in an evaluation of its own before the
-        # build's - MSBuild's documented switch, not a Restore target in the same evaluation.
+        # The packages of OutlookAI.Core, restored in an evaluation of its own before the build's.
         '/restore',
         (Format-MSBuildProperty 'Configuration' 'Release'),
         (Format-MSBuildProperty 'ApplicationVersion' $ApplicationVersion),
@@ -253,11 +242,11 @@ function Get-MSBuildArgumentList {
         (Format-MSBuildProperty 'DefineConstants' 'VSTO40;TRACE'),
         # The throwaway key - or, for a release, the release key (-ReleaseSigningThumbprint).
         (Format-MSBuildProperty 'ManifestCertificateThumbprint' $Thumbprint),
-        # Guard 1 and guard 2, and never the IDE's registering behaviour, whatever the environment says.
+        # Guards 1 and 2, and never the registering behaviour of Visual Studio.
         (Format-MSBuildProperty 'PrepareForRunDependsOn' (Get-PrepareForRunOverride) -List),
         (Format-MSBuildProperty 'CustomBeforeMicrosoftCommonTargets' $StandInTargets),
         (Format-MSBuildProperty 'BuildingInsideVisualStudio' 'false'),
-        # No compiler server and no reused nodes: nothing may outlive the build and hold a handle.
+        # No compiler server and no reused nodes, so that nothing outlives the build and holds a file.
         (Format-MSBuildProperty 'UseSharedCompilation' 'false'),
         '/nodeReuse:false',
         '/m:1',
@@ -267,17 +256,16 @@ function Get-MSBuildArgumentList {
 
     if ($AssemblyVersion) { $list += (Format-MSBuildProperty 'Version' $AssemblyVersion) }
 
-    # DETAILED, because the proof reads which TARGETS ran, and only detailed names every one.
+    # Detailed, because the proof reads which targets ran, and only a detailed log names every one.
     $flp = "LogFile=$FileLog;Verbosity=detailed;Encoding=UTF-8"
     if ($flp -match '\s') { $flp = '"' + $flp + '"' }
     $list += "/flp:$flp"
     return $list
 }
 
-# Guard 1's evaluation: the build's own arguments - so the same global properties - minus everything
-# that would make it more than an evaluation: the target, the restore, the logger and the verbosity.
-# -getProperty with no target evaluates the project and runs nothing; /restore would run the Restore
-# target first.
+# For guard 1's proof: the build's own arguments, so the same global properties, without the target,
+# the restore, the logger and the verbosity. -getProperty with no target evaluates the project and
+# runs nothing; /restore would run the Restore target first.
 function Get-MSBuildEvaluationArgumentList {
     param([Parameter(Mandatory = $true)] [string[]] $BuildArguments)
     $kept = @($BuildArguments | Where-Object {
@@ -287,24 +275,15 @@ function Get-MSBuildEvaluationArgumentList {
 }
 
 # MSBuild's command line cuts a /p: switch into separate properties at every ',' and ';' outside
-# quotes - its reference: "use a semicolon or a comma to separate multiple properties". Measured
-# 2026-09-27 on MSBuild 18.10, on a one-target probe project:
-#   * ','  /p:X=C:\a,b\t.targets stops on MSB1006, "Property is not valid". The first run to meet it
-#          was an -OutDir ending "-A,B": its stand-in targets path reached MSBuild as a property
-#          called "B\NoHostWrite.targets", and guard 1's evaluation refused.
-#   * ';'  Format-MSBuildProperty writes it as %3B, which MSBuild reads back as ';' - but the /flp:
-#          switch has no such escape: with a ';' in its LogFile path the detailed log went to a file
-#          cut off at the ';', with no error, and guards 1 and 2 are proven FROM that log.
-#   Tools/Switch-AddInBuild.ps1, measured the same day with -BuildOnly under 5.1 started from 7 and
-#   under 7, met both: a ',' stopped guard 1's evaluation on MSB1006 after the throwaway certificate
-#   was made and the source archived, and with a ';' the build succeeded but its detailed log went to
-#   the cut-off file, where all three log checks failed the good build. The dry run printed both paths
-#   as where -Execute would build, and exited 0.
-# Every path a build script hands MSBuild - the project, the stand-in targets, the log - lies under
-# one of its parameters, -ParameterName, so a ',' or ';' there is refused up front, before anything
-# is archived, snapshotted, signed or built, rather than every argument having to get an escaping
-# rule right. -Where says where that parameter points by default, when it has one. $null when the
-# path is fine.
+# quotes. Seen with MSBuild 18.10:
+#   * ','  /p:X=C:\a,b\t.targets stops with MSB1006, "Property is not valid";
+#   * ';'  Format-MSBuildProperty writes it as %3B, but the /flp: switch has no such escape: with a
+#          ';' in its path the detailed log goes, without an error, to a file cut off at the ';', and
+#          guards 1 and 2 are proven from that log.
+# Every path a build script gives MSBuild - the project, the stand-in targets, the log - lies under
+# one of its parameters, -ParameterName. So a ',' or ';' there is refused before anything is
+# archived, signed or built. -Where says where that parameter points by default, when it has a
+# default. $null when the path is fine.
 function Get-MSBuildPathProblem {
     param([string] $Path, [string] $ParameterName = '-OutDir', [string] $Where = '')
     $separators = @(@(',', ';') | Where-Object { $Path.Contains($_) })
@@ -355,7 +334,7 @@ cannot be built. Add the workload in the Visual Studio Installer, or pass -MSBui
 }
 
 # ---------------------------------------------------------------------------------------------
-# Guard 3: the host, snapshotted before and after.
+# Guard 3: this machine, compared before and after.
 # ---------------------------------------------------------------------------------------------
 
 function Format-RegistryData($Value, [Microsoft.Win32.RegistryValueKind] $Kind) {
@@ -423,8 +402,8 @@ function Get-HostSnapshot {
     return @((Get-RegistryLines -Keys $WatchedRegistry) + (Get-CertLines -Stores $WatchedCertStores))
 }
 
-# A trace of THIS build anywhere on the host: its directory (either slash direction, any case),
-# the throwaway certificate's thumbprint, or its public modulus.
+# The lines that hold a trace of this build: its directory, with either slash and in any case, the
+# throwaway certificate's thumbprint, or its public modulus.
 function Find-BuildFootprint {
     param([string[]] $Lines, [string] $BuildDirectory, [string] $Thumbprint, [string] $ModulusBase64)
     $needles = @()
@@ -435,7 +414,7 @@ function Find-BuildFootprint {
     }
     if ($Thumbprint) { $needles += $Thumbprint.ToLowerInvariant() }
     if ($ModulusBase64) {
-        # A prefix is enough to be unambiguous and survives any re-wrapping of the value.
+        # The start of it is enough, and survives a value that is wrapped differently.
         $m = ($ModulusBase64 -replace '\s', '')
         if ($m.Length -gt 48) { $m = $m.Substring(0, 48) }
         $needles += $m.ToLowerInvariant()
@@ -451,7 +430,7 @@ function Find-BuildFootprint {
     return @($hits)
 }
 
-# Lines of a snapshot that belong to one key, so the registration key can be compared on its own.
+# The lines of a snapshot that belong to one key.
 function Select-KeyLines {
     param([string[]] $Lines, [string] $KeyPath)
     $prefix = ('HKCU\' + $KeyPath + '\').ToLowerInvariant()
@@ -465,14 +444,11 @@ function Select-KeyLines {
     return @($out)
 }
 
-# The throwaway certificate, out of EVERY CurrentUser store, private key included.
-#
-# NOT ONLY Cert:\CurrentUser\My. MEASURED 2026-09-24, first run of Testbed/host/Publish-AddInPayload.ps1
-# (pwsh 7.6.6, Windows 11 10.0.26200): New-SelfSignedCertificate -CertStoreLocation Cert:\CurrentUser\My
-# ALSO puts a copy of the certificate into Cert:\CurrentUser\CA, Intermediate Certification Authorities.
-# Removing it from My left that copy behind, and guard 3 caught it as a trace of the build. Only a
-# certificate carrying BOTH this build's thumbprint and the -Subject the calling script makes its
-# throwaway certificates with is removed, so nothing of the maintainer's can match.
+# Removes the throwaway certificate, private key included, from every store guard 3 watches. Not from
+# My alone: New-SelfSignedCertificate -CertStoreLocation Cert:\CurrentUser\My also puts a copy in
+# Cert:\CurrentUser\CA (seen with PowerShell 7.6.6 on Windows 11). Only a certificate with both this
+# build's thumbprint and the -Subject of the script's throwaway certificates goes, so that no
+# certificate of the person whose PC this is can match.
 function Remove-ThrowawayCertificate {
     param([Parameter(Mandatory = $true)] [string] $Thumbprint, [Parameter(Mandatory = $true)] [string] $Subject)
     $my = "Cert:\CurrentUser\My\$Thumbprint"
@@ -509,14 +485,14 @@ function Remove-ThrowawayCertificate {
 }
 
 # ---------------------------------------------------------------------------------------------
-# D7 (c): the stand-ins against Visual Studio's own VSTO targets.
+# The stand-ins against Visual Studio's own VSTO targets.
 # ---------------------------------------------------------------------------------------------
 
-# Guard 2's stand-ins against the text of one VSTO targets file. Each result is one assertion -
-# What, Expected, Actual. Pure, so a self-test feeds it synthetic targets anywhere and
-# -CompareInstalledTargets the real ones: every parameter the targets pass a writing task is one its
-# stand-in declares, the targets still call each writing task, and they still put RegisterOfficeAddin
-# and VisualStudioForApplicationsBuild on PrepareForRun - what guard 1 assumes.
+# Compares the stand-ins with the text of one VSTO targets file. Each result is one assertion: What,
+# Expected, Actual. Every parameter the targets pass a writing task is one its stand-in declares, the
+# targets still call each writing task, and they still put RegisterOfficeAddin and
+# VisualStudioForApplicationsBuild on PrepareForRun. An update of Visual Studio that breaks one of
+# these would let a build register the add-in again.
 function Compare-StandInsWithTargets {
     param([Parameter(Mandatory = $true)] [string] $TargetsText)
     $vsto = [xml]$TargetsText
@@ -552,10 +528,9 @@ function Find-InstalledVstoTargets {
     return $found
 }
 
-# -CompareInstalledTargets: the comparison against EVERY installed VSTO targets file, as a verdict.
-# 0 when each passes; 1 when one fails or when there is none - a comparison that did not run proves
-# nothing, and the release needs it to have run (D7 (c)). -ScriptName is the calling script's, for the
-# first line.
+# -CompareInstalledTargets: the comparison with every VSTO targets file on this machine. 0 when each
+# passes; 1 when one fails or when there is none, because a comparison that did not run proves
+# nothing. -ScriptName is the calling script's, for the first line.
 function Invoke-InstalledTargetsComparison {
     param([Parameter(Mandatory = $true)] [string] $ScriptName)
     Write-Host "$ScriptName -CompareInstalledTargets under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"

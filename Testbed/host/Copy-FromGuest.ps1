@@ -3,111 +3,60 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Gets results, logs and the corpus manifest OUT of the guest.
+    Copies results, logs and the corpus manifest from a guest to this PC.
 
 .DESCRIPTION
-    How results leave the guest was one of the unrecorded items in the runbook, and its absence
-    cost real work: on 2026-08-24 the corpus manifest was found on the guest at a path nobody had
-    written down, having been assumed lost. Without the manifest the corpus cannot be torn down
-    at all - `corpus-teardown` deletes only what the manifest records, by EntryID allowlist AND
-    subject tag, and there is no second route that the mailbox-safety rules permit.
+    By default it takes:
 
-    So the default set this script pulls is exactly the set whose loss hurts:
-
-        corpus-*.jsonl      the manifest. THE ONLY THING THAT CAN REMOVE THE CORPUS.
+        corpus-*.jsonl      the manifest, the only thing that can remove the corpus
         measure.jsonl       the measurement transcript
         *.log               build and run logs
 
-    WHERE THEY LAND, and why not in the repository: the gitignored live-fixtures directory.
-    A manifest is megabytes of EntryIDs describing one machine's mailbox state, and measurement
-    output is statistics about one machine that this repository refuses to carry
-    (Tools/Checks/check-measurement-privacy.ps1 fails a build over it). The PARAMETERS that
-    reproduce the corpus are committed instead, in Testbed/testbed.json - four values, and the
-    manifest is regenerable from a build.
+    THE MANIFEST. `corpus-teardown` deletes only what the manifest records, by EntryID and subject tag, and
+    the mailbox-safety rules allow no other way. Without it a corpus cannot be removed. So copy it after every
+    corpus build and after every re-anchor, which appends a replacement line for each item.
 
-    Pull the manifest after every corpus build and after every re-anchor. A re-anchor appends a
-    replacement line per item, so an old copy is not equivalent.
+    WHERE THEY LAND: the gitignored live-fixtures directory. A manifest is megabytes of EntryIDs of one
+    machine's mailbox, and measurements are numbers about one machine; neither belongs in the repository. What
+    makes the corpus again is in it, in Testbed/testbed.json.
 
-    TWO GUESTS, AND THE PULL IS SPLIT SO THEY CANNOT LAND ON EACH OTHER:
-
-        <Destination>\corpus-<corpusId>.jsonl       manifests - the SHARED root, named by CORPUS
-        <Destination>\<VMName>\measure.jsonl        everything else - a directory per MACHINE
+        <Destination>\corpus-<corpusId>.jsonl       manifests, in the root that all guests share
+        <Destination>\<VMName>\measure.jsonl        everything else, in a directory for each guest
         <Destination>\<VMName>\*.log
 
-    THE SPLIT IS DELIBERATE AND IT IS NOT AN INCONSISTENCY. Read this before tidying it, because
-    it looks like two answers to one question and it is not:
+    Two corpora have two ids, vm-indexed and vm-unindexed (Testbed/README.md section 3), so their manifests
+    have two names. The manifests share one root to keep it that way: when two guests are given the same id,
+    their manifests meet here and the script refuses. In a directory for each guest nobody would see it.
+    Transcripts and logs have the same name on every guest, so they need a directory for each.
 
-      * MANIFESTS WERE NOT FIXED WITH A DIRECTORY. They were fixed by giving the two corpora
-        different ids - vm-indexed and vm-unindexed - because what was wrong there was IDENTITY:
-        two genuinely different populations, different machines and different index state, were
-        sharing one name. A directory would have let them keep that one name and hidden a
-        modelling error behind a path. The id is what appears in every subject, in the teardown
-        match and in every measurement that quotes one, so the id is what had to differ.
-        Testbed/README.md section 3.
+    A transcript or log that stands directly in the root is left alone, and every run warns about it: nothing
+    says which guest wrote it.
 
-      * measure.jsonl AND THE LOGS ARE THE OPPOSITE CASE. Their identity is already correct -
-        there is one thing called "the measurement transcript" and this really is it. What differs
-        between two copies is not WHAT they are but WHICH MACHINE PRODUCED THEM, and a directory
-        is exactly what expresses that. Stamping the machine into the file name instead would be
-        inventing an identity they do not have.
-
-      * So: rename what is genuinely two different things; put in separate directories what is one
-        kind of thing arriving from two different places.
-
-    WHY THE MANIFEST STAYS IN THE SHARED ROOT while the rest of the pull moved down a level.
-    Because moving it would DISARM THE GUARD BELOW. That refusal can only fire when two different
-    contents arrive at one path, and a per-guest directory guarantees they never do - so two
-    guests mistakenly given the same corpus id would quietly stop colliding, and the modelling
-    error would go back to being silent, which is the state the id decision was made to end. The
-    shared root is what keeps a reused id detectable on the host, at the moment a human is
-    standing in front of it. The cost is that one pull lands in two places; that is the price of a
-    backstop that can still fire.
-
-    AN EXISTING FLAT DESTINATION FROM AN EARLIER PULL IS LEFT ALONE, AND NAMED OUT LOUD. Before
-    this change everything landed flat, so a destination used before today may hold a measure.jsonl
-    or a .log that this script would now write one directory down. Those files are not moved and
-    not deleted: NOBODY CAN TELL WHICH GUEST WROTE THEM - that is the defect this change exists to
-    fix - and filing them under a guess would turn a merely stale file into a false attribution in
-    exactly the indexed-versus-unindexed comparison the two guests exist to produce. The script
-    warns about them by name on every pull until they are gone. Move them yourself if you know
-    where they came from; delete them if you do not.
-
-    THE CONTENT HASH IS TAKEN FOR EVERY FILE, not only for manifests. The guest hashes before
-    anything is copied, so a refusal happens INSTEAD OF the overwrite rather than after it. For a
-    manifest the refusal is about a corpus in a real store that nothing would then be entitled to
-    remove; for a transcript or a log it is about a measurement nobody can re-take once its
-    machine has moved on. -Force means "yes, this is the newer copy of the same thing".
+    The guest hashes every file before anything is copied. A file that is already here with other content is
+    refused and not overwritten: a manifest because nothing else can remove its corpus, a transcript or log
+    because its measurement cannot be taken again once the machine has changed. -Force overwrites.
 
 .PARAMETER VMName
-    MANDATORY. Which guest to pull from. There is no default: FOUR MACHINES COEXIST -
-    OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange - and a default that silently
-    picks one of four is the exact shape of mistake this testbed keeps making. Here it would be
-    pulling one guest's manifest and landing it on top of another's.
+    Which guest to copy from: OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build or OutlookAI-Exchange, or a
+    clone. It has no default, because a default would copy from a machine you did not mean.
 
-    It also NAMES THE SUBDIRECTORY the results land in, so it must be a single path segment. A
-    Hyper-V VM name is free text and may legally contain a separator; one that does is rejected
-    rather than mangled, because a mangled name silently files results under the wrong machine.
+    It is also the name of the subdirectory for the results, so it must be a single path segment. A Hyper-V
+    name may hold a separator; the script refuses one that does.
 
 .PARAMETER GuestPath
-    Directory on the guest to collect from. Default C:\OutlookAI-Q5, which is where the guest's
-    tooling lives.
+    Directory on the guest to collect from. Default C:\OutlookAI-Q5, where the guest's tools are.
 
 .PARAMETER Include
-    Filename patterns to pull. Anything named corpus-*.jsonl is treated as a manifest wherever it
-    came from - the classification is by FILE NAME, not by which pattern matched it, so narrowing
-    -Include cannot accidentally reclassify one.
+    File name patterns to copy. A file named corpus-*.jsonl is treated as a manifest, whichever pattern
+    matched it.
 
 .PARAMETER Destination
-    Host directory. Defaults to the gitignored live-fixtures/vm-corpus. Its ROOT is shared by
-    every guest and holds manifests only; each guest's results go in <Destination>\<VMName>. See
-    the note above on why those two halves are settled differently.
+    Directory on this PC. Default: the gitignored live-fixtures/vm-corpus. Manifests go into it directly,
+    the rest into <Destination>\<VMName>.
 
 .PARAMETER Force
-    Overwrite a file that is already here and differs. Without it the script refuses. For a
-    manifest that refusal protects the only allowlist that can remove a corpus from a real store;
-    for a transcript or a log it protects a measurement that may not be repeatable. Pass it when
-    you know the incoming copy is the newer one for the SAME thing - after a rebuild, after a
-    re-anchor appended its replacement lines, or after re-measuring the same guest.
+    Overwrite a file that is already here with other content. Use it when the copy on the guest is the newer
+    one of the same thing: after a rebuild, a re-anchor or a new measurement of the same guest.
 
 .EXAMPLE
     pwsh -File Testbed/host/Copy-FromGuest.ps1 -VMName OutlookAI-Indexed
@@ -123,26 +72,23 @@ param(
     [switch]   $Force,
     [string]   $RepoRoot
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
-# Get-FileHash, on the host copy of a file, is 5.1's Utility module's; Windows PowerShell 5.1
-# started from PowerShell 7 loads 7's copy of that module instead, which lacks it.
+# Get-FileHash comes from the Utility module. Windows PowerShell 5.1 started from PowerShell 7 loads
+# 7's copy of that module, which lacks it there; this loads the shell's own.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
-# The session to the guest is opened there, and opened again when that fails.
+# Opens the session to the guest, and opens it again when that fails.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
-# A manifest is recognised by its NAME, here and nowhere else, so the two places that care - which
-# directory it lands in, and which refusal message it gets - cannot drift apart.
+# A manifest is recognised by its name, for the directory it goes to and for the message of a refusal.
 $ManifestPattern = 'corpus-*.jsonl'
 
-# The guest name becomes a directory name. Hyper-V does not constrain VM names to path segments,
-# and a name carrying a separator would either escape the destination or be silently rewritten -
-# both of which file one guest's results somewhere the operator is not looking.
+# The guest's name becomes a directory name. With a separator in it the results would land outside the
+# destination or under another name.
 if ($VMName -ne $VMName.Trim() -or $VMName -match '[\\/:\*\?"<>\|]' -or $VMName -eq '.' -or $VMName -eq '..') {
     throw "REFUSED: -VMName '$VMName' is not usable as a directory name. It names the subdirectory this guest's results land in, and a name that is not a single plain path segment would file them somewhere other than where you would look for them. Rename the VM, or pass -Destination and pull one guest at a time."
 }
@@ -153,9 +99,8 @@ if (-not $Destination) {
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 $GuestDestination = Join-Path $Destination $VMName
 
-# Files a PREVIOUS version of this script left flat. Checked before the session is opened, so the
-# notice appears even when the pull below goes on to refuse something. Manifests are excluded
-# because the root is where they still belong.
+# Transcripts and logs that stand directly in the root: nothing says which guest wrote them. Looked for
+# before the session is opened, so that the warning also shows when the copy below refuses.
 $legacyFlat = @(Get-ChildItem -LiteralPath $Destination -File -ErrorAction SilentlyContinue |
         Where-Object {
             $n = $_.Name
@@ -171,15 +116,13 @@ if ($legacyFlat.Count -gt 0) {
     Write-Host ''
 }
 
-# What the guest lists: each file with its hash, taken there before anything is copied - for EVERY file, not only for
-# manifests - so that the host can refuse BEFORE the copy: a measurement whose machine has moved on is as
-# unrepeatable as a manifest is unrecoverable.
+# What the guest lists: each file with its hash, taken there before anything is copied, so that the host
+# can refuse before it overwrites.
 #
-# A FILE STILL HELD OPEN FOR WRITING has no hash, and Copy-Item cannot open it either, which ended the whole pull: on
-# 2026-12-29 one log of a hung test host kept a live run's results on its guest for half an hour. What such a file
-# holds now is copied beside with shared reading, and that copy is fetched (InUse); one that lets nobody read it is
-# left out (LeftOut). Both are said. A manifest is neither: half of one names half of what may be removed from a
-# store, so that pull fails as it did.
+# A file that is still open for writing has no hash, and Copy-Item cannot open it either, which would end
+# the whole copy. What it holds now is copied beside it with shared reading, and that copy is fetched
+# (InUse). One that lets nobody read it is left out (LeftOut). Both are said. A manifest is neither: half
+# a manifest names half of what may be removed from a store, so there the copy fails.
 $ListGuestFiles = {
     param($root, $patterns, $manifests)
     if (-not (Test-Path -LiteralPath $root)) { return @() }
@@ -221,8 +164,7 @@ try {
         return
     }
 
-    # Created only when there is something to put in it, so a pull that finds nothing but a
-    # manifest does not leave an empty directory implying results that were never taken.
+    # Made only when there is something for it, so that an empty directory does not suggest results.
     $pulledResults = @($files | Where-Object { $_.Name -notlike $ManifestPattern }).Count -gt 0
     if ($pulledResults) {
         New-Item -ItemType Directory -Force -Path $GuestDestination | Out-Null
@@ -299,8 +241,7 @@ finally {
 
 Write-Host ''
 Write-Host "Manifests      -> $Destination"
-# Only claimed when something actually landed there: the directory is not created otherwise, and a
-# banner naming a path that does not exist is the sort of thing a reader later remembers as fact.
+# Named only when something landed there.
 if ($pulledResults) { Write-Host "Results, logs  -> $GuestDestination" }
 else { Write-Host "Results, logs  -> nothing matched this time; $GuestDestination was not created." }
 Write-Host 'Both are gitignored. The manifest is the only thing that can tear the corpus down - keep a copy off this machine too.'

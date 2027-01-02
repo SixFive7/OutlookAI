@@ -3,16 +3,15 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Clears, by hand, what test runs left that their commits can make again: archives, package feeds,
+    Clears by hand what test runs left and their commits can make again: archives, package feeds,
     published payloads, add-in builds and build trees. Without -Execute it only says what would go.
 
 .DESCRIPTION
-    Both runners do this themselves (RunCopies.ps1, whose banner has the rules): a run that passed removes its
-    own copies, and every run clears those of the earlier runs in every checkout of the repository that ended
-    60 minutes ago or more. This does the second without a run, for one checkout whose work is done with
-    -RepoPath, and for runs already moved elsewhere with -RunsRoot. It keeps the same rules: every log, result,
-    summary, screenshot and crash dump stays, a run that still goes is not touched, no link is followed, and a
-    build tree that holds work is left.
+    Both runners do this themselves: a run that passed removes its own copies, and every run clears those of
+    the earlier runs, in every checkout of the repository, that ended 60 minutes ago or more. This script does
+    the second without a run. -RepoPath takes one checkout whose work is done, -RunsRoot runs that were moved
+    elsewhere. The rules are the same (RunCopies.ps1): every log, result, summary, screenshot and crash dump
+    stays, a run that still goes is not touched, no link is followed, and a build tree that holds work is left.
 
     EXIT CODES: 0 done, also when something in use was left - it is listed; -SelfTest 1 when a check failed.
 
@@ -30,11 +29,10 @@
     Remove them. Without it nothing is changed.
 
 .PARAMETER SelfTest
-    RunCopies.ps1 on scratch folders under %TEMP%: what goes and what stays, a junction out of the run's
+    Tests RunCopies.ps1 on scratch folders under %TEMP%: what goes and what stays, a junction out of the run's
     folder, a path over 260 characters, a read-only file, a file in use, a run that still goes, two runs that
-    clear at once, the keep time,
-    which checkouts are looked in, the build trees through a stand-in for git, and that both runners use it as
-    it is meant. No git, no Hyper-V. Runs on the build VM with every other -SelfTest.
+    clear at once, the keep time, which checkouts are looked in, the build trees through a stand-in for git, and
+    how both runners call it. It uses no git and no Hyper-V.
 
 .EXAMPLE
     pwsh -File Testbed/host/Clear-RunCopies.ps1                 # what the next run would clear
@@ -82,7 +80,7 @@ function Invoke-SelfTest {
         return $dir
     }
     function Get-Missing([string] $Dir) { return @($keeps | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_)) }) }
-    # git as the build trees meet it: each call recorded, the answer by the subcommand.
+    # git as the build trees meet it: it records each call and answers by the subcommand.
     $script:gitCalls = New-Object System.Collections.Generic.List[string]
     $script:gitSays = @{}
     $fakeGit = {
@@ -254,7 +252,7 @@ function Invoke-SelfTest {
         New-TestFile (Join-Path $dir $RunLockName) 0
         $later = [DateTime]::UtcNow.AddMinutes($FailedRunKeepMinutes + 2)
         $script:second = $null
-        # git, asked in the middle of the first run's clearing: the second run starts its own there.
+        # git, asked in the middle of the first run's clearing: here the second run starts its own.
         $gitBetween = {
             param([string[]] $GitArguments)
             if ($null -eq $script:second) { $script:second = Clear-EarlierRunCopies -Repo $scratch -RunsRoot @(Join-Path $scratch 'guest-live-runs') -NowUtc $later -Git $fakeGit }

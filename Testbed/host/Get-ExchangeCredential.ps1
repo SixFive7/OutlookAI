@@ -3,20 +3,18 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Reads the Exchange test VM's sign-in credential from the gitignored live-fixtures directory,
-    and makes a fresh TOTP code from it. Never prints, logs or writes either.
+    Reads the Exchange VM's sign-in from the gitignored live-fixtures directory, and makes a fresh
+    verification code from it. Never prints, logs or writes either.
 
 .DESCRIPTION
-    THIS FILE CONTAINS NO CREDENTIAL AND MUST NEVER CONTAIN ONE. This repository is public. It
-    names the one place the Exchange VM's credential may live and the shape it takes there, so
-    that no other script has an excuse to hold one (decided by the maintainer 2026-10-03, Q108).
-
-    The files - ONE PER ACCOUNT, since 2026-10-08, when the maintainer added a dedicated test account:
+    THIS FILE HOLDS NO CREDENTIAL AND MUST NEVER HOLD ONE: this repository is public. It names the one place
+    where the Exchange VM's credentials are, and their shape, so that no other script holds one. There is one
+    file for each account:
 
         McpServer/OutlookAI.McpServer.Tests/live-fixtures/exchange-credentials.json          (the VM's first mailbox)
         McpServer/OutlookAI.McpServer.Tests/live-fixtures/exchange-credentials-<name>.json   (any other account)
 
-    gitignored by the `McpServer/**/live-fixtures/` rule, beside vm-credentials.json. Each one's shape:
+    gitignored by the `McpServer/**/live-fixtures/` rule, beside vm-credentials.json. The shape:
 
         {
           "account":       "<the mailbox's sign-in address>",
@@ -25,58 +23,49 @@
           "protection":    "<a note>", "storedUtc": "<when>", "why": "<why>"
         }
 
-    WHICH FILE. Without -Account, exchange-credentials.json, as before. With -Account <address>, the one
-    exchange-credentials*.json whose "account" field is that address, compared ignoring case - and it
-    refuses when none is, or when more than one is, rather than guess between two passwords for one
-    mailbox. Only the "account" field is read to choose; no secret is decrypted until the file is chosen.
+    The two secrets are Windows DPAPI blobs in the CurrentUser scope, as ConvertFrom-SecureString writes them
+    without a -Key. Only the Windows user who stored them can read them back, and only on the same PC. No
+    script writes these files: a person stores them.
 
-    THE ADDRESS ITSELF (Q189 (b), 2026-11-17). No real mailbox's address is written in this repository:
-    Testbed/testbed.json names each account of the Exchange VM by its role and its credential file, and
-    -AddressOf <file name> returns that file's "account" field - nothing else is read and nothing is
-    decrypted. New-LiveTestSettings.ps1 and Invoke-ExchangeSignIn.ps1 ask it at run time.
+    WHICH FILE. Without -Account, exchange-credentials.json. With -Account <address>, the one file whose
+    "account" field is that address, whatever its case. It refuses when no file has it, or more than one. To
+    choose it reads only the "account" field and decrypts nothing.
 
-    THE TOTP SECRET IS OPTIONAL. An account whose file carries none (an empty or absent totpUriDpapi)
-    signs in with its password alone; -TotpCode for it REFUSES with a message beginning
-    'NO TOTP SECRET', so the caller can stop and say that Microsoft asked for a code nobody can make
-    here - never type a guess. The credential object says which it is: HasTotp.
+    THE ADDRESS. No real mailbox's address stands in this repository. Testbed/testbed.json names each account
+    of the Exchange VM by its role and its credential file, and -AddressOf <file name> gives that file's
+    "account" field. New-LiveTestSettings.ps1 and Invoke-ExchangeSignIn.ps1 ask it at run time.
 
-    The two secrets are Windows DPAPI blobs in the CurrentUser scope - what ConvertFrom-SecureString
-    writes with no -Key - so only the Windows user who stored them, on the machine they were stored
-    on, can read them back. Nothing here writes that file: the maintainer stored it.
+    WITHOUT A VERIFICATION SECRET (an empty or absent totpUriDpapi) an account signs in with its password
+    alone. -TotpCode then refuses with a message that begins with 'NO TOTP SECRET', so that the caller can say
+    that Microsoft asked for a code nobody can make here. The credential object says it as HasTotp.
 
-    WHERE THE SECRETS GO, AND WHERE THEY NEVER GO. They are decrypted only here, in memory, on the
-    host, at the moment of a sign-in. The password leaves this script as a SecureString; the TOTP
-    secret never leaves it at all - only a six-digit code does, made at the moment it is asked for.
-    Neither is ever written to a stream, a log, a file or the console: not by this script, and not by
-    its caller, Testbed/host/Invoke-ExchangeSignIn.ps1, which types them into the guest's sign-in
-    dialog through the VM's synthetic keyboard, so that no guest process or file holds a copy. On
-    the VM the only copy is the token cache Windows keeps for Outlook.
+    WHERE THE SECRETS GO. They are decrypted here alone, in memory, on the host, at the moment of a sign-in.
+    The password leaves this script as a SecureString. The verification secret never leaves it; a code of six
+    digits does. Neither goes to a stream, a log, a file or the console, here or in
+    Testbed/host/Invoke-ExchangeSignIn.ps1, which types them into the guest's sign-in window through the VM's
+    keyboard. So no process and no file on the guest holds a copy; there is only the token cache that Windows
+    keeps there for Outlook.
 
-    THE CODE IS RFC 6238 TOTP: HMAC-SHA1 over the 30-second step count since the Unix epoch, dynamic
-    truncation (RFC 4226 section 5.3), six digits - what Microsoft's authenticator enrolment issues.
-    Built from .NET's own HMACSHA1, nothing else. A URI that asks for anything else - another
-    algorithm, digit count or period, or a counter-based (hotp) code - is REFUSED rather than
-    approximated: a wrong code is a failed sign-in at best and a locked-out account at worst.
+    THE CODE is RFC 6238 TOTP as Microsoft's authenticator uses it: HMAC-SHA1, steps of 30 seconds, six
+    digits. A URI that asks for another algorithm, another number of digits, another period or a counter
+    (hotp) is refused: a wrong code is a failed sign-in, and several of them lock the account.
 
     MODES
 
       (default)   returns [pscustomobject] @{ Account = <string>; Password = <SecureString>; HasTotp = <bool> }.
-                  The TOTP secret is not part of it - only whether the file holds one.
-      -AddressOf  returns the "account" field of the one credential file named, as a string. No secret
-                  is read; it refuses a name that is not exchange-credentials[-<name>].json.
-      -TotpCode   returns [pscustomobject] @{ Code = <6 digits>; ValidUntilUtc = <DateTime> }. If the
-                  current code would expire within -MinimumValiditySeconds, it waits for the next
-                  step first, so a code is never typed with a second left on it.
-      -SelfTest   the published test vectors - RFC 4648 base32, RFC 4226 appendix D, RFC 6238
-                  appendix B - and the URI rules. Reads no credential file; runs anywhere.
+      -AddressOf  returns the "account" field of the one file named, as a string. It reads no secret and
+                  refuses a name that is not exchange-credentials[-<name>].json.
+      -TotpCode   returns [pscustomobject] @{ Code = <6 digits>; ValidUntilUtc = <DateTime> }. When the
+                  current code ends within -MinimumValiditySeconds, it waits for the next one.
+      -SelfTest   the published test vectors - RFC 4648 base32, RFC 4226 appendix D, RFC 6238 appendix B - and
+                  the rules for the URI and the files. Reads no credential file.
 
 .PARAMETER RepoRoot
-    Repository root. Defaults to two levels above this script. From a worktree, point it at the
-    main checkout: the credential is gitignored and lives only there.
+    Repository root. Defaults to two levels above this script. From a worktree, give the main checkout:
+    the credential files are gitignored and are only there.
 
 .PARAMETER Account
-    The sign-in address whose credential file to read (see WHICH FILE). Without it,
-    exchange-credentials.json.
+    The sign-in address whose credential file to read. Without it, exchange-credentials.json.
 
 .PARAMETER AddressOf
     The file name of one credential file - exchange-credentials.json or exchange-credentials-<name>.json -
@@ -117,18 +106,18 @@ param(
     [Parameter(ParameterSetName = 'Totp')] [ValidateRange(0, 25)] [int] $MinimumValiditySeconds = 10,
     [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')] [switch] $SelfTest
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(): Windows PowerShell 5.1 leaves it
-# empty while param() defaults are evaluated (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
 # =============================================================================================
-# PURE FUNCTIONS. No file, no credential, no clock unless one is passed in - -SelfTest pins them.
+# Pure functions: no file, no credential, no clock unless one is passed in. -SelfTest tests them.
 # =============================================================================================
 
-# RFC 4648 section 6 base32, as an otpauth URI carries the secret: case-insensitive, padding and
-# spaces ignored. Any other character is refused - a mistyped secret must not decode to a key.
+# RFC 4648 section 6 base32, as an otpauth URI carries the secret: upper or lower case, padding and
+# spaces ignored. Any other character is refused, because a mistyped secret must not give a key.
 function ConvertFrom-Base32 {
     param([Parameter(Mandatory = $true)] [AllowEmptyString()] [string] $Text)
 
@@ -194,9 +183,8 @@ function Get-TotpStepEnd {
     return ([long][math]::Floor($UnixSeconds / $Period) + 1) * $Period
 }
 
-# Reads an otpauth://totp/ URI (the Key Uri Format authenticator apps share) into its key and
-# parameters, and refuses every parameter this generator does not implement exactly: HMAC-SHA1,
-# 6 digits, 30 seconds. The error never quotes the URI - it holds the secret.
+# Reads an otpauth://totp/ URI into its key and parameters, and refuses every parameter this script
+# cannot do: it makes HMAC-SHA1, 6 digits, 30 seconds. No error quotes the URI, which holds the secret.
 function Read-OtpAuthUri {
     param([Parameter(Mandatory = $true)] [string] $Uri)
 
@@ -235,8 +223,8 @@ function Read-OtpAuthUri {
     return [pscustomobject]@{ Key = $key; Algorithm = $algorithm; Digits = $digits; Period = $period; Issuer = $query['issuer'] }
 }
 
-# SecureString to a plain string for the one moment it is needed. The BSTR is zeroed at once; the
-# managed string lives until the garbage collector takes it, which PowerShell cannot prevent.
+# A SecureString as a plain string, for the one moment it is needed. The BSTR is zeroed at once; the
+# string lives until the garbage collector takes it, which PowerShell cannot prevent.
 function ConvertFrom-SecureStringInMemory {
     param([Parameter(Mandatory = $true)] [System.Security.SecureString] $Secure)
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
@@ -244,9 +232,9 @@ function ConvertFrom-SecureStringInMemory {
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 }
 
-# Which credential file holds -Account: one entry per exchange-credentials*.json, as
-# @{ File = <name>; Account = <its "account" field> }. Exactly one must match, ignoring case; none and
-# several are both refused, by name only - never a secret. Without -Account, the original file.
+# Which credential file holds -Account. $Entries has one @{ File = <name>; Account = <its "account"
+# field> } for each exchange-credentials*.json. Exactly one must match, whatever its case. An error
+# names files, never a secret.
 function Select-ExchangeCredentialFile {
     param([object[]] $Entries, [string] $Account)
     $all = @($Entries | Where-Object { $null -ne $_ })
@@ -265,14 +253,11 @@ function Select-ExchangeCredentialFile {
     return [string]$matched[0].File
 }
 
-# The fields a parsed credential file is missing for what is asked of it: the account and the password
-# always, the TOTP URI only for a code. Names only.
-# -AddressOf: the "account" field of exactly the credential file named (Q189 (b)). The name must be a
-# credential file's, so nothing else in live-fixtures - the maintainer's own live-test settings above
-# all - can be asked for.
+# -AddressOf: the "account" field of exactly the credential file named. The name must be a credential
+# file's, so that nothing else in live-fixtures can be asked for, the live-test settings above all.
 function Select-AccountAddress {
     param([object[]] $Entries, [string] $File)
-    # Ignoring case, as Windows does for a file's name; the pattern is what keeps every other file out.
+    # Whatever its case, as Windows reads a file's name. The pattern keeps every other file out.
     if ($File -notmatch '^exchange-credentials(-[A-Za-z0-9-]+)?\.json$') { throw "'$File' is not an Exchange credential file's name (exchange-credentials.json or exchange-credentials-<name>.json)." }
     $own = @($Entries | Where-Object { $null -ne $_ -and [string]::Equals([string]$_.File, $File, [StringComparison]::OrdinalIgnoreCase) })
     if ($own.Count -ne 1) { throw "No $File among the Exchange credential files (read: $(@($Entries | ForEach-Object { $_.File }) -join ', ')). The maintainer stores it; see the header of this script for its shape." }
@@ -280,6 +265,8 @@ function Select-AccountAddress {
     return ([string]$own[0].Account).Trim()
 }
 
+# The fields that a parsed credential file misses for what is asked of it: the account and the password
+# always, the TOTP URI only for a code. Names only.
 function Get-CredentialShapeProblems {
     param([object] $Json, [bool] $NeedTotp)
     $required = @('account', 'passwordDpapi')
@@ -298,10 +285,9 @@ function Test-CredentialHasTotp {
 }
 
 # =============================================================================================
-# SELF-TEST
+# Self-test
 # =============================================================================================
-# The self-test asserts through the shared assertions (Q232 (1)), helpers the scripts share, dot-sourced from
-# Testbed/guest/ScriptHelpers.ps1 (Q154, Q166 (b), decision 215 (a)), which says why.
+# The assertions and the other helpers the scripts share.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 if ($SelfTest) {
@@ -322,8 +308,8 @@ if ($SelfTest) {
     $hotp = @('755224', '287082', '359152', '969429', '338314', '254676', '287922', '162583', '399871', '520489')
     for ($i = 0; $i -lt $hotp.Count; $i++) { Assert-SelfTestEqual "RFC 4226 HOTP counter $i" $hotp[$i] (Get-HotpValue -Key $rfcKey -Counter $i) }
 
-    # RFC 6238 appendix B, the SHA1 rows: eight digits as published, and the six-digit code the
-    # same truncation gives (the published value modulo 10^6).
+    # RFC 6238 appendix B, the SHA1 rows: eight digits as published, and the six digits the same
+    # truncation gives.
     $totp = [ordered]@{ '59' = '94287082'; '1111111109' = '07081804'; '1111111111' = '14050471'; '1234567890' = '89005924'; '2000000000' = '69279037'; '20000000000' = '65353130' }
     foreach ($t in $totp.Keys) {
         Assert-SelfTestEqual "RFC 6238 TOTP T=$t, 8 digits" $totp[$t] (Get-TotpValue -Key $rfcKey -UnixSeconds ([long]$t) -Digits 8)
@@ -350,7 +336,7 @@ if ($SelfTest) {
     Assert-SelfTestThrows 'URI: a short key is refused' { Read-OtpAuthUri -Uri ('otpauth://totp/x?' + ('{0}={1}' -f 'secret', 'MZXW6YTB')) } 'at least 128 bits'
     Assert-SelfTestThrows 'URI: not a URI at all is refused, without quoting it' { Read-OtpAuthUri -Uri 'GEZDGNBVGY3TQOJQ' } 'not shown'
 
-    # Which file, by account - names only, no file is read.
+    # Which file, by account. No file is read.
     $entries = @(
         [pscustomobject]@{ File = 'exchange-credentials.json'; Account = 'mailbox@example.invalid' },
         [pscustomobject]@{ File = 'exchange-credentials-test.json'; Account = 'Test-Box@example.invalid' }
@@ -362,7 +348,7 @@ if ($SelfTest) {
     Assert-SelfTestThrows 'two files naming one account are refused' { Select-ExchangeCredentialFile -Entries ($entries + [pscustomobject]@{ File = 'exchange-credentials-copy.json'; Account = 'mailbox@example.invalid' }) -Account 'mailbox@example.invalid' } 'refusing to choose'
     Assert-SelfTestThrows 'no original file and no -Account is refused' { Select-ExchangeCredentialFile -Entries @($entries[1]) -Account '' } 'without -Account'
 
-    # -AddressOf (Q189 (b)): the account field of exactly the file named, and only a credential file's.
+    # -AddressOf: the account field of exactly the file named, and only of a credential file.
     Assert-SelfTestEqual '-AddressOf gives the account the file names' 'Test-Box@example.invalid' (Select-AccountAddress -Entries $entries -File 'exchange-credentials-test.json')
     Assert-SelfTestEqual '-AddressOf ignores the case of the file name' 'mailbox@example.invalid' (Select-AccountAddress -Entries $entries -File 'Exchange-Credentials.json')
     Assert-SelfTestThrows '-AddressOf refuses a file that is not there' { Select-AccountAddress -Entries $entries -File 'exchange-credentials-other.json' } 'No exchange-credentials-other.json'
@@ -389,10 +375,11 @@ if ($SelfTest) {
 }
 
 # =============================================================================================
-# THE CREDENTIAL
+# The credential
 # =============================================================================================
 
-# ConvertTo-SecureString is a Security-module cmdlet; 5.1 started from 7 cannot load 7's copy.
+# ConvertTo-SecureString comes from the Security module, and Windows PowerShell 5.1 started from
+# PowerShell 7 cannot load 7's copy of it. This loads the shell's own.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
 
 $fixtures = Join-Path $RepoRoot 'McpServer\OutlookAI.McpServer.Tests\live-fixtures'
@@ -406,7 +393,7 @@ That directory is gitignored and machine-local, so a fresh clone or a worktree n
 "@
 }
 
-# Only the account field is read to choose - every secret stays encrypted until the file is chosen.
+# Only the account field is read to choose; every secret stays encrypted until the file is chosen.
 $entries = foreach ($candidate in $candidates) {
     $accountField = ''
     try { $accountField = [string](Get-Content -LiteralPath $candidate.FullName -Raw | ConvertFrom-Json).account } catch { $accountField = '' }
@@ -442,7 +429,7 @@ if ($TotpCode) {
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $end = Get-TotpStepEnd -UnixSeconds $now -Period $parsed.Period
         if (($end - $now) -lt $MinimumValiditySeconds) {
-            # Too close to the end of the step to be typed and submitted in time: wait for the next.
+            # Too close to its end to be typed and sent in time: wait for the next.
             Start-Sleep -Seconds ([int]($end - $now) + 1)
             $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $end = Get-TotpStepEnd -UnixSeconds $now -Period $parsed.Period
@@ -458,8 +445,7 @@ if ($TotpCode) {
     }
 }
 
-# The account is shown because it is worth showing ("wrong account" otherwise reads as "wrong
-# password"); the password never is.
+# The account is shown because a wrong account otherwise looks like a wrong password.
 Write-Verbose "Exchange credential loaded for '$($json.account)'."
 return [pscustomobject]@{
     Account  = [string]$json.account

@@ -1,31 +1,27 @@
 ;=============================================================================================
-; TEMPLATE. IMPORTED BY OUTLOOK ON OutlookAI-Indexed, 2026-09-24 - see Add-IdentityAccount.ps1.
+; TEMPLATE. Testbed/guest/Add-IdentityAccount.ps1 renders it and has Outlook import it.
 ;=============================================================================================
 ;
-; Outlook Profile (PRF) that APPENDS the testbed IDENTITY account - a second POP3 account on the
-; loopback sink, Docs/live-tier-on-the-vm.md section 2.8b - to the tier profile that
-; tier-profile-forcepst.prf already built. Testbed/guest/Add-IdentityAccount.ps1 renders it: it
-; substitutes the {{...}} tokens and writes the result as ASCII with CRLF line endings, so the
-; line endings this file has in git do not matter.
+; Outlook Profile (PRF) that appends the testbed's identity account - a second POP3 account on the
+; loopback mail sink, Docs/live-tier-on-the-vm.md section 2.8b - to the tier profile that
+; tier-profile-forcepst.prf built. The script substitutes the {{...}} tokens and writes the
+; result as ASCII with CRLF line endings, so this file's line endings in git do not matter.
 ;
 ; DO NOT IMPORT THIS FILE DIRECTLY. The tokens below are not valid PRF values.
 ;
-; WHAT IT DOES, MEASURED (Office LTSC 2024, 16.0.17932):
-;   - OverwriteProfile=Append adds the account to the EXISTING profile and leaves the tier
-;     account, its store and every other service exactly as they were. No "Backup Of" profile.
-;   - Outlook BINDS the new account at import time - to the profile's DEFAULT store, which is the
-;     tier store. It mints no store for it. This file cannot change that: it names no PST service
-;     and no DefaultStore, exactly like tier-profile-forcepst.prf, and a second measured variant
-;     (both accounts in one freshly built profile) got ONE minted store bound to BOTH accounts.
-;     So the account's OWN store is attached and bound afterwards, by the script's later phases.
-;   - Outlook consumes ImportPRF: after the import the value is gone and Setup\First-Run is
-;     written back. Measured on four imports on 2026-09-24.
+; What Outlook does with it (Office LTSC 2024, 16.0.17932):
+;   - OverwriteProfile=Append adds the account to the existing profile and leaves the tier
+;     account, its store and every other service as they are. It makes no "Backup Of" profile.
+;   - Outlook binds the new account to the profile's default store, which is the tier store, and
+;     makes no store for it. This file cannot change that: it names no PST service and no
+;     DefaultStore, and a profile built with both accounts at once gets one store for the two.
+;     So the script's later phases attach the account's own store and bind it.
+;   - After the import the ImportPRF value is gone and Setup\First-Run is written back.
 ;
-; Sections 5-7 follow tier-profile-forcepst.prf, whose provenance is recorded in
-; Docs/research/pop3-account-routes.md section A.2: section 5's key spellings are Microsoft's
-; own literal POP3 block, and sections 6 and 7 are OCT-generated mappings shipped verbatim -
-; "You typically do not modify existing entries in Sections 6 and 7." A property with no mapping
-; in section 7 is written NOWHERE, silently. There is deliberately NO password key.
+; Section 5's key spellings are those of Microsoft's own POP3 example. Sections 6 and 7 are
+; mappings the Office Customization Tool generates; do not edit them. A property with no mapping
+; in section 7 is written nowhere, without any error. There is no password key, because the POP3
+; section has none.
 
 ; **************************************************************
 ; Section 1 - Profile Defaults

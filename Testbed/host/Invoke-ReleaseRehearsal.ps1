@@ -3,61 +3,57 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Before a release, in ONE call: the version people have now, installed on a test guest that never had
-    OutlookAI, updates itself to the release candidate; then the new version's Settings button and one
-    request from its AI pane, with a stand-in for Claude. Pictures of each.
+    Rehearses a release on a test guest in one call: the released version, installed on a guest that never had
+    OutlookAI, updates itself to the release candidate. Then the new version's Settings button and a request
+    from its AI pane, with a stand-in for Claude. It makes pictures of each.
 
 .DESCRIPTION
-    Every installed copy reaches a release through its own updater, and nothing else ever runs that path:
-    the updater on people's machines is the LAST release's, so no test of today's code covers it. This runs
-    it as a person meets it, on one of the unindexed Outlook guests, and says PASS or FAIL.
+    Every installed copy reaches a release through its own updater, and that updater is the last release's. No
+    test of the current code covers it, so this runs it the way a person meets it, on one of the unindexed
+    Outlook guests, and says PASS or FAIL.
 
-    RUN IT ON THE INSTALLER A DRY RUN OF THE RELEASE SCRIPT MADE (Tools/Publish-Release.ps1 without
-    -Execute): the signed .work\release\v<version>\OutlookAI-v<version>.exe, its release-notes.md beside it.
-    -Execute here means: run it on the guest. Nothing is published, and the candidate is only read.
+    Give it the signed installer that a dry run of the release script made (Tools/Publish-Release.ps1 without
+    -Execute): .work\release\v<version>\OutlookAI-v<version>.exe, with its release-notes.md beside it. Nothing
+    is published, and the candidate is only read.
 
-    WHAT IT DOES:
-      1. CHECK   the candidate: its name's four-part version, higher than the latest release's, the
-                 certificate OutlookAI.csproj pins, and the updater's 50 MB.
-      2. GATHER  the latest release from GitHub, held to the digest GitHub publishes, and Microsoft's .NET
-                 runtime package, held to the length and SHA-512 the product pins - each kept in
-                 .work\media, so fetched once; GitHub's own "latest release" answer, with the candidate in
-                 the place of the release; and the stand-in for Claude Code, taken from the live pane
-                 tests' own classes (T2/ClaudeCliStandIn.cs, T1/ClaudeRequestTests.cs) of the checkout the
-                 candidate was built in.
-      3. WAIT    its turn, as the runners do: the pause switch, the host's load, the testbed's queue, a
-                 lease. Holds nothing while it waits.
-      4. RUN     the guest's frozen checkpoint, the files, then Testbed/guest/Measure-ReleaseRehearsal.ps1
-                 phase by phase - its header says what each does and checks - results fetched after each;
-                 the checkpoint again for each of the cases (-Cases).
-      5. REST    on every path: the checkpoint restored, the guest saved, the lease released.
+      1. CHECK   the candidate: the four-part version in its name, higher than the latest release's, the
+                 certificate OutlookAI.csproj pins, and the updater's limit of 50 MB.
+      2. GATHER  the latest release from GitHub, checked against the digest GitHub publishes; Microsoft's .NET
+                 runtime package, checked against the SHA-512 the product pins; GitHub's own "latest release"
+                 answer, with the candidate in the release's place; and the stand-in for Claude Code, from the
+                 live pane tests' own classes (T2/ClaudeCliStandIn.cs, T1/ClaudeRequestTests.cs) in the
+                 checkout the candidate was built in. Downloads are kept in .work\media.
+      3. WAIT    its turn, as the runners do: the pause switch, the load of this PC, the testbed's queue, a
+                 lease. It holds nothing while it waits.
+      4. RUN     for each case the guest's frozen checkpoint, the files, and then
+                 Testbed/guest/Measure-ReleaseRehearsal.ps1 phase by phase. The results are fetched after each
+                 phase.
+      5. REST    however it ends: the checkpoint restored, the guest saved, the lease released.
 
-    The guest has no network before, during or after: a server inside it answers for GitHub and Microsoft.
-    Docs/live-tier-on-the-vm.md section 4.19 says what that leaves unproven, and what was seen.
+    The guest has no network: a server on it answers for GitHub and Microsoft. Docs/live-tier-on-the-vm.md
+    section 4.19 says what that leaves unproven.
 
-    EXIT CODES: 0 PASS; 1 FAIL - a check did not hold; 3 not run (the guest, the queue, PowerShell Direct);
-    4 refused. summary.txt in the run's folder says every check.
-
-    WINDOWS POWERSHELL 5.1 AND POWERSHELL 7 BOTH. No ternary, no `??`, ASCII only.
+    EXIT CODES: 0 PASS; 1 FAIL, a check did not hold; 3 not run to its end (the guest, the queue, PowerShell
+    Direct, the limit); 4 refused. summary.txt in the run's folder has every check.
 
 .PARAMETER Candidate
     The signed installer, OutlookAI-v<a.b.c.d>.exe.
 
 .PARAMETER VMName
-    One guest instead of whichever unindexed one is free first.
+    One guest instead of the first unindexed one that is free.
 
 .PARAMETER NoAgent
-    Leaves out the agent's mail server that is otherwise connected to Outlook when Outlook is closed.
+    Leaves out the mail server of an AI app, which otherwise is connected to Outlook when Outlook is closed.
 
 .PARAMETER AiApps
     A folder with claude.exe and codex.exe, copies of the two programs and nothing else: no login goes into a
-    guest. They are put on the guest, so the run says what stands in their settings after the update, after a
-    click on a switch in OutlookAI Settings and after the uninstall. By default .work\media\ai-apps when it is
-    there; without it the guest has no AI app, and the run says so.
+    guest. With them the run also says what stands in their settings after the update, after a click on a switch
+    in OutlookAI Settings and after the uninstall. Default: .work\media\ai-apps when it is there. Without one the
+    guest has no AI app, and the run says so.
 
 .PARAMETER ClaudeCodeOff
-    The person had told the released version not to register in Claude Code. Without it Claude Code has the
-    entry the released version writes.
+    The person had told the released version not to register in Claude Code. Without this switch Claude Code has
+    the entry the released version writes.
 
 .PARAMETER Cases
     Some of the cases instead of all, in the order given:
@@ -92,10 +88,19 @@
     candidate's own updater has something to find.
 
 .PARAMETER LimitMinutes
-    How long the cases may take together, from the first restore on. No phase starts after it, and none runs past it.
+    How long the cases may take together, from the first restore on. No phase starts after it.
+
+.PARAMETER QueueTimeoutMinutes
+    How long it may wait for a guest.
+
+.PARAMETER CredentialRepoRoot
+    The checkout with the guest's gitignored credential file. Default: the main checkout of this repository.
 
 .PARAMETER Execute
-    Without it the script checks and gathers, says what it would do and touches no guest.
+    Run it on the guest. Without it the script checks and gathers, says what it would do and touches no guest.
+
+.PARAMETER SelfTest
+    Tests the decisions, and what this script reads from other files of the repository. No guest, no network.
 
 .EXAMPLE
     pwsh -File Testbed/host/Invoke-ReleaseRehearsal.ps1 -Candidate .work\release\v3.2.0.1900\OutlookAI-v3.2.0.1900.exe -Execute
@@ -127,8 +132,9 @@ $Repository = 'SixFive7/OutlookAI'
 $GuestDir = 'C:\OutlookAI-Q5\release-rehearsal'
 $LeaseReasonPrefix = 'Invoke-ReleaseRehearsal'
 $ExitCodes = [ordered]@{ PASS = 0; FAIL = 1; INFRA = 3; REFUSED = 4 }
-# What is run, each case on the restored guest: its phases, what the guest's stand-in for Microsoft does with the .NET
-# runtime, and whether the AI apps are there.
+# Each case runs on the restored guest: its phases, what the guest's stand-in for Microsoft does with the .NET
+# runtime, and whether the AI apps are there. Extra: it runs only when -Cases names it. Later: the installed
+# version is the candidate, and -Next is what its updater finds.
 $AllCases = [ordered]@{
     Update          = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'SecondStart', 'Pane', 'QuickPane', 'Scaled', 'Uninstall', 'InstallAgain'); Runtime = 'served'; Apps = $true }
     BrokenUninstall = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'BrokenUninstall'); Runtime = 'served'; Apps = $true }
@@ -136,11 +142,11 @@ $AllCases = [ordered]@{
     AbortedUpdate   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'HeldUpdate', 'Update', 'AbortedSetup', 'LeftAlone', 'EmptyMoment', 'OpenUninstall'); Runtime = 'served'; Apps = $true }
     RuntimeRefused  = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'Update', 'RuntimeLater'); Runtime = 'refused'; Apps = $true }
     RuntimeStalls   = @{ Phases = @('Prepare', 'Install', 'FirstStart', 'UpdateStalls', 'RuntimeLater'); Runtime = 'stalls'; Apps = $true }
-    # Runs only when -Cases names it: the pane alone, for a repair of it. The case Update has all of it.
+    # The pane alone, for a repair of it. The case Update has all of it.
     PaneOnly        = @{ Phases = @('Prepare', 'InstallCandidate', 'Scaled'); Runtime = 'served'; Apps = $true; Extra = $true }
-    # The same: what setup's message about a certificate it cannot install says of Outlook.
+    # What setup's message about a certificate it cannot install says of Outlook.
     NoCertificate   = @{ Phases = @('Prepare', 'NoCertificate'); Runtime = 'served'; Apps = $false; Extra = $true }
-    # The practice cases, each the same. Later: the installed version is the candidate, and -Next is what it finds.
+    # The practice cases.
     OpenChat        = @{ Phases = @('Prepare', 'PracticeGround', 'Install', 'FirstStart', 'ChatUpdate'); Runtime = 'served'; Apps = $true; Extra = $true }
     NextUpdate      = @{ Phases = @('Prepare', 'PracticeGround', 'Install', 'NextReady', 'KeptInstaller', 'ChatUpdate', 'Meanwhile'); Runtime = 'served'; Apps = $true; Extra = $true; Later = $true }
     BusyPc          = @{ Phases = @('Prepare', 'PracticeGround', 'Install', 'FullDiskUpdate', 'BusyOutlook', 'FullDisk'); Runtime = 'served'; Apps = $false; Extra = $true; Later = $true }
@@ -153,7 +159,7 @@ $OlderRuntime = @{ Version = '11.0.0'; Sha512 = '48d200527a30d2b21e361d1e91c9b71
 $InstallerCapBytes = 50MB
 
 # =================================================================================================
-# PURE DECISIONS. -SelfTest pins them.
+# Pure decisions
 # =================================================================================================
 
 # The version in an installer's file name, or '' when it is not a release's name.
@@ -163,7 +169,7 @@ function Get-InstallerVersion([string] $Path) {
     return ''
 }
 
-# The checkout a release dry run made this candidate in, by where it lies - <checkout>\.work\release\v<version> -
+# The checkout whose release dry run made this candidate, by where it lies - <checkout>\.work\release\v<version> -
 # or $Own when it lies elsewhere. What belongs to the candidate's own code is taken from there.
 function Get-CandidateCheckout([string] $Path, [string] $Own) {
     $m = [regex]::Match($Path, '^(.+)\\\.work\\release\\[^\\]+\\[^\\]+$')
@@ -178,8 +184,8 @@ function Test-UpdaterOffers([string] $New, [string] $Old) {
     return ((New-Object System.Version($n.Major, $n.Minor, $n.Build)) -gt (New-Object System.Version($o.Major, $o.Minor, $o.Build)))
 }
 
-# GitHub's answer for the latest release, with the candidate in the release's place: everything GitHub
-# sends stays, but the tag, the name, the notes, the dates and what the one installer is.
+# GitHub's answer for the latest release, with the candidate in the release's place. Everything GitHub sends stays,
+# but for the tag, the name, the notes, the dates and the one installer.
 function ConvertTo-CandidateRelease {
     param([string] $Json, [string] $Version, [string] $Notes, [long] $Length, [string] $Sha256, [string] $NowUtc)
     $r = $Json | ConvertFrom-Json
@@ -200,8 +206,8 @@ function ConvertTo-CandidateRelease {
     return ($r | ConvertTo-Json -Depth 20 -Compress)
 }
 
-# The stand-in for Claude Code out of the classes the live pane tests compile it from: the two raw strings, with each
-# %NAME% that is filled in there as the file or word standin-name.
+# The source of the stand-in for Claude Code, from the two raw strings the live pane tests compile it from. Each %NAME%
+# in it becomes the file or word standin-name.
 function Get-ClaudeStandInSource([string] $Tests) {
     $source = ''
     foreach ($s in @(@('T2\ClaudeCliStandIn.cs', 'Source'), @('T1\ClaudeRequestTests.cs', 'Talk'))) {
@@ -219,7 +225,7 @@ function Get-RuntimePin([string] $RuntimeClass, [string] $PackageClass) {
     $sha = [regex]::Match($PackageClass, 'const string PinnedSha512 = "([0-9a-f]{128})"').Groups[1].Value
     $length = [regex]::Match($PackageClass, 'const long PinnedLength = (\d+)').Groups[1].Value
     if (-not $version -or -not $sha -or -not $length) { throw 'the pins of the .NET runtime package are not where this script reads them (ServerDotnetRuntime.cs, PrivateRuntime.cs).' }
-    # How long setup's helper waits when nothing comes: its limit on silence, else the one on the whole of it, else 20 minutes.
+    # How long setup's helper waits when nothing comes: its limit on silence, or else the one on the whole, or else 20 minutes.
     $limit = 1200
     foreach ($name in @('RunTimeout', 'SilenceLimit')) {
         $m = [regex]::Match($PackageClass, "$name = TimeSpan\.From(Minutes|Seconds)\((\d+)\)")
@@ -266,10 +272,10 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # =================================================================================================
-# 1. CHECK, 2. GATHER: this host only, no guest.
+# 1. Check, 2. gather: on this PC only, no guest.
 # =================================================================================================
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-# An installer a release dry run made, held to what an installed updater holds it to, with its notes.
+# An installer of a release dry run, held to what an installed updater holds it to, with its notes.
 function Get-CheckedInstaller([string] $Path, [string] $Parameter) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { Stop-Refused "-$Parameter is the signed installer of a release dry run: '$Path' is not a file." }
     $at = (Resolve-Path -LiteralPath $Path).ProviderPath
@@ -315,7 +321,7 @@ if (-not (Test-UpdaterOffers $version $released)) { Stop-Refused "an installed $
 
 $media = Join-Path $repo '.work\media'
 New-Item -ItemType Directory -Force -Path $media | Out-Null
-# A download, kept: fetched when it is not there, and refused when it is not what it should be.
+# A download that is kept: fetched when it is not there, and refused when it is not what it should be.
 function Get-Media([string] $File, [string] $Url, [string] $Hash) {
     try { return Get-VerifiedDownload -Path (Join-Path $media $File) -Url $Url -Hash $Hash }
     catch { Stop-Refused $_.Exception.Message }
@@ -379,14 +385,14 @@ $settings = [ordered]@{
     profile = 'OutlookAI-Tier'; withServer = (-not $NoAgent)
 }
 $files = @($runtimePath, (Join-Path $stage 'claude-stand-in.cs'), (Join-Path $tree 'Testbed\guest\McpStdioClient.ps1'))
-# Copied now, so that every case of a run has the same ones, whatever is edited meanwhile.
+# Copied now, so that every case of a run has the same files, whatever is edited meanwhile.
 foreach ($f in @('Testbed\guest\Measure-ReleaseRehearsal.ps1', 'Testbed\guest\RehearsalPractice.ps1', 'Testbed\guest\OpenChat.cs', 'Testbed\guest\Set-OfficeFirstRunSuppressed.ps1', 'Testbed\guest\ScriptHelpers.ps1', 'Testbed\guest\OutlookMapiInterop.ps1', 'Testbed\guest\OutlookDialogUia.ps1', 'Testbed\guest\Register-InteractiveTask.ps1', 'Testbed\guest\Set-GuestClockHold.ps1', 'McpServer\OutlookAI.Core\AddIn\NativeWindows.cs')) {
     Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $stage
     $files += Join-Path $stage (Split-Path -Leaf $f)
 }
 
 # =================================================================================================
-# 3. WAIT, 4. RUN, 5. REST.
+# 3. Wait, 4. run, 5. rest.
 # =================================================================================================
 $testbed = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\testbed.json')) | ConvertFrom-Json
 $verdict = 'INFRA'
@@ -497,9 +503,9 @@ try {
             if (-not (Test-Path -LiteralPath $record)) { $done += [pscustomobject]@{ Phase = "$case, $phase"; Ok = $false; Checks = @([pscustomobject]@{ what = 'the phase wrote its record'; ok = $false; seen = "$phase.out.txt" }) } }
             else { $r = [System.IO.File]::ReadAllText($record) | ConvertFrom-Json; $done += [pscustomobject]@{ Phase = "$case, $phase"; Ok = [bool]$r.ok; Checks = @($r.checks) } }
             foreach ($c in @($done[-1].Checks | Where-Object { -not $_.ok })) { Say "  FAIL $($c.what) - $($c.seen)" }
-            # Without the ground prepared nothing after it means anything; past that, every phase says what it finds.
+            # Nothing means anything on a guest that was not prepared. After that, every phase says what it finds.
             if ($phase -eq 'Prepare' -and -not $done[-1].Ok) { throw 'the guest could not be prepared' }
-            # A phase that hung leaves its windows and programs to the next one, which would measure those.
+            # A phase that hung leaves its windows and programs behind, and the next one would measure those.
             if ($AllCases[$case].Extra -and -not (Test-Path -LiteralPath $record)) { Say "the rest of case $case is left out"; break }
         }
         Say "case $case done"

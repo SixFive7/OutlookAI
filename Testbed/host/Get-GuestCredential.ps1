@@ -6,20 +6,13 @@
     Loads the guest credential from the gitignored live-fixtures directory. Never prints it.
 
 .DESCRIPTION
-    THIS FILE CONTAINS NO CREDENTIAL AND MUST NEVER CONTAIN ONE. This repository is public, and a
-    guest password has already been published from it once - it is in git history and had to be
-    rotated. What this script does is name the one place a credential is allowed to live and the
-    shape it takes there, so that no script anywhere else has an excuse to hard-code one.
-
-    The file:
+    THIS FILE HOLDS NO CREDENTIAL AND MUST NEVER HOLD ONE: this repository is public. It names the one place
+    where a guest credential is, and its shape, so that no other script holds one:
 
         McpServer/OutlookAI.McpServer.Tests/live-fixtures/vm-credentials.json
 
-    gitignored by the `McpServer/**/live-fixtures/` rule. `Tools/Checks/check-testbed-references.ps1`
-    asserts that rule still covers it, because an ignore rule that gets deleted is silent until
-    the day something lands.
-
-    Its shape:
+    gitignored by the `McpServer/**/live-fixtures/` rule. Tools/Checks/check-testbed-references.ps1 checks that
+    the rule still covers it.
 
         {
           "vmName":     "",
@@ -30,34 +23,22 @@
           "note":       "<anything a reader needs>"
         }
 
-    `vmName` IS EMPTY, AND THAT IS THE CURRENT SETTING, NOT A GAP. The field pins a credential
-    to one guest, and the match below only fires when it has a value - so an empty string means
-    "usable for any guest". Four machines coexist (OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build
-    and OutlookAI-Exchange) and one account serves all of them, so a pin naming any single one of the
-    four refuses the other three. Fill it in only when the credential really is for one machine
-    alone.
+    `vmName` ties a credential to one guest. Empty, as it is here, means any guest: one account serves every
+    testbed VM. Fill it in only for a credential of one machine alone; every other machine is then refused.
 
-    Create it by hand when you create the guest account. Set the password to NEVER EXPIRE: a
-    maximum password age silently breaks the tier weeks later and recreates the whole problem.
+    Write the file by hand when you make the guest account. Set the password to never expire: a maximum
+    password age makes every run fail weeks later.
 
-    If you ever rotate it AFTER the dummy mail account exists, do not fall back to an admin
-    reset. An admin reset destroys that account's DPAPI master key, and Outlook's saved account
-    password goes with it. That fallback was free in August 2026 only because the profile had no
-    mail accounts yet.
+    To change the password once the guest has a mail account, change it as the account itself. A reset by an
+    administrator destroys the account's DPAPI master key, and the password Outlook saved goes with it.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script.
 
 .PARAMETER VMName
-    MANDATORY. Which guest the credential is being fetched for. When the file's `vmName` has a
-    value it must match, so a credential pinned to one guest cannot be handed to another by
-    accident.
-
-    It is mandatory rather than optional because FOUR MACHINES COEXIST - OutlookAI-Indexed,
-    OutlookAI-Unindexed, OutlookAI-Build and OutlookAI-Exchange - and a caller that does not say which one it means
-    is not making a safe request, it is making an unanswerable one. There is deliberately no
-    default anywhere in Testbed/host/: a default that silently picks one of four is the exact
-    shape of mistake this testbed keeps making.
+    Which guest the credential is for. When the file's `vmName` has a value it must be this one, so that a
+    credential of one guest is never given to another. It has no default, because a default would pick a
+    machine the caller did not mean.
 
 .OUTPUTS
     [PSCredential]
@@ -70,16 +51,15 @@ param(
     [string] $RepoRoot,
     [Parameter(Mandatory = $true)] [string] $VMName
 )
-# Defaults that need $PSScriptRoot are set HERE, not in param(). Windows PowerShell 5.1 leaves
-# $PSScriptRoot empty while param() defaults are evaluated under -File, so a default built from
-# it threw before the script ran. Measured 2026-09-24; this repository targets 5.1 (Q78).
+# Set here and not in param(): Windows PowerShell 5.1 leaves $PSScriptRoot empty while it evaluates
+# param() defaults under -File.
 if (-not $PSBoundParameters.ContainsKey('RepoRoot')) { $RepoRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) }
 
 $ErrorActionPreference = 'Stop'
 
-# ConvertTo-SecureString below is a Security-module cmdlet, and Windows PowerShell 5.1 started from
-# PowerShell 7 cannot load 7's copy of that module - so this shell's own is imported first. Every
-# caller of this script that touches a guest goes through here for its credential.
+# ConvertTo-SecureString comes from the Security module, and Windows PowerShell 5.1 started from
+# PowerShell 7 cannot load 7's copy of it. This loads the shell's own, for this script and for its
+# caller.
 . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
 
 $path = Join-Path $RepoRoot 'McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json'
@@ -100,10 +80,7 @@ foreach ($field in @('username', 'password')) {
     }
 }
 
-# An EMPTY `vmName` means "usable for any guest", and that is load-bearing rather than lax: the
-# `-and $json.vmName` term is what makes one credential file serve all four coexisting guests.
-# The refusal still fires the moment the field is given a value, so pinning remains available to
-# anyone who genuinely has one credential per machine.
+# An empty `vmName` means any guest: one credential file serves every testbed VM.
 if ($VMName -and $json.PSObject.Properties.Name.Contains('vmName') -and $json.vmName -and $json.vmName -ne $VMName) {
     throw @"
 vm-credentials.json holds a credential pinned to '$($json.vmName)', not '$VMName'. Refusing to use it.
@@ -112,9 +89,8 @@ so the intended setting for that field is an empty string. Clear it, or create a
 "@
 }
 
-# The username is safe to show and is worth showing: "wrong account" is otherwise indistinguishable
-# from "wrong password". The password is never written to a stream, a log or a variable that
-# outlives this call.
+# The user name is shown because a wrong account otherwise looks like a wrong password. The password
+# goes to no stream, no log and no variable that outlives this call.
 Write-Verbose "Guest credential loaded for user '$($json.username)'."
 
 New-Object System.Management.Automation.PSCredential(
