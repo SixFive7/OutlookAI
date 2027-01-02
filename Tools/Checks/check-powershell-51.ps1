@@ -387,8 +387,9 @@ $script:SharedHelperFiles = @('Testbed/guest/ScriptHelpers.ps1', 'Testbed/host/T
 $script:RestatedUntilFolded = [ordered]@{
 }
 
-# The line a script that reaches a machine on its own carries, with how.
-$script:TravelsAloneMarker = '^\s*#\s*travels-alone:\s*\S.{9,}'
+# The line a script that reaches a machine on its own carries, with how. Help that shows the line with <how ...>
+# in the place of it does not make its script one.
+$script:TravelsAloneMarker = '^\s*#\s*travels-alone:\s*[^\s<].{9,}'
 
 # The scripts that run behind a redirection or in a remoting host (check 3): there a program call needs no
 # redirection of its own to die.
