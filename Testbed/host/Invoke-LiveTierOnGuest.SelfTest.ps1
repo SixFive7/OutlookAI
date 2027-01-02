@@ -748,7 +748,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'and every WER store is searched, the machine''s and each user''s' 4 @($stores | Where-Object { $at = $runCode.IndexOf($_, [Math]::Max(0, $saverAt)); $at -gt $saverAt -and $at -lt $werReadAt }).Count
     $dumpScript = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$CrashDumpScript"))
     Assert-SelfTestEqual 'the guest script''s default folder is the one fetched' $true $dumpScript.Contains("[string]   `$DumpFolder = '$GuestDumpDir'")
-    Assert-SelfTestEqual 'every run arms the dumps, with this checkout''s script' $true ($runner.Contains("& '`$GuestRoot\`$CrashDumpScript' -Execute -DumpFolder '`$GuestDumpDir'") -and $runner.Contains('Join-Path $PSScriptRoot "..\guest\$CrashDumpScript"'))
+    Assert-SelfTestEqual 'every run arms the dumps, with this checkout''s script' $true ($runCode.Contains("& '`$GuestRoot\`$CrashDumpScript' -Execute -DumpFolder '`$GuestDumpDir'") -and $OwnGuestScripts -contains $CrashDumpScript)
     $sample = "CRASH DUMP x
 EXCEPTION  access violation (0xC0000005), flags 0x0, on thread 4242
            at 0x00007FF8A1B2C3D4  wwlib.dll+0x7BA1A (fn wwlib.dll+0x7B900 +0x11A)
