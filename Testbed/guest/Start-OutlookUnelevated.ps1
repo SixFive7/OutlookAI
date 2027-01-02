@@ -96,7 +96,7 @@ $script:UnelevatedWinSource = @'
 using System; using System.Text; using System.Runtime.InteropServices; using OutlookAI.Core.AddIn;
 public static class OaiUnelevatedWin {
     // EnumWindows, GetWindowThreadProcessId, GetClassNameW, IsWindowVisible and IsWindow are Core's
-    // (NativeWindows.cs, compiled after this source - Q171 (c)).
+    // (NativeWindows.cs, compiled after this source).
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     public static string Explorer(uint pid) {
@@ -399,7 +399,7 @@ if (-not (Test-Path -LiteralPath $OutlookExe)) { throw "Outlook is not at $Outlo
 $uptime = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
 $wait = Get-UptimeWait $uptime $MinUptimeSeconds
 if ($wait -gt 0) {
-    Write-Host ("waiting {0} s before starting Outlook: the guest has been up {1:N0} s, and an Outlook started within about two minutes of a boot met the Object Model Guard prompt (measured 2026-11-17)" -f $wait, $uptime)
+    Write-Host ("waiting {0} s before starting Outlook: the guest has been up {1:N0} s, and an Outlook started within about two minutes of a boot meets the Object Model Guard prompt" -f $wait, $uptime)
     Start-Sleep -Seconds $wait
 }
 

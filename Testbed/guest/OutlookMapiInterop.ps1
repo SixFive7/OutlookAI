@@ -45,11 +45,10 @@ REFUSING TO RUN. This session is logged on as '$who', which is not one of: $($Ex
 These scripts create and reconfigure Outlook profiles and stores. On the maintainer's workstation
 that would operate on a real profile carrying real mail and delegate mailboxes.
 
-The testbed guests autologon as 'vmadmin' (Testbed/README.md section 2). If you are building the
-SECOND Windows account - the unindexed one in Docs/live-tier-on-the-vm.md section 2.4 - it has a
-different name and nothing here can guess it, so pass it explicitly:
+The testbed guests autologon as 'vmadmin' (Testbed/README.md section 2). If a guest has
+another user, pass it explicitly:
 
-    -ExpectedUser <that account's username>
+    -ExpectedUser <that user's name>
 
 Do not 'fix' this by widening the default. The default is the guard.
 "@

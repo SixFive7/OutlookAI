@@ -80,7 +80,7 @@ $settings = @(
     # ---- privacy and connected experiences
     @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
        Name = 'disconnectedstate'; Type = 'DWord'; Value = 2
-       Why  = 'Connected experiences off. 2 = disconnected. INFERRED as the first-run-consent suppressor.' }
+       Why  = 'Connected experiences off. 2 = disconnected. Probably also what keeps the first-run consent page away.' }
 
     @{ Key = "HKCU:\Software\Policies\Microsoft\office\$OfficeVersion\common\privacy"
        Name = 'usercontentdisabled'; Type = 'DWord'; Value = 2

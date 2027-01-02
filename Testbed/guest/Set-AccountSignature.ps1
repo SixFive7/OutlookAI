@@ -83,10 +83,9 @@ if ($SignatureName -like 'OutlookAI-McpTest-*') {
     throw @"
 REFUSING: '$SignatureName' uses the prefix the live suite reserves for its own signatures.
 
-Docs/live-tier-on-the-vm.md section 2.8b wants the identity signature to be ORDINARY USER DATA.
-The suite creates and deletes OutlookAI-McpTest-* signatures and proves, with a SHA-256 snapshot,
-that it left everything else bit-identical. Naming this one as a test artefact puts it inside the
-set the suite is entitled to delete, which is the opposite of what section 2.8b asks for.
+The identity account needs a signature that the live tests treat as a person's own. The suite
+creates and deletes OutlookAI-McpTest-* signatures, and proves with a SHA-256 snapshot that it left
+every other one as it was. With that prefix the suite may delete this one.
 "@
 }
 
@@ -210,7 +209,7 @@ Accounts this profile does have: $($addresses -join ', ')
     $newOk = ($Scope -eq 'reply') -or ($bound.newMessage -ieq $SignatureName)
     $replyOk = ($Scope -eq 'new') -or ($bound.replyForward -ieq $SignatureName)
     if (-not $newOk -or -not $replyOk) {
-        throw "The assignment does not match what was asked for (scope '$Scope'). Do not continue - section 2.8b needs the NEW-mail binding specifically."
+        throw "The assignment does not match what was asked for (scope '$Scope'). Do not continue: the live tests need this account's signature in its new mails."
     }
 
     Write-Host ''

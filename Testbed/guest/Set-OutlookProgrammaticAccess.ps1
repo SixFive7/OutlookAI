@@ -127,7 +127,7 @@ $ErrorActionPreference = 'Stop'
 $PolicySubKey = "Software\Policies\Microsoft\Office\$OfficeVersion\Outlook\Security"
 
 $PolicyValues = @(
-    @{ Name = 'AdminSecurityMode';                   Data = 3; Why = 'Use the security policy from the GPO settings - required for every value below to be read [MS-DOC 2, 3]' }
+    @{ Name = 'AdminSecurityMode';                   Data = 3; Why = 'Use the security policy from the GPO settings - required for every value below to be read' }
     @{ Name = 'PromptOOMAddressInformationAccess';   Data = 2; Why = 'reading address information (Account.SmtpAddress, Recipient.Address, ...) - automatically approve' }
     @{ Name = 'PromptOOMAddressBookAccess';          Data = 2; Why = 'accessing an address book - automatically approve' }
     @{ Name = 'PromptOOMSend';                       Data = 2; Why = 'sending items - automatically approve' }
@@ -224,7 +224,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no value name repeats' 9 (@($PolicyValues | ForEach-Object { $_.Name.ToLowerInvariant() } | Sort-Object -Unique).Count)
     Assert-SelfTestEqual 'no Simple MAPI value (KB 926512: not in the product)' 0 (@($PolicyValues | Where-Object { $_.Name.Contains('SimpleMAPI') }).Count)
     Assert-SelfTestEqual 'the key is the 16.0 per-user POLICY key' 'Software\Policies\Microsoft\Office\16.0\Outlook\Security' $PolicySubKey
-    Assert-SelfTestEqual 'PromptOOMAddressInformationAccess is set (the measured trigger)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMAddressInformationAccess' }).Count)
+    Assert-SelfTestEqual 'PromptOOMAddressInformationAccess is set (Account.SmtpAddress raises the prompt)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMAddressInformationAccess' }).Count)
     Assert-SelfTestEqual 'PromptOOMSend is set (the product''s own send)' 1 (@($PolicyValues | Where-Object { $_.Name -ceq 'PromptOOMSend' }).Count)
 
     Write-Host '== reading the values back =='
@@ -290,7 +290,7 @@ function Invoke-SelfTest {
     Add-GuardWinType
     Assert-SelfTestEqual 'the guard prompt''s window walk compiles with Core''s NativeWindows.cs, in this shell' 'OutlookAITestbed.GuardWin' ([string]('OutlookAITestbed.GuardWin' -as [type]))
     Write-Host ''
-    Write-Host 'NOT COVERED HERE - only a guest can settle these (see the banner for what a guest settled):'
+    Write-Host 'NOT COVERED HERE - only a guest can settle these:'
     Write-Host '  * that Outlook honours these values - -Verify on a guest is the proof, and a control run'
     Write-Host '    with the values absent is what shows the proof is not vacuous;'
     Write-Host '  * whether a RUNNING Outlook picks up a change - untested by design: -Execute refuses while'

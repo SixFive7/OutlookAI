@@ -172,10 +172,10 @@ function Test-TierTemplateShape {
         $key = $line.Substring(0, $eq).Trim()
         $value = $line.Substring($eq + 1).Trim()
         if ($section -eq 'General' -and $key -eq 'DefaultStore') {
-            $problems += "[General] carries DefaultStore=$value. DefaultStore binds the PROFILE's default store, not the POP3 account's delivery store - measured 2026-09-15: DeliveryStore came back NULL."
+            $problems += "[General] carries DefaultStore=$value. DefaultStore binds the PROFILE's default store, not the POP3 account's delivery store: with it the account gets none."
         }
         if ($section -eq 'Service List' -and @('Personal Folders', 'Unicode Personal Folders') -contains $value) {
-            $problems += "[Service List] names a PST service ($key=$value). The working route names none and lets Outlook mint the delivery store under ForcePSTPath; a named PST is a store Outlook does not bind to the account."
+            $problems += "[Service List] names a PST service ($key=$value). The template must name none and let Outlook mint the delivery store under ForcePSTPath; a named PST is a store Outlook does not bind to the account."
         }
         if ($section -eq 'Internet Account List' -and $key -like 'Account*' -and $value.Length -gt 0) { $accounts++ }
     }
@@ -357,17 +357,17 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'nor is a file whose profile cannot be read' 'KeepOther' (Resolve-ImportPrfClearance -ImportPrfValue 'C:\gone.prf' -PrfProfileName $null -ProfileName 'OutlookAI-Tier' -ProfileExists $true -FirstRunPresent $true).Decision
 
     Write-Host ''
-    Write-Host '== which account-manager entries are MAIL accounts (the tier profile, as measured) =='
+    Write-Host '== which account-manager entries are MAIL accounts (the entries of the tier profile) =='
     Assert-SelfTestEqual "its POP3 account 'OutlookAI tier sink' ({ED475411-...}) is one" $true (Test-IsMailAccountEntry -Clsid '{ED475411-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName '')
     Assert-SelfTestEqual "its 'Outlook Address Book' wrapper (CONTAB) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'CONTAB')
     Assert-SelfTestEqual "its 'Outlook Data File' wrapper (MSUPST MS) is not" $false (Test-IsMailAccountEntry -Clsid '{ED475414-B0D6-11D2-8C3B-00104B2A6676}' -ServiceName 'MSUPST MS')
 
     Write-Host ''
-    Write-Host '== which templates the build accepts (the measured route: no PST service, no DefaultStore) =='
+    Write-Host '== which templates the build accepts (no PST service, no DefaultStore) =='
     $good = "[General]`r`nProfileName=x`r`n[Service List]`r`nService1=Outlook Address Book`r`n[Internet Account List]`r`nAccount1=I_Mail`r`n"
     Assert-SelfTestEqual 'the forcepst shape is accepted' 0 (Test-TierTemplateShape -Text $good).Count
     $withDefaultStore = $good.Replace("ProfileName=x`r`n", "ProfileName=x`r`nDefaultStore=Service1`r`n")
-    Assert-SelfTestEqual 'DefaultStore is refused (measured: DeliveryStore NULL)' 1 (Test-TierTemplateShape -Text $withDefaultStore).Count
+    Assert-SelfTestEqual 'DefaultStore is refused: the account would get no delivery store' 1 (Test-TierTemplateShape -Text $withDefaultStore).Count
     $withPst = $good.Replace('Service1=Outlook Address Book', "Service1=Unicode Personal Folders`r`nService2=Outlook Address Book")
     Assert-SelfTestEqual 'a named PST service is refused' 1 (Test-TierTemplateShape -Text $withPst).Count
     Assert-SelfTestEqual 'the ANSI PST service is refused too' 1 (Test-TierTemplateShape -Text ($good.Replace('Service1=Outlook Address Book', 'Service1=Personal Folders'))).Count
@@ -781,7 +781,7 @@ function Invoke-Verify {
         Pass 'the account manager holds at least one account' ("{0} mail account(s): {1} ({2} entries in all - the rest are data-file and address-book wrappers)" -f $dump.MailAccountNames.Count, (($dump.MailAccountNames | ForEach-Object { "'$_'" }) -join ', '), $dump.AccountKeys.Count)
     }
     else {
-        Fail 'the account manager holds at least one account' "Nothing under $acctMgrSubkey. THIS IS THE ANSWER TO THE OPEN QUESTION: Outlook 16.x did not process the .prf's internet-account sections (3, 5, 7). The PST half may still have worked - check the profile above. Route A is dead on this build; see Docs/research/pop3-account-routes.md section A.8 item 1."
+        Fail 'the account manager holds at least one account' "Nothing under $acctMgrSubkey. Outlook did not process the .prf's internet-account sections (3, 5, 7). The rest of the import may still have worked: check the profile above."
     }
 
     if ($dump.Text -match [regex]::Escape($SinkHost)) {
@@ -797,7 +797,7 @@ function Invoke-Verify {
         Pass 'a POP3 port property exists' 'read its value in the dump below'
     }
     elseif ($Pop3Port -eq 110) {
-        Write-ReportLine "  WARN a POP3 port property exists - none stored, and -Pop3Port is the default 110: measured on the working tier profile, Outlook stores no port (POP3 or SMTP) at its default. Only a NON-default port that is missing here would mean section 5's port did not land."
+        Write-ReportLine "  WARN a POP3 port property exists - none stored, and -Pop3Port is the default 110: Outlook stores no port (POP3 or SMTP) at its default. Only a NON-default port that is missing here would mean section 5's port did not land."
     }
     else {
         Fail 'a POP3 port property exists' "No port value under the account, and -Pop3Port is $Pop3Port, not the default 110. Section 5's port did not land - read the dump before concluding more than that."
@@ -817,7 +817,7 @@ function Invoke-Verify {
         Pass 'the account has a delivery store' ("{0} byte(s)" -f $dump.DeliveryStoreBytes)
     }
     else {
-        Fail 'the account has a delivery store' "No '$deliveryStoreValueName' / 'Delivery Store EntryID' value, so the account is UNBOUND and NewDraft will fail. That is what a template naming a PST service and DefaultStore produces (measured 2026-09-15); this script refuses such a template, so check which one was imported: $prfPath."
+        Fail 'the account has a delivery store' "No '$deliveryStoreValueName' / 'Delivery Store EntryID' value, so the account is UNBOUND and NewDraft will fail. That is what a template naming a PST service and DefaultStore produces; this script refuses such a template, so check which one was imported: $prfPath."
     }
 
     # Where the delivery store is, and whether it is the profile's only .pst.
@@ -840,7 +840,7 @@ function Invoke-Verify {
         $entry = Get-AccountEntries -Profile $ProfileName | Where-Object { $_.Key -eq $a.Key } | Select-Object -First 1
         $state = Get-StoredPasswordState -Value $entry.Password
         if ($state -eq 'ours') { Pass "'$($a.Email)' has a stored POP3 password" "it opens, as $env:USERNAME, to the value -StoreSinkPassword writes; POP3 user '$($a.Pop3User)' is its mailbox name" }
-        else { Fail "'$($a.Email)' has a stored POP3 password" "it is $state. Without one Outlook raises its logon dialog at every start and never connects to the sink (measured 2026-09-24), so no mail is ever collected. Quit Outlook and run: .\New-TierProfile.ps1 -StoreSinkPassword -Execute" }
+        else { Fail "'$($a.Email)' has a stored POP3 password" "it is $state. Without one Outlook raises its logon dialog at every start and never connects to the sink, so no mail is ever collected. Quit Outlook and run: .\New-TierProfile.ps1 -StoreSinkPassword -Execute" }
     }
 
     # The one write that -Verify makes, without -Execute, so that nobody has to remember it. It removes only a value that names

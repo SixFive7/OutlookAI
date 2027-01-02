@@ -743,7 +743,7 @@ function Resolve-ImportPrfClearance {
     if ([string]::IsNullOrEmpty($ImportPrfValue)) {
         return [pscustomobject]@{
             Decision = 'NotSet'
-            Message  = 'ImportPRF is not set, so no Outlook start can re-import. (Outlook removes it itself once it has imported the file - measured on this build.)'
+            Message  = 'ImportPRF is not set, so no Outlook start can re-import. (Outlook removes it itself once it has imported the file.)'
         }
     }
 

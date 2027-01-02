@@ -187,9 +187,8 @@ Do not 'fix' this by widening either default. The defaults are the guard.
 "@
 
 $BitnessWhy = @"
-The Search.CollatorDSO provider needs an x64 host (Docs/live-tier-on-the-vm.md section 2.3), so
-every catalog probe below would fail and this script would report NO-INDEXER on a machine whose
-index is perfectly healthy.
+The Search.CollatorDSO provider needs a 64-bit PowerShell. In this one every catalog probe below would
+fail, and this script would report NO-INDEXER on a machine whose index is perfectly healthy.
 "@
 
 $ElevatedWhy = @"
@@ -603,8 +602,8 @@ function Invoke-SelfTest {
     $outPolicy = New-Scope $false 3
 
     $cases = @(
-        @('no rule, no policy, no rows (OAI-INDEXED as measured 2026-09-24)', (New-Reading), (New-Reading), $noRule, $null, $ok, 1, 'NOT-IN-SCOPE'),
-        @('no rule, policy=1, no rows (OAI-UNINDEXED as measured 2026-09-16)', (New-Reading), (New-Reading), $noRule, 1, $ok, 1, 'UNINDEXED'),
+        @('no rule, no policy, no rows', (New-Reading), (New-Reading), $noRule, $null, $ok, 1, 'NOT-IN-SCOPE'),
+        @('no rule, policy=1, no rows (the unindexed guest)', (New-Reading), (New-Reading), $noRule, 1, $ok, 1, 'UNINDEXED'),
         @('user exclude rule, no policy, no rows', (New-Reading), (New-Reading), $outUser, $null, $ok, 1, 'UNINDEXED'),
         @('policy exclusion reported by the service, no rows', (New-Reading), (New-Reading), $outPolicy, 1, $ok, 1, 'UNINDEXED'),
         @('included, no rows yet', (New-Reading), (New-Reading), $inUser, $null, $ok, 1, 'SETTLING'),
@@ -612,7 +611,7 @@ function Invoke-SelfTest {
         @('included, rows, count still moving', (New-Reading 1 1 1 $true 14186), (New-Reading 1 1 1 $true 20150), $inUser, $null, $ok, 1, 'SETTLING'),
         @('included, rows, same count, items still queued', (New-Reading 1 1 1 $true 20150), (New-Reading 1 1 1 $true 20150 12), $inUser, $null, $ok, 1, 'SETTLING'),
         @('included, rows, same count, nothing queued, catalog not IDLE yet', (New-Reading 1 1 1 $true 20030), (New-Reading 1 1 1 $true 20030 0 5), $inUser, $null, $ok, 1, 'SETTLING'),
-        @('as measured 2026-09-24 when the corpus crawl finished (20,030 rows, IDLE)', (New-Reading 1 1 1 $true 20030 0 0), (New-Reading 1 1 1 $true 20030 0 0), $inUser, 0, $ok, 20000, 'INDEXED'),
+        @('a finished crawl of the corpus (20,030 rows, IDLE)', (New-Reading 1 1 1 $true 20030 0 0), (New-Reading 1 1 1 $true 20030 0 0), $inUser, 0, $ok, 20000, 'INDEXED'),
         @('included, rows, stable but below the minimum', (New-Reading 1 1 1 $true 145), (New-Reading 1 1 1 $true 145), $inUser, $null, $ok, 20000, 'SETTLING'),
         @('rows present under a policy exclusion (not purged yet)', (New-Reading 1 1 1), (New-Reading 1 1 1), $outPolicy, 1, $ok, 1, 'SETTLING'),
         @('rows present under a user exclusion (not purged yet)', (New-Reading 1 1 1), (New-Reading 1 1 1), $outUser, $null, $ok, 1, 'SETTLING'),
@@ -752,11 +751,11 @@ Assert-Bitness $BitnessWhy
 if (-not ($Execute -or $Verify -or $Enable)) {
     Say 'DRY RUN. Nothing is written. This is what -Execute would do:'
     Say ''
-    Say '  1. AddUserScopeRule(mapi16://{SID}/, EXCLUDE) + SaveAll            [DOC]  the Crawl Scope Manager API'
-    Say "  2. wait up to -PurgeMinutes ($PurgeMinutes) for the indexer to purge old Outlook rows   [MEASURED]  before 3 and 4"
-    Say "  3. $SearchPolicyKey\$SearchPolicyName = 1             [DOC]  policy: prevent indexing Outlook"
+    Say '  1. AddUserScopeRule(mapi16://{SID}/, EXCLUDE) + SaveAll            the Crawl Scope Manager API'
+    Say "  2. wait up to -PurgeMinutes ($PurgeMinutes) for the indexer to purge old Outlook rows, before 3 and 4"
+    Say "  3. $SearchPolicyKey\$SearchPolicyName = 1             policy: prevent indexing Outlook"
     Say '  4. restart WSearch (never disable it)'
-    Say '  5. with -RebuildCatalog: ISearchCatalogManager::Reset (instead of the wait in 2)   [DOC]'
+    Say '  5. with -RebuildCatalog: ISearchCatalogManager::Reset (instead of the wait in 2)'
     Say ''
     Say '  and with -Enable -Execute, the inverse: policy = 0, AddRoot (if missing) + AddUserScopeRule(INCLUDE)'
     Say '  + SaveAll, restart WSearch. Then the same verification -Verify runs on its own.'
@@ -838,7 +837,7 @@ if ($scopeView.Reached) {
     foreach ($r in $scopeView.Roots) { Say ('    root (service): {0} providesNotifications={1}' -f $r.Url, $r.ProvidesNotifications) }
     if ($scopeView.Rules.Count -eq 0 -and $scopeView.Reason -eq 2 -and -not $scopeView.Included) {
         # EnumerateScopeRules leaves a user rule for mapi16 out once it excludes.
-        Say '    EnumerateScopeRules lists no mapi rule - it omits an excluding user rule (measured); the reason'
+        Say '    EnumerateScopeRules lists no mapi rule - it omits an excluding user rule; the reason'
         Say '    USER above, and the registry below, are the evidence that the rule is there'
     }
     elseif ($scopeView.Rules.Count -eq 0) { Say '    no mapi rule of any kind in the service' }
@@ -904,9 +903,9 @@ switch ($verdict) {
         if ($scopeView.Reason -eq 0 -and @($scopeView.Rules).Count -eq 0) {
             Say ''
             Say '  CAVEAT - ONLY THE POLICY IS EXCLUDING: the service holds no rule of any kind for this'
-            Say '  account''s Outlook scope. Measured 2026-09-24 (Q69): on a guest that was never indexed the'
-            Say '  policy alone does keep a non-elevated Outlook from registering itself - but it is not a'
-            Say '  crawl-scope rule, so it neither excludes nor purges a scope that anything else includes.'
+            Say '  account''s Outlook scope. On a guest that was never indexed the policy alone does keep a'
+            Say '  non-elevated Outlook from registering itself. But it is not a crawl-scope rule, so it'
+            Say '  neither excludes nor purges a scope that anything else includes.'
             Say '  Run -Execute to add the user EXCLUDE rule the service itself reports.'
         }
     }
@@ -914,7 +913,7 @@ switch ($verdict) {
         Say '  NOT AN ANSWER, AND WAITING WILL NOT MAKE IT ONE. The catalog is alive, holds no Outlook'
         Say '  row, nothing excludes Outlook - and the service reports this account''s Outlook scope as'
         Say '  outside the crawl. On OutlookAI-Indexed that is a FAILURE: run -Enable -Execute.'
-        Say '  (Outlook adds this rule itself only when it runs NOT ELEVATED - see the banner; every'
+        Say '  (Outlook adds this rule itself only when it runs NOT ELEVATED; every'
         Say '  Outlook the testbed starts through a RunLevel Highest task is elevated.)'
     }
     'INDEXED' {
@@ -927,14 +926,13 @@ switch ($verdict) {
         Say '  exclusion landed after a crawl and the old rows are still there, or the scope is included'
         Say '  and nothing has been crawled yet. The crawl needs Outlook RUNNING and NOT ELEVATED.'
         Say '  Wait and re-run -Verify. Rows under an exclusion go only if nothing restarts the service'
-        Say '  while the indexer purges them (banner); rows that outlived one: -Execute -RebuildCatalog.'
+        Say '  while the indexer purges them; rows that outlived a restart: -Execute -RebuildCatalog.'
     }
     'NO-INDEXER' {
         Say '  THIS IS A FAILURE, not a quiet success, and it is the one that looks like one. There is'
-        Say '  no working index here: the product takes its "index unreachable" branch instead,'
-        Say '  outlook_health omits index.perStore entirely, and MailService''s search'
-        Say '  path does not wrap its index calls in a catch. Set WSearch back to Automatic, start it,'
-        Say '  and run this again.'
+        Say '  no working index here: OutlookAI then refuses every search because the index'
+        Say '  cannot be read, and outlook_health leaves index.perStore out. Set WSearch back to'
+        Say '  Automatic, start it, and run this again.'
     }
 }
 
