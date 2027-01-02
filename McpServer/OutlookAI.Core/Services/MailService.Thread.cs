@@ -36,7 +36,7 @@ namespace OutlookAI.Core.Services
         /// <exception cref="SearchRefusedException">A member could be missing: the index is not complete for a mailbox, and Outlook did not make up for it.</exception>
         public ThreadOutcome Thread(string? conversationId, string? id, string? storeId, int top = ThreadTopDefault, string? heldBackCode = null)
         {
-            top = Clamp(top, 1, ThreadTopCap);
+            top = Math.Clamp(top, 1, ThreadTopCap);
             if (conversationId == null && id == null)
             {
                 throw new ArgumentException("Provide conversation_id (from a hit) or id (a hit id / EntryID).");

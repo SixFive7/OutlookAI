@@ -32,9 +32,9 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("id is required.", nameof(id));
             }
 
-            maxBodyChars = Clamp(maxBodyChars, 0, BodyCharsCap);
-            maxHtmlChars = Clamp(maxHtmlChars, 0, BodyCharsCap);
-            maxHeaderChars = Clamp(maxHeaderChars, HeaderCharsMin, HeaderCharsCap);
+            maxBodyChars = Math.Clamp(maxBodyChars, 0, BodyCharsCap);
+            maxHtmlChars = Math.Clamp(maxHtmlChars, 0, BodyCharsCap);
+            maxHeaderChars = Math.Clamp(maxHeaderChars, HeaderCharsMin, HeaderCharsCap);
             if (bodyOffset < 0)
             {
                 bodyOffset = 0;

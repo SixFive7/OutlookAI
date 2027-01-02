@@ -391,11 +391,6 @@ namespace OutlookAI.Core.Services
         /// </summary>
         public const int MinimumItemBudgetMs = 1_000;
 
-        private static int Clamp(int value, int min, int max)
-        {
-            return value < min ? min : value > max ? max : value;
-        }
-
         /// <summary>Ends the connection to Outlook. Outlook itself keeps running.</summary>
         public void Dispose()
         {

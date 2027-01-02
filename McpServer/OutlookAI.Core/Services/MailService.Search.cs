@@ -39,8 +39,8 @@ namespace OutlookAI.Core.Services
 
         private SearchOutcome SearchNow(SearchRequest request)
         {
-            int top = Clamp(request.Top, 1, SearchTopCap);
-            int snippetChars = Clamp(request.SnippetChars, 0, SnippetCharsCap);
+            int top = Math.Clamp(request.Top, 1, SearchTopCap);
+            int snippetChars = Math.Clamp(request.SnippetChars, 0, SnippetCharsCap);
             SearchWords? words = SearchWords.Parse(request.Query, "query");
             SearchWords? sender = SearchWords.Parse(request.From, "from");
             SearchWords? recipient = SearchWords.Parse(request.To, "to");
