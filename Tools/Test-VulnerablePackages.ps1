@@ -13,11 +13,11 @@
     exit 0. It needs the internet and the .NET SDK.
 
     The packages: `dotnet list package --vulnerable --include-transitive`, read as JSON, for every
-    *.csproj under McpServer\ - what ships, and the test and tool projects, which run on the test VMs
-    against real mailboxes. The command restores a project before it lists it, so nothing needs
-    building first. The advisories come from nuget.org, which serves the GitHub Advisory Database. The
-    add-in is not in it: its project names no package of its own, and the two it ships come through
-    OutlookAI.Core, which is checked here.
+    *.csproj in McpServer\ and the folders directly under it - what ships, and the test and tool
+    projects, which run on the test VMs against real mailboxes. The command restores a project before
+    it lists it, so nothing needs building first. The advisories come from nuget.org, which serves the
+    GitHub Advisory Database. The add-in is not in it: its project names no package, and the library
+    of its own that it references, OutlookAI.Core.AddIn, is checked here.
 
     The runtime: setup and the add-in put one version of Microsoft's .NET runtime beside the mail
     server, and Windows Update never touches that private copy. So a security release of .NET reaches
@@ -84,24 +84,23 @@ $RuntimeReleases = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/
 # Pure decisions: what -SelfTest checks.
 # =============================================================================================
 
-# One project's answer of `dotnet list package`, read. Problem is set when the output cannot be trusted
-# as an answer; Findings lists every vulnerable package, top-level and transitive, once per framework
-# and advisory.
+# The answer of `dotnet list package` about the project at -ProjectPath, read. Problem is set when the
+# output cannot be trusted as an answer about it; Findings lists every vulnerable package, top-level and
+# transitive, once per framework and advisory.
 function Read-VulnerabilityReport {
-    param([string] $Json, [string] $ExpectedSource)
-    $result = [pscustomobject]@{ Findings = @(); Problem = $null; Projects = 0 }
+    param([string] $Json, [string] $ExpectedSource, [string] $ProjectPath)
+    $result = [pscustomobject]@{ Findings = @(); Problem = $null }
     if ([string]::IsNullOrWhiteSpace($Json)) { $result.Problem = 'no output at all'; return $result }
     try { $doc = $Json | ConvertFrom-Json } catch { $result.Problem = 'the output is not the JSON report'; return $result }
-    if ($null -eq $doc.projects) { $result.Problem = 'the report names no project'; return $result }
+    $named = @($doc.projects | Where-Object { $null -ne $_ -and ([string]$_.path).Replace('/', '\') -eq $ProjectPath })
+    if ($named.Count -eq 0) { $result.Problem = 'the report does not name this project'; return $result }
     $sources = @($doc.sources | ForEach-Object { ([string]$_).TrimEnd('/') })
     if ($sources -notcontains $ExpectedSource.TrimEnd('/')) {
         $result.Problem = "nuget.org ($ExpectedSource) was not among the sources asked ($($sources -join ', ')), and it is the one that publishes advisories - silence from the others proves nothing"
         return $result
     }
     $findings = @()
-    foreach ($project in @($doc.projects)) {
-        if ($null -eq $project) { continue }
-        $result.Projects++
+    foreach ($project in $named) {
         foreach ($fw in @($project.frameworks)) {
             if ($null -eq $fw) { continue }
             foreach ($kind in @('topLevelPackages', 'transitivePackages')) {
@@ -119,7 +118,6 @@ function Read-VulnerabilityReport {
             }
         }
     }
-    if ($result.Projects -eq 0) { $result.Problem = 'the report names no project'; return $result }
     $result.Findings = $findings
     return $result
 }
@@ -137,8 +135,8 @@ function Get-PinnedRuntime([string] $Source) {
 }
 
 # Microsoft's release metadata against the pinned runtime. Problem is set when the list is no answer
-# about it, which it also is once the channel's support has ended by -Today (yyyy-MM-dd); Newer holds a
-# sentence for each security release after the pinned one.
+# about it, which it also is without the day on which the channel's support ends, and once that day is past
+# on -Today (yyyy-MM-dd); Newer holds a sentence for each security release after the pinned one.
 function Read-RuntimeReleases([string] $Json, [string] $Pinned, [string] $Today) {
     $result = [pscustomobject]@{ Newer = @(); Problem = $null }
     try { $doc = $Json | ConvertFrom-Json } catch { $doc = $null }
@@ -154,8 +152,12 @@ function Read-RuntimeReleases([string] $Json, [string] $Pinned, [string] $Today)
         }
     }
     $ends = [string]$doc.'eol-date'
+    $lastDay = [DateTime]::MinValue
     if (-not $known) { $result.Problem = "Microsoft's release metadata does not name the pinned runtime $Pinned" }
-    elseif ($ends -match '^\d{4}-\d\d-\d\d$' -and [string]::CompareOrdinal($ends, $Today) -lt 0) {
+    elseif (-not [DateTime]::TryParseExact($ends, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$lastDay)) {
+        $result.Problem = "Microsoft's release metadata does not say until which day .NET $($doc.'channel-version') is supported (eol-date '$ends')"
+    }
+    elseif ([string]::CompareOrdinal($ends, $Today) -lt 0) {
         $result.Problem = "Microsoft's support of .NET $($doc.'channel-version') ended on $ends, and no security release of it comes any more: pin a runtime of a version that is supported"
     }
     return $result
@@ -180,7 +182,6 @@ function New-DefaultOutDir {
 function Invoke-SelfTest {
     Start-SelfTest
 
-
     Write-Host "Tools/Test-VulnerablePackages.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). No network, no dotnet."
     Write-Host ''
     Write-Host '== the report, read =='
@@ -192,23 +193,26 @@ function Invoke-SelfTest {
   "topLevelPackages":[{"id":"Newtonsoft.Json","requestedVersion":"12.0.1","resolvedVersion":"12.0.1","vulnerabilities":[{"severity":"High","advisoryurl":"https://github.com/advisories/GHSA-5crp-9r3c-p9vr"}]}],
   "transitivePackages":[{"id":"Example.Transitive","resolvedVersion":"1.0.0","vulnerabilities":[{"severity":"High","advisoryurl":"https://example.invalid/advisory-1"},{"severity":"Moderate","advisoryurl":"https://example.invalid/advisory-2"}]}]}]}]}
 '@
-    $r = Read-VulnerabilityReport -Json $vulnerable -ExpectedSource $AdvisorySource
+    $projectA = 'C:\r\McpServer\A\A.csproj'
+    $r = Read-VulnerabilityReport -Json $vulnerable -ExpectedSource $AdvisorySource -ProjectPath $projectA
     Assert-SelfTestEqual 'a report with vulnerable packages is an answer' '' ([string]$r.Problem)
     Assert-SelfTestEqual 'every advisory of every package is a finding' 3 @($r.Findings).Count
     Assert-SelfTestEqual 'a direct package is named as such' 'Newtonsoft.Json 12.0.1 (direct, A net10.0) - High: https://github.com/advisories/GHSA-5crp-9r3c-p9vr' (Format-VulnerablePackage $r.Findings[0])
     Assert-SelfTestEqual 'a transitive one too' $true ($r.Findings[1].Transitive -and $r.Findings[1].Package -ceq 'Example.Transitive')
     $clean = '{"version":1,"parameters":"--vulnerable --include-transitive","sources":["https://api.nuget.org/v3/index.json"],"projects":[{"path":"C:/r/McpServer/A/A.csproj"}]}'
-    $r = Read-VulnerabilityReport -Json $clean -ExpectedSource $AdvisorySource
-    Assert-SelfTestEqual 'a project with no vulnerable package is clean' $true ($null -eq $r.Problem -and @($r.Findings).Count -eq 0 -and $r.Projects -eq 1)
-    Assert-SelfTestEqual 'a source with a trailing slash still counts' $true ($null -eq (Read-VulnerabilityReport -Json ($clean.Replace('index.json"', 'index.json/"')) -ExpectedSource $AdvisorySource).Problem)
+    $r = Read-VulnerabilityReport -Json $clean -ExpectedSource $AdvisorySource -ProjectPath $projectA
+    Assert-SelfTestEqual 'a project with no vulnerable package is clean' $true ($null -eq $r.Problem -and @($r.Findings).Count -eq 0)
+    Assert-SelfTestEqual 'a source with a trailing slash still counts' $true ($null -eq (Read-VulnerabilityReport -Json ($clean.Replace('index.json"', 'index.json/"')) -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem)
 
     Write-Host ''
     Write-Host '== a run that could not ask is not a pass =='
-    Assert-SelfTestEqual 'no output is not checked' 'no output at all' (Read-VulnerabilityReport -Json '' -ExpectedSource $AdvisorySource).Problem
-    Assert-SelfTestEqual 'the error text an unreachable source prints is not checked' 'the output is not the JSON report' (Read-VulnerabilityReport -Json "error: Unable to load the service index for source https://nuget.invalid/v3/index.json." -ExpectedSource $AdvisorySource).Problem
-    Assert-SelfTestEqual 'a report naming no project is not checked' 'the report names no project' (Read-VulnerabilityReport -Json '{"sources":["https://api.nuget.org/v3/index.json"],"projects":[]}' -ExpectedSource $AdvisorySource).Problem
+    Assert-SelfTestEqual 'no output is not checked' 'no output at all' (Read-VulnerabilityReport -Json '' -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem
+    Assert-SelfTestEqual 'the error text an unreachable source prints is not checked' 'the output is not the JSON report' (Read-VulnerabilityReport -Json "error: Unable to load the service index for source https://nuget.invalid/v3/index.json." -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem
+    Assert-SelfTestEqual 'a report naming no project is not checked' 'the report does not name this project' (Read-VulnerabilityReport -Json '{"sources":["https://api.nuget.org/v3/index.json"],"projects":[]}' -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem
+    Assert-SelfTestEqual 'nor is one about another project, however clean' 'the report does not name this project' (Read-VulnerabilityReport -Json $clean -ExpectedSource $AdvisorySource -ProjectPath 'C:\r\McpServer\B\B.csproj').Problem
+    Assert-SelfTestEqual 'nor one about a project without a name' 'the report does not name this project' (Read-VulnerabilityReport -Json '{"sources":["https://api.nuget.org/v3/index.json"],"projects":[{}]}' -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem
     $offline = '{"version":1,"sources":["C:/OutlookAI-Q5/nuget-offline"],"projects":[{"path":"C:/r/McpServer/A/A.csproj"}]}'
-    Assert-SelfTestEqual 'silence from a feed that publishes no advisories is not checked' $true ([string](Read-VulnerabilityReport -Json $offline -ExpectedSource $AdvisorySource).Problem).Contains('proves nothing')
+    Assert-SelfTestEqual 'silence from a feed that publishes no advisories is not checked' $true ([string](Read-VulnerabilityReport -Json $offline -ExpectedSource $AdvisorySource -ProjectPath $projectA).Problem).Contains('proves nothing')
 
     Write-Host ''
     Write-Host '== the run''s folder is claimed, never shared (New-RunDirectory, shared from ScriptHelpers.ps1) =='
@@ -245,6 +249,9 @@ function Invoke-SelfTest {
     $r = Read-RuntimeReleases -Json $releases -Pinned '11.0.3' -Today '2028-11-14'
     Assert-SelfTestEqual 'the newest one pinned is clean, up to the last day of the channel''s support' $true (@($r.Newer).Count -eq 0 -and $null -eq $r.Problem)
     Assert-SelfTestEqual 'and after that day it is not checked: nothing newer comes any more' $true ([string](Read-RuntimeReleases -Json $releases -Pinned '11.0.3' -Today '2028-11-15').Problem).StartsWith('Microsoft''s support of .NET 11.0 ended on 2028-11-14')
+    foreach ($day in @('""', '"14-11-2028"', '"2028-02-30"', 'null')) {
+        Assert-SelfTestEqual "nor is a list that gives $day as the end of support" $true ([string](Read-RuntimeReleases -Json ($releases.Replace('"2028-11-14"', $day)) -Pinned '11.0.3' -Today '2028-11-14').Problem).StartsWith('Microsoft''s release metadata does not say until which day .NET 11.0 is supported')
+    }
     Assert-SelfTestEqual 'a list without the pinned one is not checked' 'Microsoft''s release metadata does not name the pinned runtime 11.0.9' (Read-RuntimeReleases -Json $releases -Pinned '11.0.9' -Today '2027-03-01').Problem
     foreach ($answer in @('', '<html>sign in</html>', '{"error":"no"}')) {
         Assert-SelfTestEqual "'$answer' is not checked" 'the answer is not Microsoft''s release metadata' (Read-RuntimeReleases -Json $answer -Pinned '11.0.1' -Today '2027-03-01').Problem
@@ -293,7 +300,7 @@ foreach ($proj in $projects) {
         Say "  NOT CHECKED  $name - $why"
         continue
     }
-    $report = Read-VulnerabilityReport -Json $text -ExpectedSource $AdvisorySource
+    $report = Read-VulnerabilityReport -Json $text -ExpectedSource $AdvisorySource -ProjectPath $proj.FullName
     if ($report.Problem) {
         $notChecked += "${name}: $($report.Problem)"
         Say "  NOT CHECKED  $name - $($report.Problem)"
