@@ -490,6 +490,9 @@ namespace OutlookAI.Core.Services
         /// <summary>"ok" when nothing is wrong, else "degraded".</summary>
         public string Status { get; set; } = "ok";
 
+        /// <summary>The version of OutlookAI that gives this answer.</summary>
+        public string Version { get; } = typeof(HealthOutcome).Assembly.GetName().Version!.ToString();
+
         /// <summary>What is wrong, a line for each; null when nothing is.</summary>
         public IReadOnlyList<string>? Problems { get; set; }
 

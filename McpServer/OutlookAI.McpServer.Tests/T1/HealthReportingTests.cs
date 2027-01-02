@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-OutlookAI-FSL-1.1-MIT-5yr
 
+using System.Text.Json;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
+using OutlookAI.McpServer.Tools;
 using Xunit;
 
 namespace OutlookAI.McpServer.Tests.T1;
@@ -13,6 +15,16 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class HealthReportingTests
 {
+    /// <summary>An AI that is asked whether OutlookAI is up to date finds the version nowhere else: an app does not show it the server's.</summary>
+    [Fact]
+    public void TheReport_SaysWhichVersionOfOutlookAIAnswers()
+    {
+        string version = typeof(OutlookTools).Assembly.GetName().Version!.ToString();
+
+        Assert.StartsWith(
+            "{\"status\":\"ok\",\"version\":\"" + version + "\"", JsonSerializer.Serialize(new HealthOutcome(), OutlookTools.Json), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(2, "automatic")]
     [InlineData(3, "manual")]

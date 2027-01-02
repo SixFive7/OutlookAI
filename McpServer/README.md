@@ -1791,6 +1791,7 @@ value is left out, as in the answer of every tool.
 | Block | What it says, and what is easily misread |
 |---|---|
 | `status`, `problems`, `advice` | `ok` without a line in `problems`, else `degraded`; `advice` does not count. The COM host's restarts, its last failure and an answer that was too large stand in `advice` once it works again, and in `problems` while it has failed or does not answer |
+| `version` | The version of OutlookAI that answers. A server that ran on through an update still has the version before |
 | `outlook` | Its process, version and stores. When an earlier call still has Outlook, `busy` names that call and `comConnected` is absent; that is no problem. A store that would not open is one (`storesNotOpened`) |
 | `outlook.comHost` | The COM host's state, its restarts, also after it ended by itself, and its last failure |
 | `outlook.start` | How Outlook was started, and whether it has settled or is stuck; next section |
