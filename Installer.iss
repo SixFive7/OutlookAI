@@ -2,41 +2,26 @@
 
 #define MyAppName "OutlookAI"
 #define MyAppPublisher "SixFive7"
-; The VSTO runtime is CARRIED INSIDE this installer rather than fetched at install time -
-; see the [Files] entry and InstallVstoRuntime. v3.0.1 fetched it from
-; https://aka.ms/VSTORuntimeDownload, and that alias was silently repointed at the Download
-; Center *page* (Content-Type text/html): on a clean machine setup saved 127 KB of HTML as
-; vstor_redist.exe, executed it, and finished with no VSTO runtime and nothing to say why.
-; Pointing at a direct CDN path instead would fix that particular rot but not the class of
-; it - any URL can move, and this is the one prerequisite without which the add-in cannot
-; load at all. A payload compiled into setup cannot 404.
-; Where the failure messages send the user - a page to read, not a 40 MB direct download.
+; The page the failure messages send a person to. The VSTO runtime itself is inside this installer ([Files], InstallVstoRuntime):
+; the add-in cannot load without it, and an address to download it from can change what it gives.
 #define VstoRuntimeManualUrl "https://www.microsoft.com/download/details.aspx?id=105890"
-; The MCP server is a framework-dependent net11.0-windows console app, and it runs on a PRIVATE
-; copy of Microsoft's .NET 11 runtime (Q172, decided by the maintainer 2026-11-18). Its
-; runtimeconfig asks for Microsoft.NETCore.App 11.0.0 only - the BASE runtime, not the Desktop one
-; - and its apphost looks first in ..\..\dotnet, which is {localappdata}\OutlookAI\dotnet, and then
-; at a machine-wide .NET 11 (McpServer\Directory.Build.props). SetUpServerRuntime fills that
-; folder on every install and every silent update, per user and with no administrator rights.
-; The runtime is never inside this installer: the updater refuses a download over 50 MB, and
-; Microsoft's package is nearly 40 MB on its own.
-; Where a failure sends the user to install it by hand. Tools/Checks/check-pinned-constants.ps1
-; holds it to the page of the server's .NET.
+; The mail server runs on a private copy of Microsoft's .NET 11 runtime in {localappdata}\OutlookAI\dotnet: Microsoft.NETCore.App
+; alone, without the Desktop runtime. Its programs look there first, and then for a machine-wide .NET 11
+; (McpServer\Directory.Build.props). SetUpServerRuntime fills that folder on every install and every silent update, for this user
+; and without administrator rights. The runtime is not inside this installer: Microsoft's package is nearly 40 MB, and the updater
+; refuses a download over 50 MB.
+; This is the page to install it from by hand. Tools/Checks/check-pinned-constants.ps1 holds it to the page of the server's .NET.
 #define ServerRuntimeManualUrl "https://dotnet.microsoft.com/download/dotnet/11.0"
-; THE COMPROMISED SIGNING CERTIFICATE (decision 193 (b)): the one that signed v1.0.0.1 to
-; v2.3.1.111, whose private key became public. Named by its SHA-1 thumbprint and by nothing
-; else, and removed by thumbprint from these trust stores - the user's always, the computer's
-; when setup runs with administrator rights - by RemoveCompromisedCertificate, on every install,
-; update and uninstall. T1 InstallerCompromisedCertificateTests pins all three.
+; The compromised signing certificate: it signed v1.0.0.1 to v2.3.1.111, and its private key became public. On every install,
+; update and uninstall RemoveCompromisedCertificate removes it, by its SHA-1 thumbprint, from these stores: the user's always, the
+; computer's when setup runs with administrator rights. The test InstallerCompromisedCertificateTests holds all three values.
 #define CompromisedCertThumbprint "E205060633DD7062D4F90033130542948A69D068"
 #define CompromisedCertUserStores "TrustedPublisher TrustedPeople CA Root"
 #define CompromisedCertMachineStores "TrustedPublisher TrustedPeople CA AuthRoot Root"
-; ITS PUBLIC KEY, for the VSTO trust entries that name the key and not the certificate: the RSA
-; modulus, 1024 bits, as base64 in exactly the form .NET writes it in the <Modulus> of the
-; <RSAKeyValue> the VSTO runtime stores. A public key names nobody. Read 2026-11-17 from the
-; public half of the certificate above, which is not in this repository. Removed by
-; RemoveCompromisedTrustEntries on every install, update and uninstall; T1
-; InstallerCompromisedTrustEntryTests pins it by its SHA-256.
+; Its public key, for the VSTO trust entries, which name the key and not the certificate: the RSA modulus, 1024 bits, as base64 in
+; the form .NET writes it in the <Modulus> of the <RSAKeyValue> the VSTO runtime stores. A public key names nobody.
+; RemoveCompromisedTrustEntries removes those entries on every install, update and uninstall, and the test
+; InstallerCompromisedTrustEntryTests holds the key by its SHA-256.
 #define CompromisedKeyModulus "uG6emg3rYVFe+OpNdO5oBsRtIb5MLBiCOKamIZ0V3QntBawNEC7948U8KeGAeiuUZwZ4pqGCRh4vIZ/Yv0GIz8DBjvuleWcckI+MSL1LZheVyBcBPm7UOmfd/i2aYAKqxdvtQrODDb81000zefQg4owVdYaweuT/uOvgryhnXjk="
 
 [Setup]
@@ -56,12 +41,11 @@ OutputBaseFilename=OutlookAI-v{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
-; SETUP OR THE UNINSTALLER IS AT WORK: that is what this name means while anybody holds it. Setup takes it here and
-; the uninstaller in InitializeUninstall, and neither starts while the other has it. Whoever could get in their way
-; looks for it: the add-in at an Outlook start, which waits and starts up once it is gone; the updater's hidden
-; launcher, which starts no setup; and the mail server, which starts no Outlook. They ask
-; McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs, and Tools/Checks/check-pinned-constants.ps1 holds the name there
-; to the one here.
+; While anybody holds this name, setup or the uninstaller is at work. Setup takes it here and the uninstaller in
+; InitializeUninstall, and neither starts while the other has it. Three others look for it, through
+; McpServer/OutlookAI.Core/AddIn/InstallerRunning.cs: the add-in at an Outlook start, which waits until it is gone; the updater's
+; hidden launcher, which then starts no setup; and the mail server, which then starts no Outlook.
+; Tools/Checks/check-pinned-constants.ps1 holds the name there to the one here.
 SetupMutex=OutlookAISetup
 ; Setup stops OutlookAI's own servers itself, and nothing else has its files open. Inno Setup would ask first, on a page that
 ; names OutlookAI.McpServer and OutlookAI.ComHost.
@@ -69,7 +53,7 @@ CloseApplications=no
 CreateAppDir=yes
 ; Every Log line below, and what Inno Setup itself says, into a file in %TEMP%: "Setup Log <date> #<n>.txt" and
 ; "Uninstall Log <date> #<n>.txt". Without the two, a log is written only for /LOG, which neither the add-in's updater nor
-; Windows Settings passes, so a silent update that went wrong left nothing to read.
+; Windows Settings passes, and a silent update that goes wrong would leave nothing to read.
 SetupLogging=yes
 UninstallLogging=yes
 
@@ -77,9 +61,9 @@ UninstallLogging=yes
 ; The one page an install by hand shows, before anything is written. DisableReadyPage does not hide it there, because
 ; every other page is off and Inno Setup shows one.
 ReadyLabel2b=OutlookAI registers its mail server in the AI apps on this PC and lets them use its tools, sending mail included, without asking each time. You change both in OutlookAI Settings, under AI apps.%n%nWhen Outlook starts with OutlookAI for the first time, it asks whether to install it, because its publisher cannot be verified. Choose Install.%n%nClick Install to continue with the installation.
-; Its last words.
+; What the uninstaller says at its end.
 UninstalledAll=%1 was successfully removed from your computer.%n%nAn Outlook that is open keeps it until you close that Outlook.
-; When something was in use, which ClearUpAfterUninstall leaves to Windows.
+; The same when something was in use, which ClearUpAfterUninstall leaves to Windows.
 UninstalledMost=%1 was removed from your computer.%n%nA program still uses some of its files. Windows deletes those the next time you sign in.%n%nAn Outlook that is open keeps %1 until you close that Outlook.
 
 [Dirs]
@@ -91,107 +75,76 @@ UninstalledMost=%1 was removed from your computer.%n%nA program still uses some 
 Name: "{code:NewAppFolder|{app}}"; Flags: uninsalwaysuninstall
 
 [Files]
-; One recursive rule covers the whole payload: the VSTO publish output at the top level
-; AND the MCP server, which the release build (Tools/Publish-Release.ps1, through
-; Testbed/host/Publish-AddInPayload.ps1) publishes into publish\McpServer\ so it lands at
-; {app}\McpServer\, and the helper that sets up the server's runtime, in publish\RuntimeSetup\
-; and so {app}\RuntimeSetup\. Deliberately NOT more explicit entries - an entry naming
-; publish\McpServer\* would make ISCC fail for the testbed build of the same script, whose
-; installer carries neither. The one exception is the server's own program, at the end of this section.
+; The whole payload, as Testbed/host/Publish-AddInPayload.ps1 lays it out: the add-in at the top, the mail server in McpServer\,
+; the helper that sets up its runtime in RuntimeSetup\ and RegisterAI in RegisterAI\. The last three have no entry of their own:
+; the testbed's installer can be built without them, and the compiler stops at an entry that finds no file. Only the server's
+; own program has one, at the end of this section.
 Source: "publish\*"; DestDir: "{app}"; Excludes: "\McpServer\OutlookAI.McpServer.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; OutlookAI's licence and the licence notices of the packages the payload bundles (Q218 (a),
-; decided by the maintainer 2026-12-15), into OutlookAI's folder beside the programs they cover.
-; LICENSE becomes LICENSE.txt there, so that it opens with a double-click. Both are tracked at the
-; repository's root beside this script, so the testbed build of the same script finds them too.
-; Testbed/host/Publish-AddInPayload.ps1, which builds the release's installer and the testbed's,
-; refuses a program file in the payload that THIRD-PARTY-NOTICES.txt does not name, or names with
-; another version than the payload carries. It also copies
-; the notices of other people's code that the packages carry, as they ship them, from the package
-; cache into publish\package-notices, which the publish\* line above installs.
+; OutlookAI's licence and the licence notices of the packages the payload bundles, beside the programs they cover. LICENSE
+; becomes LICENSE.txt there, so that a double-click opens it. Testbed/host/Publish-AddInPayload.ps1 refuses a program file in the
+; payload that THIRD-PARTY-NOTICES.txt does not name, or names with another version. It also copies the notices of other people's
+; code that the packages carry into publish\package-notices, which the publish\* line above installs.
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
-; The mail server's own program comes last. NewAppFolder sets the old one aside with its folder, so until this line an AI
-; app that starts the server finds none: a server started half-way would run on part of its files.
+; The last file setup puts there is the mail server's own program. NewAppFolder sets the old one aside with its folder, so until
+; this line an AI app that starts the server finds none: a server started half-way would run on part of its files.
 Source: "publish\McpServer\OutlookAI.McpServer.exe"; DestDir: "{app}\McpServer"; Flags: ignoreversion skipifsourcedoesntexist; AfterInstall: AllFilesAreThere
 
-; The Visual Studio 2010 Tools for Office Runtime redistributable, vstor_redist.exe
-; 10.0.60917.00 (41,828,424 bytes, SHA-256
-; CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18) - the package that
-; registers the SOFTWARE\Microsoft\VSTO Runtime Setup\v4R key IsVstoInstalled probes.
+; Microsoft's Visual Studio 2010 Tools for Office Runtime, vstor_redist.exe 10.0.60917.00 (41,828,424 bytes, SHA-256
+; CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18). It registers the key IsVstoInstalled looks for.
 ;
-; dontcopy, not a DestDir entry: this is a prerequisite installer, not part of the app.
-; It is compressed into setup, extracted to {tmp} by ExtractTemporaryFile only on the
-; machines that actually need it, and never lands in {app} - so nothing has to clean it up
-; afterwards and the installed footprint is unchanged.
+; dontcopy: it is unpacked into {tmp}, only on a PC that needs it, and never lands in {app}. It stands last because of
+; SolidCompression: a file is unpacked by decompressing everything before it, so every install would pay for it if it stood first.
 ;
-; NOT in git - it is a 40 MB third-party binary in a public repo. It is staged media
-; (Testbed/MEDIA.md), and Testbed/host/Publish-AddInPayload.ps1 - which builds every release
-; and every testbed payload - holds it to a pinned SHA-256 and length before compiling.
-; Deliberately no skipifsourcedoesntexist: if the staged copy is ever missing, the
-; compile must break loudly here rather than quietly produce an installer whose VSTO
-; prerequisite is missing - that silent-failure mode is exactly what shipped in v3.0.1.
+; It is not in git (Testbed/MEDIA.md). Testbed/host/Publish-AddInPayload.ps1 holds it to that hash and length before it compiles.
+; No skipifsourcedoesntexist here: without the file the compile has to stop, or it makes an installer that cannot install the
+; runtime and says nothing about it.
 Source: "Redist\vstor_redist.exe"; Flags: dontcopy
 
 [Registry]
-; Where the app is installed, so the add-in can find {app}\McpServer\OutlookAI.McpServer.exe
-; without guessing from its own assembly location (which is {app} when installed, and a build's
-; own folder for a developer build).
+; Where OutlookAI is installed, so that the add-in finds {app}\McpServer\OutlookAI.McpServer.exe. It cannot go by its own place,
+; which for a developer build is the build's folder.
 ;
-; uninsdeletevalue, not uninsdeletekey: uninstall removes ONLY setup's own InstallDir value and
-; leaves the rest of Software\OutlookAI standing. This reverses what v3.1.0 did, deliberately.
-; The key stopped being pure bookkeeping when Prompts arrived: it now holds user-authored
-; content - edited prompt text and the custom quick-button set - next to the Tuning (with its
-; Desired\ and Applied\ children) and Mcp subkeys the add-in writes at runtime. Deleting a
-; user's own prompts on uninstall would be data loss with no export path, so all settings
-; survive an uninstall and are still there after a reinstall.
-; This flag alone does not keep them on a PC that ever had v3.1.0.325, whose flag here was
-; uninsdeletekey: an update adds its uninstall list to the one already there, so that mark is
-; still carried out. SetSettingsAside, in [Code], keeps the settings out of its reach.
-; It deliberately does NOT reach the values the add-in writes into Outlook's own hives
-; (Office\16.0\Outlook\{Search, Cached Mode, PST} and the Policies mirror of Cached Mode):
-; that is the user's Outlook configuration, and uninstalling never reverts it - see
-; Services\OutlookTuningService.cs and the README.
-; Only the uninstaller acts on this. A /SILENT auto-update re-runs setup and never runs the
-; uninstaller, so every setting survives updates untouched either way.
+; uninsdeletevalue, not uninsdeletekey: the uninstaller removes only this value, which is setup's own. The rest of
+; Software\OutlookAI holds the person's own prompts and buttons and their settings. They stay, and are there again after a
+; reinstall. On a PC that ever had v3.1.0.325 this flag is not enough: SetSettingsAside, in [Code], keeps them there.
+;
+; What the add-in wrote in Outlook's own settings (Office\16.0\Outlook\Search, Cached Mode and PST) stays as well: that is how the
+; person's Outlook is set up, and uninstalling does not turn it back.
 Root: HKCU; Subkey: "Software\OutlookAI"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue
 
-; What v3.1.0.325 noted about its registration with Claude Code, and nothing has read or written since: left, the
-; values go on showing how things stood before the update.
+; Values v3.1.0.325 wrote about its registration with Claude Code. Nothing reads them, and left behind they would show a state
+; that is no longer true.
 Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Status"; Flags: deletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Detail"; Flags: deletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Command"; Flags: deletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "ResolvedServerPath"; Flags: deletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\OutlookAI\Mcp"; ValueType: none; ValueName: "Healed"; Flags: deletevalue dontcreatekey
 
-; Register add-in with Outlook.
-; `|vstolocal` = load in place, no ClickOnce. The VSTO runtime then resolves the add-in
-; assemblies from the folder holding the .vsto - it does NOT look inside the ClickOnce
-; `Application Files\<version>\` folder, and it does not undo the `.deploy` rename. So
-; {app} must contain OutlookAI.vsto, OutlookAI.dll.manifest AND the un-suffixed assemblies
-; side by side; the release build's "Flatten VSTO payload" step is what puts them there.
-; Without it the add-in fails to load with FileNotFoundException and Outlook sets
-; LoadBehavior=2 (the defect shipped in v2.3.3.141 through v3.0.0.319).
+; The add-in, registered with Outlook. `|vstolocal` loads it from {app} itself, without ClickOnce: the VSTO runtime then looks for
+; the assemblies in the folder of the .vsto, not in ClickOnce's `Application Files\<version>\`, and does not undo the `.deploy`
+; rename. So OutlookAI.vsto, OutlookAI.dll.manifest and the assemblies under their own names have to stand side by side in {app},
+; which Testbed/host/Publish-AddInPayload.ps1 sees to. Otherwise the add-in fails to load with FileNotFoundException, and Outlook
+; sets LoadBehavior to 2.
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\OutlookAI.vsto|vstolocal"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: dword; ValueName: "LoadBehavior"; ValueData: "3"; Flags: uninsdeletekey; Check: AddInGoesOn
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "FriendlyName"; ValueData: "OutlookAI"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Office\Outlook\Addins\OutlookAI"; ValueType: string; ValueName: "Description"; ValueData: "OutlookAI"; Flags: uninsdeletekey
 
-; Keep Outlook from auto-disabling the add-in after a slow start or a crash. What matters
-; for the exemption is that the value NAME (the add-in id) is present in this list; the DWORD
-; data is only a flag.
+; Keeps Outlook from switching the add-in off after a slow start or a crash. What counts is that the value's name, the add-in's
+; id, is in this list; its number is only a flag.
 ;
-; THE VERSION HERE IS OfficeSettingKeys.OfficeVersion (McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs): every Outlook
-; that OutlookAI supports, 2016 and later, keeps its settings under 16.0. Tools/Checks/check-pinned-constants.ps1 compares
-; the two. v3.1.0.325 and earlier wrote the same value under 15.0 and 17.0 as well, and an uninstall still takes those away:
-; they stand in the uninstall list that update after update adds to.
+; 16.0 is OfficeSettingKeys.OfficeVersion (McpServer\OutlookAI.Core\AddIn\OfficeSettingKeys.cs): every Outlook that OutlookAI
+; supports, 2016 and later, keeps its settings there. Tools/Checks/check-pinned-constants.ps1 compares the two. v3.1.0.325 and
+; earlier wrote the value under 15.0 and 17.0 as well, and an uninstall takes those away too: they stand in the uninstall list,
+; to which every update adds.
 Root: HKCU; Subkey: "Software\Microsoft\Office\16.0\Outlook\Resiliency\DoNotDisableAddinList"; ValueType: dword; ValueName: "OutlookAI"; ValueData: "1"; Flags: uninsdeletevalue
 
 [UninstallDelete]
-; The mail server's private .NET runtime (Q172), which SetUpServerRuntime's helper put beside
-; {app} in OutlookAI's per-user folder: the runtime, any work folder a run left behind, and the
-; helper's log.
+; The mail server's private .NET runtime, which SetUpServerRuntime's helper puts beside {app}, any work folder a run of the
+; helper left behind, and its log.
 Type: filesandordirs; Name: "{localappdata}\OutlookAI\dotnet"
 Type: filesandordirs; Name: "{localappdata}\OutlookAI\dotnet.setup-*"
 Type: files; Name: "{localappdata}\OutlookAI\dotnet-setup.log"
@@ -210,20 +163,13 @@ Type: filesandordirs; Name: "{app}.unwanted"
 Type: files; Name: "{app}.update.exe"
 
 [UninstallRun]
+; OutlookAI's own certificate. CurUninstallStepChanged removes the compromised one, and the VSTO trust entries for its key.
 Filename: "certutil"; Parameters: "-user -delstore TrustedPublisher OutlookAI"; Flags: runhidden
-; The compromised certificate is removed by thumbprint from every trust store on uninstall as
-; on install, and the VSTO trust entries for its key with it: CurUninstallStepChanged runs
-; RemoveCompromisedTrustEntries and RemoveCompromisedCertificate.
 
 [Code]
-// Setup is a 32-bit process, so these HKLM reads pass through the WOW64 redirector and
-// actually land in SOFTWARE\Wow6432Node\... - which is exactly where the VSTO runtime
-// registers on 64-bit Windows, and what Microsoft's own detection guidance says to check.
-// Hence no explicit 'Wow6432Node\' probe (it would name the same key a second time; the
-// redirector does not redirect a path that already says Wow6432Node) and no HKLM64 probe:
-// verified on a machine running 64-bit Outlook with the runtime installed and working, the
-// native 64-bit view has no 'VSTO Runtime Setup' key at all, so a 64-bit-view probe could
-// never turn a real miss into a hit - it could only ever add a false positive.
+// Setup is a 32-bit process, so Windows turns these HKLM reads to SOFTWARE\Wow6432Node, which is where the VSTO runtime registers
+// on 64-bit Windows and where Microsoft says to look. The 64-bit view has no such key, also on a PC where 64-bit Outlook runs on
+// that runtime, so a look there as well could find nothing that is not found here.
 function IsVstoInstalled: Boolean;
 var
   version: string;
@@ -241,8 +187,8 @@ begin
     and (release >= 528040);
 end;
 
-// Whether a program has a file open, so that Windows does not delete it: it lets nobody write to a file that a program runs
-// from or has loaded, which is the question asked here.
+// Whether a program holds a file: runs from it, has it loaded, or keeps others from writing to it. Windows does not delete such a
+// file, and lets nobody write to it, which is the question asked here.
 function IsHeld(const FileName: String): Boolean;
 begin
   Result := False;
@@ -255,8 +201,8 @@ begin
 end;
 
 // RegisterAI may still be writing in an app's configuration when setup or the uninstaller arrives: it gives itself 30
-// seconds, and OutlookAI's own programs let it be after that. An update could not replace its file then, and an uninstall
-// would leave that file and two folders behind. So its program is waited for, up to 35 seconds.
+// seconds, and OutlookAI's own programs let it be after that. An update could not set the old version aside then, and an
+// uninstall would leave that file and two folders behind. So its program is waited for, up to 35 seconds.
 procedure WaitForRegisterAi;
 var
   Exe: String;
@@ -293,23 +239,14 @@ begin
   Result := #39 + Text + #39;
 end;
 
-// The MCP server is spawned once per agent session, so several copies of
-// {app}\McpServer\OutlookAI.McpServer.exe are typically running and holding their own
-// image file open when an update lands. Each of those may in turn have spawned an
-// OutlookAI.ComHost.exe child, which holds ITS image open the same way - so both names
-// must be stopped, or an update replaces the parent and silently leaves a stale child
-// running the previous build. So they are stopped BEFORE any file is replaced. Matching is by executable path under {app} - never by image name
-// alone, so a developer build running from a source tree is left alone. A Claude Code chat
-// that was open does not get its mail tools back by itself, by Claude Code's documentation:
-// the person chooses Reconnect for outlookai in /mcp or starts a new chat, and only claude -p
-// and the Agent SDK start a server again at the next call. Nothing is persisted in the server
-// process, so no state is lost. Best effort throughout: where this fails, NewAppFolder finds the
-// files in use and changes nothing.
+// Every AI chat has a mail server of its own, which runs from {app}\McpServer, and each server can have a COM host beside it. While
+// one of them runs, {app} cannot be renamed, so all of them are stopped. They are found by their path under {app}, never by name
+// alone: a developer's build elsewhere is left alone. No state is lost with a server, for it keeps none. README.md says how
+// an open chat gets its mail tools back. Where this fails, NewAppFolder finds the files in use and changes nothing.
 //
-// The third name is the helper that sets up the server's .NET runtime, which the add-in starts
-// itself when setup could not: it can still be downloading after Outlook has closed. Stopped
-// half-way it leaves a work folder, which setup's own run of it removes before it starts over,
-// and the uninstaller with the runtime.
+// The third name is the helper that sets up the server's .NET runtime. The add-in starts it too when setup could not, and it can
+// still be downloading after Outlook has closed. Stopped half-way it leaves a work folder, which setup's own run of it removes
+// before it starts over, and the uninstaller with the runtime.
 procedure StopRunningMcpServers;
 var
   ResultCode: Integer;
@@ -320,17 +257,10 @@ begin
   if AppDir = '' then
     exit;
 
-  // Every image name, still matched by path under {app} so a developer build running
-  // from a source tree is left alone. The COM host is stopped FIRST: stopping the parent
-  // first would orphan it briefly, and an orphan still holds the file we are about to
-  // replace.
+  // The COM host goes first: stopped after its server, it would run on for a moment without one and hold its file.
   //
-  // -OperationTimeoutSec is not optional here. This Exec is synchronous
-  // (ewWaitUntilTerminated), it runs at ssInstall before any file is written, and the
-  // updater passes /NOCANCEL - so on a machine whose CIM/WMI service is wedged, an
-  // unbounded query hangs setup with no progress bar moving and no way for the user to
-  // stop it. Bounded, the worst case is that a stale server keeps running, which is the same
-  // best-effort outcome every other failure here already has.
+  // -OperationTimeoutSec: setup waits for this call, and an update by the updater has no Cancel (/NOCANCEL). On a PC whose WMI
+  // service hangs, a query without a limit would hang setup, and nobody could stop it. With the limit the servers run on.
   CmdLine := 'try { Get-CimInstance Win32_Process -OperationTimeoutSec 30 '
     + '| Where-Object { ($_.Name -in ''OutlookAI.ComHost.exe'', ''OutlookAI.McpServer.exe'', ''OutlookAI.RuntimeSetup.exe'') '
     + '-and $_.ExecutablePath -and $_.ExecutablePath.StartsWith(' + ForPowerShell(AppDir) + ', '
@@ -359,9 +289,7 @@ begin
   end;
 end;
 
-// No download: the bytes are the ones compiled into this installer, verified by hash when the
-// release was built, and covered by setup's own CRC check on extraction. There is no network
-// step here to rot or to hand back a web page.
+// From the copy inside this installer, without a download.
 procedure InstallVstoRuntime;
 var
   TempPath: string;
@@ -374,13 +302,7 @@ begin
   WizardForm.StatusLabel.Caption := 'Preparing VSTO Runtime...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
-  // Unpacks the payload from setup into {tmp}; Inno removes {tmp} on exit, so the 40 MB
-  // copy needs no cleanup of ours. It signals failure by raising rather than returning, and
-  // an uncaught exception here would abort the entire install - so catch it and report it
-  // the way every other prerequisite failure is reported. Only machines that actually lack
-  // the runtime ever reach this, which is also why the [Files] entry is listed last: with
-  // SolidCompression, extracting it means decompressing everything before it, and putting
-  // it first would push that cost onto every install instead of just these.
+  // ExtractTemporaryFile raises when it fails, and an exception that is not caught here would abort the whole install.
   Extracted := False;
   try
     ExtractTemporaryFile('vstor_redist.exe');
@@ -423,17 +345,13 @@ begin
   end;
 end;
 
-// TrustedPublisher only - the store Office's Customization Installer consults to decide
-// whether an add-in may install without asking.
+// TrustedPublisher only: the store in which Office looks to decide whether an add-in may install without asking.
 //
-// Deliberately NOT the user's Root store as well. Adding this self-signed certificate there
-// would complete its chain and retire Office's "Publisher cannot be verified" prompt, but
-// Root is a protected store: certutil hands the import to crypt32, which puts up its own
-// modal "Security Warning ... installing a certificate with an unconfirmed thumbprint is a
-// security risk" dialog and waits, and -f does not suppress it. Measured on a clean Windows
-// 11 VM: still blocked after 30 seconds, certificate never added. So it only trades one
-// prompt for a more alarming one - and this runs on silent auto-updates too, where nobody is
-// there to answer it, which would strand updates exactly the way v3.0.1 existed to fix.
+// Not the user's Root store as well. In there this self-signed certificate would complete its own chain and end Office's
+// "Publisher cannot be verified" question. But Root is a protected store: Windows puts up a "Security Warning" that installing a
+// certificate with an unconfirmed thumbprint is a security risk, and waits, and -f does not hold that back (seen on Windows 11:
+// still waiting after 30 seconds, and no certificate added). That is a worse question in place of a mild one, and in a silent
+// update nobody is there to answer it.
 procedure InstallCertificate;
 var
   ResultCode: Integer;
@@ -446,46 +364,32 @@ begin
       'OutlookAI works without it. The first time Outlook starts with OutlookAI, it asks whether to install it, as it always does. Choose Install.', mbInformation, MB_OK);
 end;
 
-// THE COMPROMISED SIGNING CERTIFICATE - the one that signed v1.0.0.1 to v2.3.1.111, whose
-// private key became public - must no longer be trusted anywhere, so it is removed from every
-// certificate TRUST store setup can write (decision 193 (b), 2026-11-17). Before that, from the
-// user's TrustedPublisher store only.
+// The compromised signing certificate signed v1.0.0.1 to v2.3.1.111, and its private key became public. So it is removed from every
+// trust store setup can write, on every install, update and uninstall.
 //
-//  * By THUMBPRINT, its one identifier here, never by subject: its subject is not OutlookAI's but
-//    the name of the computer and user it was made on, which no file here may carry. No copy of it
-//    is shipped, and none may enter the repository.
-//  * The user's stores always - this per-user installer can write them. The computer's stores
-//    only when setup runs with administrator rights, the one case it can write them. Trust
-//    stores only: TrustedPublisher, TrustedPeople, CA (intermediates, which chains are built
-//    from), Root, and the computer's AuthRoot. Never added to Disallowed: that is for the
-//    maintainer's own computer, where it is done by hand.
+//  * By its thumbprint, never by its subject: that is the name of the computer and user it was made on, which no file here may
+//    carry. No copy of the certificate may enter the repository.
+//  * The user's stores always, the computer's only when setup runs with administrator rights. Only stores that give trust:
+//    TrustedPublisher, TrustedPeople, CA (intermediates, from which chains are built), Root, and the computer's AuthRoot. It is
+//    never added to Disallowed on anybody's PC.
 //  * The computer's Root and AuthRoot only when the certificate is there, and not waited for.
-//  * THE USER'S ROOT STORE ASKS. Windows puts every removal from it to the user: a window titled
-//    "Root Certificate Store" - "Do you want to DELETE the following certificate from the Root
-//    Store?", the certificate's subject, issuer, validity, serial number and thumbprints, Yes and
-//    No, No the default - shown even when certutil runs hidden, and certutil waits for the answer
-//    (still waiting after two minutes). Yes removes it (certutil exits 0), No keeps it (0x800704C7,
-//    ERROR_CANCELLED). Measured 2026-11-17, Docs/live-tier-on-the-vm.md section 4.8. So that store
-//    has its own procedure, RemoveCompromisedCertificateFromUserRoot, below.
-//  * Best effort throughout: on most machines it is in none of these stores, and "not found" is
-//    the normal answer, so every result is ignored. Install and uninstall run the same removal.
+//  * The user's Root store asks. Windows puts every removal from it to the user, in a window titled "Root Certificate Store":
+//    "Do you want to DELETE the following certificate from the Root Store?", Yes and No, with No the default. It shows also when
+//    certutil runs hidden, and certutil waits for the answer (still waiting after two minutes). Yes removes the certificate
+//    (certutil exits 0), No keeps it (0x800704C7, ERROR_CANCELLED). Docs/live-tier-on-the-vm.md section 4.8 has the
+//    measurement. So that store has a procedure of its own, RemoveCompromisedCertificateFromUserRoot.
+//  * In nearly every store "not found" is the normal answer, so no result is looked at.
 const
   UserRootCertificateKey = 'Software\Microsoft\SystemCertificates\Root\Certificates\{#CompromisedCertThumbprint}';
 
-// THE USER'S ROOT STORE: only when the certificate is in it, and only when somebody is there to
-// answer Windows' question.
+// The user's Root store, only when the certificate is in it, and only when somebody is there to answer Windows' question.
 //
-//  * In it means in the user's own Root store: the certificate's key under UserRootCertificateKey,
-//    which is where a certificate the user added to Root is kept (measured). The user's view of Root
-//    also lists the computer's roots, which this user cannot remove - so the question is never put
-//    about one of those, and the normal machine, the certificate in no Root store, starts no
-//    certutil here at all.
-//  * An interactive install or uninstall says why in one sentence first, then lets Windows ask, and
-//    waits for the answer: the user is at the screen, and the setup window waits behind the question.
-//  * A silent run - the add-in's own updates are /SILENT - never asks and never waits: it leaves the
-//    certificate for the next interactive install or uninstall, which asks again. Windows' question
-//    unexplained, after an update nobody watched, would look like an attack, and it would come back
-//    after every update while it stood unanswered.
+//  * In it means under UserRootCertificateKey, where Windows keeps a certificate the user added to Root. The user's view of Root
+//    also lists the computer's roots, which this user cannot remove, and the question must not come up about one of those.
+//  * An interactive install or uninstall says why first, then lets Windows ask, and waits for the answer.
+//  * A silent run, such as an update by the add-in, never asks: it leaves the certificate for the next interactive install or
+//    uninstall. Without an explanation, after an update nobody watched, Windows' question would look like an attack, and it would
+//    come back at every update.
 procedure RemoveCompromisedCertificateFromUserRoot;
 var
   ResultCode: Integer;
@@ -564,22 +468,18 @@ begin
     DeleteCompromisedCertificateFromStores('', '{#CompromisedCertMachineStores}');
 end;
 
-// VSTO'S TRUST ENTRIES FOR THE COMPROMISED KEY. Clicking Install on Office's "Publisher cannot be
-// verified" prompt for v1.0.0.1 to v2.3.1.111 left an entry under VstoInclusionKey\<guid>: Url, the
-// location of the .vsto, and PublicKey, the key that signed it, as <RSAKeyValue>. From then on the
-// VSTO runtime loads ANY add-in at that location whose manifests are signed with that key, with no
-// prompt - it compares the location and the key and never looks at the certificate - and that key's
-// private half is public. So every entry holding the compromised key goes, wherever it points, on
-// every install, update and uninstall. Docs/live-tier-on-the-vm.md section 4.8 has the evidence.
+// VSTO's trust entries for the compromised key. A click on Install at Office's "Publisher cannot be verified" question for v1.0.0.1
+// to v2.3.1.111 left an entry under VstoInclusionKey\<guid>: Url, the place of the .vsto, and PublicKey, the key that signed it, as
+// <RSAKeyValue>. From then on the VSTO runtime loads any add-in at that place whose manifests are signed with that key, without a
+// question: it compares the place and the key, and never looks at the certificate. So every entry with the compromised key goes,
+// wherever it points, on every install, update and uninstall. Docs/live-tier-on-the-vm.md section 4.8 has the evidence.
 //
-//  * Matched on the public key alone: its modulus, found in the value once the value's white space
-//    is out. The runtime reads the value with .NET's FromXmlString and compares the two keys'
-//    bytes, so a namespace, a prefix, another element order or a line break inside the base64 is
-//    still this key to it - and to this test. Never on the Url, which names a user's folders.
-//  * Only this key: the entry the current release's own prompt wrote for the same folder, and every
-//    other add-in's, stay. Removing an entry costs at most one more prompt; keeping this one lets
-//    anything signed with the leaked key load from that folder unasked.
-//  * Best effort: no key, no entry or no PublicKey is the normal case and changes nothing.
+//  * Found by the modulus of the key, once the white space is out of the value. The runtime reads the value with .NET's
+//    FromXmlString and compares the keys' bytes, so a namespace, a prefix, another element order or a line break inside the
+//    base64 is still this key to it, and so it is here. Never by the Url, which names a user's folders.
+//  * Only this key: the entry of the current release for the same folder stays, and so does every other add-in's. An entry removed
+//    costs at most one more question of Office's. One that stays lets anything signed with the leaked key load from that folder
+//    unasked.
 const
   VstoInclusionKey = 'Software\Microsoft\VSTO\Security\Inclusion';
 
@@ -610,23 +510,8 @@ begin
           Log('Removed the VSTO trust entry ' + Names[I] + ', which trusted the compromised key.');
 end;
 
-// THE MAIL SERVER'S PRIVATE .NET RUNTIME (Q172). Runs on every install AND every silent update:
-// the helper copied with the server needs no administrator rights, so unlike the machine-wide
-// .NET 10 runtime setup used to install, an update nobody watches gets it too. It does nothing
-// when the runtime is already in place; otherwise it downloads Microsoft's runtime package - or
-// takes it from beside this installer, when it is there under Microsoft's own name - holds it to
-// the pinned length and SHA-512, and unpacks it into {localappdata}\OutlookAI\dotnet
-// (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went; its log,
-// {localappdata}\OutlookAI\dotnet-setup.log, says why. A failure is reported on an interactive
-// install and logged on a silent one - the add-in works without the mail server, OutlookAI
-// Settings says what is missing, and the add-in runs this same helper at every Outlook start until
-// the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
-// The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the
-// command line would read it as an escaped quote.
-//
-// What the helper prints is written for the person who waits, so each line takes the place of the
-// text above the bar: how much of the runtime is in, or that the download stands still. A silent
-// update shows the same window, and so the same text.
+// What the helper prints is for the person who waits: how much of the runtime is in, or that the download stands still. Each line
+// takes the place of the text above the bar, in a silent update too, which shows the same window.
 procedure ShowHelperLine(const S: String; const Error, FirstLine: Boolean);
 begin
   WizardForm.StatusLabel.Caption := S;
@@ -644,6 +529,15 @@ begin
   end;
 end;
 
+// The mail server's private .NET runtime, on every install and every silent update: the helper needs no administrator rights.
+// It does nothing when the runtime is in place. Otherwise it takes Microsoft's package from beside this installer, when it is there
+// under Microsoft's own name, or downloads it, holds it to the pinned length and SHA-512, and unpacks it into
+// {localappdata}\OutlookAI\dotnet (McpServer\OutlookAI.RuntimeSetup\PrivateRuntime.cs). Its exit code says how it went, and its
+// log, {localappdata}\OutlookAI\dotnet-setup.log, why. The add-in works without the mail server, so a failure stops nothing: an
+// install by hand says it, a silent one logs it, OutlookAI Settings says what is missing, and the add-in runs the helper again at
+// every Outlook start until the runtime is there (McpServer\OutlookAI.Core\AddIn\RuntimeSetupTool.cs).
+// The folder goes in as '<src>\.' so that no backslash stands before the closing quote, where the command line would read it as an
+// escaped quote.
 procedure SetUpServerRuntime;
 var
   Helper: string;
@@ -689,27 +583,20 @@ begin
       '{#ServerRuntimeManualUrl}', mbError, MB_OK);
 end;
 
-// THE MAIL SERVER IN THE AI APPS (Q246, decided by the maintainer 2026-12-15: "do it the same as
-// browserai"; and his answer of the same day to Q250 and Q252: "I want registration (if enabled in the
-// browserai settings and by default it is) to make sure the registration is re-done if need be on every
-// install, update and launch so that it follows the settings as set in browserai").
-// The helper that set up the server's runtime registers it through RegisterAI
-// ({app}\RegisterAI\RegisterAI.exe, the maintainer's own registrar), in every app RegisterAI knows and
-// finds, but one a person switched off in OutlookAI Settings; nothing here names an app (decided by the
-// maintainer 2026-12-26). RegisterAI writes only where an entry differs, and never touches an entry
-// OutlookAI did not write. The add-in does the same at every Outlook start. The uninstaller removes only
-// entries of OutlookAI's. The helper writes a line per app, with RegisterAI's own error and advice, which
-// goes into this log, and into the uninstaller's; its exit code is the worst of them, and the same
-// sentences are recorded under HKCU\Software\OutlookAI\Mcp\Clients, which OutlookAI Settings and
-// outlook_health show. McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs has the exit codes.
+// The mail server in the AI apps. The helper that set up the server's runtime registers it through RegisterAI
+// ({app}\RegisterAI\RegisterAI.exe), in every app RegisterAI knows and finds, but one a person switched off in OutlookAI Settings;
+// nothing here names an app. RegisterAI writes only where an entry differs, and leaves alone an entry OutlookAI did not write. The
+// add-in does the same at every Outlook start, and the uninstaller removes only entries of OutlookAI's. The helper writes a line per
+// app, with RegisterAI's own error and advice, which goes into this log, and into the uninstaller's; its exit code is the worst of
+// them (McpServer\OutlookAI.RuntimeSetup\McpClientsStep.cs). The same sentences are recorded under
+// HKCU\Software\OutlookAI\Mcp\Clients, which OutlookAI Settings and outlook_health show.
 //
-// Setup runs again for every update - the add-in's updater starts it silently - and nothing limits
-// how long setup waits, so install and update are this one step: WasInstalled only names which it was.
-// Beside the registration the helper starts the server once, for Windows' virus scanner to see its files
-// before an AI app waits for it, and waits for that at most 15 s longer. Its line in this log says what
-// came of it (McpServer\OutlookAI.RuntimeSetup\ServerWarmUp.cs).
-// No message box on either path: every app is optional, and Settings says what happened. After an
-// uninstall there are no Settings, so the uninstaller says it itself (UnregisterFromClients).
+// An update is this same setup, started silently by the updater, so install and update are one step: WasInstalled only names which
+// it was. Beside the registration the helper starts the server once, for Windows' virus scanner to see its files before an AI app
+// waits for it, and waits for that at most 15 s longer (McpServer\OutlookAI.RuntimeSetup\ServerWarmUp.cs).
+//
+// Setup shows no message box about it: every app is optional, and Settings says what happened. After an uninstall there are no
+// Settings, so the uninstaller says it itself (UnregisterFromClients).
 var
   WasInstalled: Boolean;
   AppsThatKeepTheEntry: String;
@@ -807,19 +694,16 @@ begin
   WaitForRegisterAi;
 end;
 
-// THE PERSON'S SETTINGS THROUGH AN UNINSTALL. An update adds its uninstall list to the one that is
-// already there (UninstallLogMode=append, Inno Setup's default), and the uninstaller carries out the
-// whole of it. The list v3.1.0.325 wrote says "delete the key Software\OutlookAI", so on every PC that
-// ever had that release an uninstall took all settings with it, the person's own prompts among them.
-// Nothing Inno Setup offers takes a line out of a list. UninstallLogMode=overwrite starts a new one,
-// which its documentation advises against: the files and folders only an earlier version installed
-// would stay behind for good.
+// The person's settings through an uninstall. An update adds its uninstall list to the one that is already there
+// (UninstallLogMode=append, Inno Setup's default), and the uninstaller carries out the whole of it. The list v3.1.0.325 wrote
+// deletes the key Software\OutlookAI, with the person's own prompts in it, and that line stands in the list of every PC that ever had
+// that release. Nothing Inno Setup offers takes a line out of a list. UninstallLogMode=overwrite starts a new one, but then the files
+// and folders only an earlier version installed stay behind for good.
 //
-// So the uninstaller renames the key before the list is carried out, and gives it its name back after.
-// A rename is one step for Windows, so there is one copy of the settings at any moment, under one name
-// or the other. An uninstall that is broken off in between, by a power cut say, leaves them under
-// KeptSettingsKey, and the next setup or uninstall puts them back. Every uninstall does this, not only
-// one whose list has that line: the script cannot read the list.
+// So the uninstaller renames the key before the list is carried out, and gives it its name back after. A rename is one step for
+// Windows, so there is one copy of the settings at any moment, under one name or the other. An uninstall that is broken off in
+// between, by a power cut say, leaves them under KeptSettingsKey, and the next setup or uninstall puts them back. Every uninstall
+// does this, because the script cannot read whether its list has that line.
 const
   SettingsKey = 'Software\OutlookAI';
   SettingsName = 'OutlookAI';
@@ -849,11 +733,10 @@ begin
     Log('Settings: HKCU\' + FromKey + ' could not be renamed to ' + ToName + ' (error ' + IntToStr(Error) + ').');
 end;
 
-// Nothing to do on nearly every run. When the key is there again, something wrote settings after the
-// uninstall had set the others aside - an Outlook that was still open - and those are the newer: they
-// go over the ones set aside, value by value. Not the tuning: an OutlookAI Settings that opens while the
-// key is gone writes all its defaults there, and they are nobody's choice. When a step here fails, both
-// keys stay.
+// Nothing to do on nearly every run. When the key is there again, something wrote settings after the uninstall had set the others
+// aside - an Outlook that was still open - and those are the newer: they go over the ones set aside, value by value. Not the
+// tuning: an OutlookAI Settings that opens while the key is gone writes all its defaults there, and they are nobody's choice. When
+// a step here fails, both keys stay.
 procedure PutSettingsBack;
 var
   ResultCode: Integer;
@@ -903,35 +786,32 @@ begin
   end;
 end;
 
-// AN UPDATE KEEPS THE VERSION IT REPLACES UNTIL ITS OWN IS COMPLETE. The folder {app} is renamed to {app}.previous before
-// the first file is written, the new version goes into a new {app}, and only when all of it is there does the old one go. A
-// setup that ends before that - Cancel, a full disk - puts the old one back. Until 2026-12-29 setup deleted the old programs
-// first, so an aborted update left no mail server, and files of two versions side by side.
+// An update keeps the version it replaces until its own is complete. Before the first file is written, {app} is renamed to
+// {app}.previous. The new version goes into a new {app}, and only when all of it is there does the old one go. A setup that ends
+// before that, by Cancel or a full disk, puts the old one back.
 //
 // Windows renames a folder in one step, and refuses that while a program runs from it, has a file in it open, or works in a
 // folder in it. So the rename is also the question whether OutlookAI is in use, and a refusal has changed nothing.
 //
-// AN OPEN OUTLOOK DOES NOT HOLD IT. Office's runtime loads an add-in from copies it makes in %LOCALAPPDATA%\assembly\dl3, and
-// Outlook has those open, never the files here (measured 2026-12-29: Windows' own list of who uses them, and four setups that
-// renamed the folder at the first try beside an Outlook with OutlookAI in it). So neither setup nor the uninstaller needs
-// Outlook closed. An open one goes on with the version it has loaded, and both say so.
+// An open Outlook does not hold it. Office's runtime loads an add-in from copies it makes in %LOCALAPPDATA%\assembly\dl3, and
+// Outlook has those open, never the files here. So neither setup nor the uninstaller needs Outlook closed. An open one goes on
+// with the version it has loaded, and both say so.
 //
 // {app}.previous is there while an update is at work, and it is whole. {app} is whole once its last file is there, the mail
 // server's program. {app}.unwanted holds what nobody needs any more; it goes whenever setup or the uninstaller sees it.
 //
-// ONLY A SETUP ENDED BY FORCE IN THE SECONDS OF THE COPYING - a power cut, Task Manager - leaves {app} half laid down. Outlook
-// then shows no OutlookAI and nothing says why, until the person runs the installer again, which finishes it (README.md,
-// "Troubleshooting"). From the rename to the registration in Outlook took 0.6 to 2.3 seconds in the twelve setups measured on
-// the test machines on 2026-12-28 and 29. Everything slow comes after that, and Windows does not shut down while setup runs
-// unless the person tells it to. On 2026-12-29 setup had Windows run it again at the next sign-in for this, through RunOnce.
-// That went the same day: it brought more ways to go wrong than it closed.
+// Only a setup that is ended by force while it copies - a power cut, Task Manager - leaves {app} half laid down. Outlook then
+// shows no OutlookAI and nothing says why, until the person runs the installer again, which finishes it (README.md,
+// "Troubleshooting"). That can happen in the 0.6 to 2.3 seconds from the rename to the registration in Outlook (twelve setups on
+// the test machines). Nothing runs setup again by itself after it, by RunOnce for example: that brings more ways to go wrong than
+// it closes.
 //
-// The slow steps stay last. Before the rename, an Outlook that is opened while the runtime downloads would take up the old
+// The slow steps come last. Before the rename, an Outlook that is opened while the runtime downloads would take up the old
 // version and keep it until it is closed again.
 //
-// A SILENT UPDATE THAT IS REFUSED LEAVES A COPY OF ITSELF AT {app}.update.exe, for the updater, which then downloads nothing
-// (McpServer/OutlookAI.Core/AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time:
-// that one says what is in its way.
+// A silent update that is refused leaves a copy of itself at {app}.update.exe, for the updater, which then downloads nothing
+// (McpServer/OutlookAI.Core/AddIn/UpdateInstaller.cs). The copy also tells the next one that this is not the first time: that
+// one says what is in its way.
 const
   AtNextSignIn = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
   AtNextSignInName = 'OutlookAI leftovers';
@@ -1099,9 +979,8 @@ end;
 
 // With the add-in on, an Outlook that is opened before the new files are there shows Office's error window, and switches the
 // add-in off for good when that is closed. So it is off until they are, and such an Outlook starts without it. One that was
-// about to load it has three seconds to copy its files. On a test guest an Outlook took 1.3 s from there until OutlookAI had
-// started, and 7.6 s at the first start of a new version, which only a second setup right behind the first could meet
-// (2026-12-29).
+// about to load it has three seconds to copy its files. On a test machine an Outlook took 1.3 s from there until OutlookAI had
+// started, and 7.6 s at the first start of a new version, which only a second setup right behind the first could meet.
 function SetAside(const App: String): Boolean;
 var
   Before: Cardinal;
@@ -1170,8 +1049,8 @@ begin
 end;
 
 // The new version is complete, so an installer that a refused update left goes too. What stood in the folder and has no
-// namesake in the new version goes back into it: a file of the person's own, which setup never deleted, and a file only an
-// earlier version had, which the uninstaller still knows.
+// namesake in the new version goes back into it: a file of the person's own, and a file only an earlier version had, which the
+// uninstaller still knows.
 procedure DropPreviousVersion;
 var
   Old: String;
@@ -1275,15 +1154,11 @@ begin
     // Every file is there, and the registration in Outlook.
     DropPreviousVersion;
 
+    // Not in a silent update: nobody is there to read a message, or to allow the VSTO runtime's setup its administrator rights.
     if not WizardSilent then
     begin
-      // .NET Framework 4.8 ships in-box with Windows 10 1903 and with every Windows 11, so
-      // on any machine this add-in supports it is already there and this check simply passes.
-      // Checked anyway rather than assumed: the add-in targets net48 and cannot load without
-      // it, so on a machine where it really is absent, saying so plainly beats installing an
-      // add-in that would then silently never load. No download here - the branch that used
-      // to fetch and install 4.8 could not have run on any supported OS, and servicing an
-      // in-box Windows component is Windows Update's job, not setup's.
+      // Every Windows that OutlookAI supports, Windows 10 1903 and later and every Windows 11, comes with .NET Framework 4.8.
+      // Without it the add-in does not load and nothing says why, so setup says it. Installing it is Windows Update's work.
       if not IsNetFramework48Installed then
         MsgBox('OutlookAI needs .NET Framework 4.8, which is not installed on this computer.' + #13#10 + #13#10 +
           'It is part of Windows 10 version 1903 and later, and of every Windows 11, so this ' +
@@ -1292,25 +1167,22 @@ begin
           'https://dotnet.microsoft.com/download/dotnet-framework/net48,' + #13#10 +
           'then run the OutlookAI installer again.', mbError, MB_OK);
 
-      // VSTO Runtime requires .NET 4.8; skip if it is missing, since the runtime
-      // would refuse to install anyway.
+      // Without .NET Framework 4.8 the add-in does not load, with the VSTO runtime or without it.
       if IsNetFramework48Installed and (not IsVstoInstalled) then
         InstallVstoRuntime;
     end;
 
     InstallCertificate;
-    // Run on every install and every silent auto-update, so machines that still trust the
-    // exposed key are cleaned up as they update: its VSTO trust entries, then its certificate.
+    // On every install and every silent update, so that a PC that still trusts the exposed key is cleaned as it updates: first
+    // its VSTO trust entries, then its certificate.
     RemoveCompromisedTrustEntries;
     RemoveCompromisedCertificate;
 
-    // Needed only by the mail server, never by the add-in itself, so a failure is reported and
-    // then tolerated: setup still completes and Outlook still gets the add-in. It may wait on the
-    // network.
+    // Only the mail server needs it, never the add-in, so after a failure setup still completes and Outlook gets the add-in. It may
+    // wait on the network.
     SetUpServerRuntime;
 
-    // After the runtime, which registering needs: the helper registers no server that could not
-    // start (Q246).
+    // After the runtime, which registering needs: the helper registers no server that could not start.
     ReconcileClients;
   end;
 end;
@@ -1318,8 +1190,8 @@ end;
 // The page an install by hand shows says for whom. Setup that is run as administrator with another account's password installs
 // for that account, and the person who ran it would look for OutlookAI in vain.
 //
-// The page also says when Outlook is open, because setup leaves it open: an update by hand looked as if it had done nothing, and
-// after a first install there was no OutlookAI to be seen. Not a message at the end: as long as that stands, setup is at work,
+// It also says when Outlook is open. Setup leaves it open, so without this an update would look as if it had done nothing, and after
+// a first install there would be no OutlookAI to be seen. Not in a message at the end: as long as that stands, setup is at work,
 // and an Outlook that is opened then waits for it.
 procedure CurPageChanged(CurPageID: Integer);
 var
@@ -1376,9 +1248,8 @@ begin
   DeleteUnwantedAtNextSignIn;
 end;
 
-// Uninstalling removes the compromised key's VSTO trust entries and its certificate too: an
-// uninstall is no reason to go on trusting it. And it takes OutlookAI's entries out of the AI apps
-// while the helper and RegisterAI are still on disk (Q246).
+// An uninstall is no reason to go on trusting the compromised key, so its VSTO trust entries and its certificate go here too. And
+// OutlookAI's entries go out of the AI apps while the helper and RegisterAI are still on disk.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
