@@ -35,6 +35,10 @@
     refused and not overwritten: a manifest because nothing else can remove its corpus, a transcript or log
     because its measurement cannot be taken again once the machine has changed. -Force overwrites.
 
+    A file comes in under a name of its own and gets its real one when it is whole, so a copy that breaks off
+    leaves nothing that looks like a result, and a file that appeared here in the meantime is refused too. A
+    name that the guest gives must be a plain file name: with a folder in it the whole copy is refused.
+
 .PARAMETER VMName
     Which guest to copy from: OutlookAI-Indexed, OutlookAI-Unindexed, OutlookAI-Build or OutlookAI-Exchange, or a
     clone. It has no default, because a default would copy from a machine you did not mean.
@@ -88,9 +92,31 @@ $Include = @(Split-CommaList $Include)
 # A manifest is recognised by its name, for the directory it goes to and for the message of a refusal.
 $ManifestPattern = 'corpus-*.jsonl'
 
+# Whether a name is one plain part of a path. With a separator or a drive in it, it would name another folder.
+function Test-PathPart([string] $Name) {
+    return ([bool]$Name.Trim() -and $Name -notmatch '[\\/:\*\?"<>\|]' -and $Name -ne '.' -and $Name -ne '..')
+}
+
+# A file from the guest, under its own name here once it is whole. -Replace lets it take the place of the file
+# that stands there; without it, one that appeared since the check before the copy is refused.
+function Receive-GuestFile {
+    param($Session, [object] $File, [string] $Target, [bool] $Replace)
+    $part = "$Target.$([Guid]::NewGuid().ToString('N')).part"
+    try {
+        Copy-Item -LiteralPath $File.FullName -Destination $part -FromSession $Session -Force -ErrorAction Stop
+        # Half a manifest, or one that is being written, names half of what may be removed from a store.
+        if ($File.Name -like $ManifestPattern -and $File.Sha256 -and (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $File.Sha256) { throw "REFUSED: $($File.Name) changed on the guest while it was copied. Let what writes it finish, and copy again." }
+        if ($Replace) { Move-Item -LiteralPath $part -Destination $Target -Force; return }
+        # Throws when the file is there: two copies can both have seen no file a moment ago.
+        try { [System.IO.File]::Move($part, $Target) }
+        catch { throw "REFUSED: $Target came to be here while $($File.Name) was copied, from another copy at the same time. It was left as it is: copy again, and the two are compared." }
+    }
+    finally { if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force } }
+}
+
 # The guest's name becomes a directory name. With a separator in it the results would land outside the
 # destination or under another name.
-if ($VMName -ne $VMName.Trim() -or $VMName -match '[\\/:\*\?"<>\|]' -or $VMName -eq '.' -or $VMName -eq '..') {
+if ($VMName -ne $VMName.Trim() -or -not (Test-PathPart $VMName)) {
     throw "REFUSED: -VMName '$VMName' is not usable as a directory name. It names the subdirectory this guest's results land in, and a name that is not a single plain path segment would file them somewhere other than where you would look for them. Rename the VM, or pass -Destination and pull one guest at a time."
 }
 
@@ -165,6 +191,9 @@ try {
         return
     }
 
+    $elsewhere = @($files | Where-Object { -not (Test-PathPart $_.Name) })
+    if ($elsewhere.Count -gt 0) { throw "REFUSED: $VMName lists '$($elsewhere[0].Name)', which is no plain file name. Nothing was copied." }
+
     # Made only when there is something for it, so that an empty directory does not suggest results.
     $pulledResults = @($files | Where-Object { $_.Name -notlike $ManifestPattern }).Count -gt 0
     if ($pulledResults) {
@@ -178,7 +207,8 @@ try {
         if ($isManifest) { $targetDir = $Destination } else { $targetDir = $GuestDestination }
         $target = Join-Path $targetDir $f.Name
 
-        if (-not $Force -and (Test-Path -LiteralPath $target)) {
+        $there = Test-Path -LiteralPath $target
+        if (-not $Force -and $there) {
             if (-not $f.Sha256) {
                 throw @"
 REFUSED: $target already exists here, and $($f.Name) could not be hashed on $VMName - so there is
@@ -233,7 +263,7 @@ to keep both.
         $shown = $f.Name
         if (-not $isManifest) { $shown = Join-Path $VMName $f.Name }
         Write-Host ("  {0,-44} {1,10:N0} bytes" -f $shown, $f.Length)
-        Copy-Item -LiteralPath $f.FullName -Destination $target -FromSession $session -Force
+        Receive-GuestFile -Session $session -File $f -Target $target -Replace ($Force -or $there)
     }
 }
 finally {

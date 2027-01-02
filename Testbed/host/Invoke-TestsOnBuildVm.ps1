@@ -117,7 +117,8 @@
     them, because `pwsh -File` hands a list over as one string. One that matches no self-test fails the run.
 
 .PARAMETER ResultsRoot
-    Where run directories go. Default <RepoPath>\.work\build-vm-runs, gitignored.
+    Where run directories go. Default <RepoPath>\.work\build-vm-runs, gitignored. Later runs clear the copies of
+    earlier ones in the default folders only; in another one, Clear-RunCopies.ps1 -RunsRoot does.
 
 .PARAMETER CredentialRepoRoot
     The checkout that holds McpServer\OutlookAI.McpServer.Tests\live-fixtures\vm-credentials.json. Default: the
@@ -1060,7 +1061,7 @@ if (-not $SkipSelfTests) {
 Say "  results   $runDir"
 
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
-$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
+$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo) -Except $runDir
 if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $t0 = Get-Date

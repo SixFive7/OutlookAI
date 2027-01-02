@@ -38,8 +38,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# A task of this name that starts something else is somebody else's, and stays.
+$there = @(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)
+if (@($there | Where-Object { ($_.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -notlike '*Invoke-TestbedIdleSave.*' }).Count -gt 0) {
+    throw "REFUSING: there is a task $TaskName that does not start Invoke-TestbedIdleSave, so it is not this one. Nothing was changed."
+}
+
 if ($Unregister) {
-    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) { Write-Output "There is no task $TaskName."; return }
+    if ($there.Count -eq 0) { Write-Output "There is no task $TaskName."; return }
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
     Write-Output "Removed $TaskName."
     return
@@ -80,8 +86,8 @@ $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -DontStopOnIdleEnd
 
-Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal `
+# -Force puts it in the place of an earlier one in one step, so that a failure leaves that one.
+Register-ScheduledTask -TaskName $TaskName -Force -Action $action -Principal $principal `
     -Trigger $trigger -Settings $settings -Description 'Saves idle OutlookAI testbed VMs so the host reclaims RAM and CPU. Never starts or deletes a VM.' | Out-Null
 
 Write-Output "Registered ${TaskName}: every $IntervalMinutes minutes, as $env:USERNAME at ordinary privilege."

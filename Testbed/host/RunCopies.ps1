@@ -27,7 +27,8 @@
     the commit in about two minutes.
 
     It does so in every checkout that git worktree list names, not only in the run's own. A checkout is used
-    for hours, so its last runs would otherwise stay for good.
+    for hours, so its last runs would otherwise stay for good. Only in those two folders: a -ResultsRoot of
+    somebody's own choosing can hold other things, and Clear-RunCopies.ps1 -RunsRoot takes the runs in it.
 
     A run that still goes is never touched. Every run holds its run.lock open, unshared, from the moment it
     has its folder until it ends, and Windows closes it with the process, however that ends. So a lock that
@@ -44,7 +45,7 @@
     A build tree is a registered git worktree, and somebody may have worked in it. It is left and named when
     it holds a change no commit has, a file git ignores outside the builds' own bin and obj, or a repository
     of its own, and when somebody locked it. A commit that no branch, tag or remote branch holds is first
-    saved in the run's folder, as commit.bundle or released-commit.bundle: a branch that was rebased since
+    saved in the run's folder, as commit.bundle: a branch that was rebased since
     has no other trace of it. Then the files go, and git worktree remove takes that one registration. Never
     git worktree prune, which drops every worktree it cannot find.
 #>
@@ -172,9 +173,10 @@ function Remove-RunTree {
 
 # Whether a run's folder still holds any copy.
 function Test-HasRunCopies([string] $RunDir) {
+    # Put together here and not for each name: every run asks this of every earlier one.
+    $at = (Get-LongPath $RunDir) + '\'
     foreach ($relative in @($RunCopyPaths) + @($RunTreePaths.Keys)) {
-        $path = Get-LongPath (Join-Path $RunDir $relative)
-        if ([System.IO.File]::Exists($path) -or [System.IO.Directory]::Exists($path)) { return $true }
+        if ([System.IO.File]::Exists($at + $relative) -or [System.IO.Directory]::Exists($at + $relative)) { return $true }
     }
     return $false
 }
@@ -272,9 +274,9 @@ function Clear-EarlierRunCopies {
 }
 
 # The folders earlier runs are looked for in: both runners', in every checkout of the repository - or only in
-# -Repo, with -OnlyRepo - and the caller's own -ResultsRoot. One that is reached through a link is not.
+# -Repo, with -OnlyRepo. One that is reached through a link is not.
 function Get-RunRoots {
-    param([string] $Repo, [string] $ResultsRoot = '', [switch] $OnlyRepo, [scriptblock] $Git = $RunCopyGit)
+    param([string] $Repo, [switch] $OnlyRepo, [scriptblock] $Git = $RunCopyGit)
     $checkouts = @([System.IO.Path]::GetFullPath($Repo))
     if (-not $OnlyRepo) {
         $list = & $Git @('-C', $Repo, 'worktree', 'list', '--porcelain')
@@ -285,7 +287,6 @@ function Get-RunRoots {
         if (Test-IsLink (Join-Path $checkout '.work')) { continue }
         $roots += @($RunRoots | ForEach-Object { Join-Path $checkout $_ } | Where-Object { [System.IO.Directory]::Exists($_) -and -not (Test-IsLink $_) })
     }
-    if ($ResultsRoot) { $roots += [System.IO.Path]::GetFullPath($ResultsRoot) }
     return @($roots | Sort-Object -Unique)
 }
 

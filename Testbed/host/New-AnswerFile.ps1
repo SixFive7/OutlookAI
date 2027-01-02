@@ -49,9 +49,9 @@
 
     An ISO that is already there is not replaced without -Replace. A finished build leaves none
     behind, so it belongs to a build that never finished or to a guest whose checkpoints still
-    reference it. Replacing it deletes the old file first, so a build that then fails leaves those
-    checkpoints pointing at nothing. Pass -Replace once nothing references it, or build the new
-    volume somewhere else with -OutDir.
+    reference it, and those then start from another volume than they were taken with. Pass -Replace once
+    nothing references it, or build the new volume somewhere else with -OutDir. The old one is replaced
+    when the new one is whole; a build that fails leaves it as it was, and leaves no filled answer file.
 
 .PARAMETER RepoRoot
     Repository root. Defaults to two levels above this script. Used to find the credential and
@@ -85,7 +85,8 @@
 
 .PARAMETER OutDir
     Where the filled answer file and the ISO go. Defaults to .work/testbed-answer/<VMName>, which is
-    gitignored. A place inside the repository that is not under .work is refused.
+    gitignored. A place inside the repository that is not under .work is refused, and so is one outside
+    it that already holds a folder answer-volume, which this script empties.
 
 .PARAMETER VolumeLabel
     ISO volume label. Uppercase, no spaces, 32 characters or fewer.
@@ -105,8 +106,8 @@
 
 .PARAMETER SelfTest
     Fills the committed template with made-up values, checks the volume it would build with the
-    committed first-logon script, and checks that each thing that is wrong is refused. Reads those two
-    files; no credential, no output, no ISO. Runs on the build VM with every other -SelfTest.
+    committed first-logon script, and checks that each thing that is wrong is refused. No credential; a
+    build that fails, in a temp folder, is all it writes. Runs on the build VM with every other -SelfTest.
 
 .EXAMPLE
     pwsh -File Testbed/host/New-AnswerFile.ps1 -VMName OutlookAI-Indexed
@@ -237,7 +238,7 @@ The output holds the guest password in clear text.
 
 function Invoke-SelfTest {
     Start-SelfTest
-    Write-Host "New-AnswerFile.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The committed template and first-logon script, synthetic values: no credential, nothing written."
+    Write-Host "New-AnswerFile.ps1 -SelfTest under PowerShell $($PSVersionTable.PSVersion). The committed template and first-logon script, synthetic values: no credential, and a temp folder is all it writes in."
     $guestDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'guest'
     $template = [System.IO.File]::ReadAllText((Join-Path $guestDir 'autounattend.template.xml'))
     $firstLogon = [System.IO.File]::ReadAllText((Join-Path $guestDir 'Complete-FirstLogon.ps1'))
@@ -271,9 +272,53 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'the repository itself and any other folder in it are refused' @($true, $true) @((Get-OutputRefusal 'C:\src\repo' 'C:\src\repo').Contains('outside gitignored scratch'), (Get-OutputRefusal 'C:\src\repo\Docs' 'C:\src\repo').Contains('outside gitignored scratch'))
     Assert-SelfTestEqual 'so is one whose name only starts with .work: git does not ignore it' $true (Get-OutputRefusal 'C:\src\repo\.workfoo' 'C:\src\repo').Contains('outside gitignored scratch')
     Assert-SelfTestEqual 'a folder beside the repository whose name starts with the repository''s is outside it' '' (Get-OutputRefusal 'C:\src\repo-answers' 'C:\src\repo')
+    $taken = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-out-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path (Join-Path $taken 'source'))
+    [void](New-Item -ItemType Directory -Path (Join-Path $taken '.work\source'))
+    try {
+        Assert-SelfTestEqual 'a build may not empty a folder that was there, outside .work; one in .work, or that is not there yet, it may' 'True||' "$((Get-BuildFolderRefusal $taken @('stage', 'source')).Contains("already holds 'source'"))|$(Get-BuildFolderRefusal (Join-Path $taken '.work') @('source'))|$(Get-BuildFolderRefusal $taken @('stage'))"
+    }
+    finally { Remove-Item -LiteralPath $taken -Recurse -Force }
     Assert-SelfTestEqual 'Testbed/ is refused, wherever it stands' $true (Get-OutputRefusal 'C:\elsewhere\Testbed\x' 'C:\src\repo').Contains('under Testbed/')
 
+    Write-Host '== a build that fails =='
+    $buildRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-answer-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $buildRoot)
+    try {
+        $image = Join-Path $buildRoot 'x-unattend.iso'
+        $stage = Join-Path $buildRoot 'answer-volume'
+        [System.IO.File]::WriteAllText($image, 'the one before')
+        # where.exe stands for an oscdimg that fails: it takes these arguments for names to look for and finds none.
+        foreach ($broken in @("$env:SystemRoot\System32\where.exe", (Join-Path $buildRoot 'no-such.exe'))) {
+            $failed = ''
+            try { [void](New-AnswerImage -Staging $stage -Filled $filled -FirstLogonScriptPath (Join-Path $guestDir 'Complete-FirstLogon.ps1') -IsoPath $image -Label 'UNATTEND' -Builder 'Oscdimg' -OscdimgPath $broken) } catch { $failed = $_.Exception.Message }
+            Assert-SelfTestEqual "with $(Split-Path -Leaf $broken): it throws, the ISO that was there is as it was, and the filled answer file is gone" 'True|the one before|False|False' "$($failed -match 'oscdimg')|$([System.IO.File]::ReadAllText($image))|$(Test-Path -LiteralPath $stage)|$(Test-Path -LiteralPath "$image.part")"
+        }
+    }
+    finally { Remove-Item -LiteralPath $buildRoot -Recurse -Force }
+
     return (Complete-SelfTest)
+}
+
+# Lays the filled answer file beside the first-logon script in $Staging and builds the ISO from that folder.
+# Returns what built it. The folder holds the password in clear text, so it goes whatever happens, unless -Keep.
+# The ISO is built under another name, so the one that is there stays until the new one is whole.
+function New-AnswerImage {
+    param([string] $Staging, [string] $Filled, [string] $FirstLogonScriptPath, [string] $IsoPath, [string] $Label, [string] $Builder, [string] $OscdimgPath, [switch] $Keep)
+    if (Test-Path -LiteralPath $Staging) { Remove-Item -LiteralPath $Staging -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $Staging | Out-Null
+    try {
+        # UTF-8 with a byte order mark, as Windows System Image Manager writes it and Setup accepts it.
+        [System.IO.File]::WriteAllText((Join-Path $Staging 'autounattend.xml'), $Filled, (New-Object System.Text.UTF8Encoding($true)))
+        Copy-Item -LiteralPath $FirstLogonScriptPath -Destination (Join-Path $Staging 'Complete-FirstLogon.ps1') -Force
+        $used = New-DiscImage -SourceDir $Staging -IsoPath "$IsoPath.part" -Label $Label -Builder $Builder -OscdimgPath $OscdimgPath
+        Move-Item -LiteralPath "$IsoPath.part" -Destination $IsoPath -Force
+        return $used
+    }
+    finally {
+        if (Test-Path -LiteralPath "$IsoPath.part") { Remove-Item -LiteralPath "$IsoPath.part" -Force }
+        if (-not $Keep) { Remove-Item -LiteralPath $Staging -Recurse -Force }
+    }
 }
 
 # The helpers the scripts share: the self-test's assertions, and Invoke-NativeCommand, through which
@@ -333,19 +378,19 @@ foreach ($required in @($TemplatePath, $FirstLogonScriptPath)) {
 $outFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir).TrimEnd('\')
 $repoFull = (Resolve-Path -LiteralPath $RepoRoot).ProviderPath.TrimEnd('\')
 $refusal = Get-OutputRefusal -OutFull $outFull -RepoFull $repoFull
+if (-not $refusal) { $refusal = Get-BuildFolderRefusal $outFull @('answer-volume') }
 if ($refusal) { throw $refusal }
 
-# Asked before the credential is read or anything is written: replacing the ISO deletes it first.
-$existingIso = Join-Path $outFull ($VMName + '-unattend.iso')
-if ((Test-Path -LiteralPath $existingIso) -and -not $Replace) {
+# Asked before the credential is read or anything is written.
+$isoPath = Join-Path $outFull ($VMName + '-unattend.iso')
+if ((Test-Path -LiteralPath $isoPath) -and -not $Replace) {
     throw @"
 Refusing to replace the answer ISO that is already at:
-    $existingIso
+    $isoPath
 
 A finished build leaves no answer ISO behind - Testbed/host/New-TestbedVm.ps1 -CompleteInstall
 deletes it - so this one belongs to a build that never finished, or to a guest whose checkpoints
-still reference it. Replacing it deletes it first, and a build that then failed would leave those
-checkpoints pointing at nothing.
+still reference it.
 
   * Once no VM and no checkpoint references it - the guest it belongs to has been deleted -
     run this again with -Replace.
@@ -397,30 +442,10 @@ if ($volumeProblems.Count -gt 0) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Stage the volume contents.
+# Stage the volume's contents and build the ISO.
 # ---------------------------------------------------------------------------------------------
 $staging = Join-Path $outFull 'answer-volume'
-if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $staging | Out-Null
-
-# UTF-8 with a byte order mark, as Windows System Image Manager writes it and Setup accepts it.
-$answerPath = Join-Path $staging 'autounattend.xml'
-$utf8Bom = New-Object System.Text.UTF8Encoding($true)
-[System.IO.File]::WriteAllText($answerPath, $filled, $utf8Bom)
-
-Copy-Item -LiteralPath $FirstLogonScriptPath -Destination (Join-Path $staging 'Complete-FirstLogon.ps1') -Force
-
-# ---------------------------------------------------------------------------------------------
-# Build the ISO.
-# ---------------------------------------------------------------------------------------------
-$isoPath = Join-Path $outFull ($VMName + '-unattend.iso')
-if (Test-Path -LiteralPath $isoPath) { Remove-Item -LiteralPath $isoPath -Force }
-
-$builderUsed = New-DiscImage -SourceDir $staging -IsoPath $isoPath -Label $VolumeLabel -Builder $IsoBuilder -OscdimgPath $OscdimgPath
-
-if (-not $KeepStaging) {
-    Remove-Item -LiteralPath $staging -Recurse -Force
-}
+$builderUsed = New-AnswerImage -Staging $staging -Filled $filled -FirstLogonScriptPath $FirstLogonScriptPath -IsoPath $isoPath -Label $VolumeLabel -Builder $IsoBuilder -OscdimgPath $OscdimgPath -Keep:$KeepStaging
 
 # ---------------------------------------------------------------------------------------------
 # The report. It names the user, because a wrong account looks the same as a wrong password, and

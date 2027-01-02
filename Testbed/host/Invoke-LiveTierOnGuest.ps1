@@ -281,7 +281,8 @@
     How long the suite may run on the guest before it is ended (RUN, above). Default 120.
 
 .PARAMETER ResultsRoot
-    The folder the run's own folder is made in. Default <RepoPath>\.work\guest-live-runs, which git ignores.
+    The folder the run's own folder is made in. Default <RepoPath>\.work\guest-live-runs, which git ignores. Later
+    runs clear the copies of earlier ones in the default folders only; in another one, Clear-RunCopies.ps1 -RunsRoot does.
 
 .PARAMETER SdkInstallerPath
     The .NET SDK installer to stage. Default the one the testbed's media list names, under .work\media of the main
@@ -1809,7 +1810,7 @@ if ($dirtyCount -gt 0) { Say "  NOTE      $dirtyCount uncommitted change(s) in $
 Say "  filter    $runFilter"
 Say "  results   $runDir"
 # The copies earlier runs left, in every checkout of the repository, before this one makes its own.
-$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir
+$earlierCopies = Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo) -Except $runDir
 if ($earlierCopies.Runs.Count -gt 0) { Say "disk: $(Format-DiskSize $earlierCopies.Bytes) of copies freed from $($earlierCopies.Runs.Count) earlier run(s), of any checkout of the repository" }
 
 $timings = [ordered]@{}

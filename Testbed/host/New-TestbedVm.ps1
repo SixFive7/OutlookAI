@@ -9,7 +9,7 @@
 
 .DESCRIPTION
     The values below are defaults that work, each with its reason. Override any of them. What the VM
-    really got is written to -SpecOut, and that file is the record: keep a copy off this PC.
+    really got is written to <Name>.spec.json beside it, and that file is the record: keep a copy off this PC.
 
     * Generation 2: UEFI, which a current Windows 11 ISO expects.
     * Secure Boot and the vTPM on: Windows 11 asks for both, and a guest built with those checks
@@ -49,8 +49,9 @@
         pwsh -File Testbed/host/New-TestbedVm.ps1 -Name <name> -CompleteInstall -Execute
 
     which does this, in this order, and refuses at the first thing that is not so:
-      1. waits for C:\Windows\Setup\first-logon.log on the guest to end in its DONE line. The answer
-         volume is needed until then, because Complete-FirstLogon.ps1 runs from it. A run that
+      1. reads the VM's record, and stops at a VM this script did not make or a disc it was not made
+         with. Then it waits for C:\Windows\Setup\first-logon.log on the guest to end in its DONE line.
+         The answer volume is needed until then, because Complete-FirstLogon.ps1 runs from it. A run that
          reported failures, or never found the script, keeps both discs for the re-run and stops here;
       2. ejects every disc and reads the drives back empty;
       3. takes CP-01-WIN-CLEAN, and reads it back holding no disc;
@@ -102,8 +103,8 @@
     The Hyper-V switch to connect it to. Without it the network adapter stays disconnected.
 
 .PARAMETER SpecOut
-    Where to write the record of what was created. Defaults beside the VM's folders:
-    <ProjectPath>\<Name>\<Name>.spec.json.
+    Where to write a second copy of the record of what was created. The record itself goes beside the VM's
+    folders, <ProjectPath>\<Name>\<Name>.spec.json: -CompleteInstall finishes only a VM that has it there.
 
 .PARAMETER Execute
     Without it, the script prints the plan and creates nothing.
@@ -191,17 +192,6 @@ $FirstLogonLogPath = 'C:\Windows\Setup\first-logon.log'
 # Decisions. No Hyper-V, no guest, no credential, no output.
 # =============================================================================================
 
-# Where a testbed VM's files go: a folder of its own in the project folder, named after it. Through
-# System.IO.Path, because Join-Path under Windows PowerShell 5.1 asks the drive to exist.
-function Get-TestbedVmLayout {
-    param([string] $ProjectPath, [string] $Name)
-    $folder = [System.IO.Path]::Combine($ProjectPath, $Name)
-    return [pscustomobject]@{
-        Folder  = $folder
-        VhdPath = [System.IO.Path]::Combine($folder, 'Virtual Hard Disks', "$Name.vhdx")
-        Spec    = [System.IO.Path]::Combine($folder, "$Name.spec.json")
-    }
-}
 
 # The folder the testbed's VMs share, from the folders Hyper-V keeps them in: Path, and Refusal ''.
 # Or Path '' and why it cannot be told: no testbed VM yet, or two that disagree.
@@ -290,9 +280,21 @@ function Find-DiscReference {
     }
 }
 
+# Why -CompleteInstall may not touch this VM, or '' when it may: only a VM whose record stands beside it, and
+# only while its drives hold no disc but the ones that record names. Every disc in them is ejected later.
+function Get-CompletionRefusal {
+    param([object] $Spec, [object[]] $Held, [string] $Name)
+
+    if ($null -eq $Spec) { return "'$Name' has no $Name.spec.json in its folder, so this script did not make it. -CompleteInstall finishes only what this script made; another VM's discs are not its to eject." }
+    foreach ($drive in @($Held | Where-Object { $_ })) {
+        $own = @(@([string]$Spec.isoPath, [string]$Spec.answerIsoPath) | Where-Object { @(Find-DiscReference -Path $_ -References @($drive)).Count -gt 0 })
+        if ($own.Count -eq 0) { return "a drive of '$Name' holds $($drive.Path), which is not a disc it was made with. Take it out, or put it back after this." }
+    }
+    return ''
+}
+
 function Invoke-SelfTest {
     Start-SelfTest
-
 
     Write-Host 'New-TestbedVm -CompleteInstall self-test. No VM, no guest, no credential.'
     Write-Host ''
@@ -365,6 +367,28 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'no references at all is none, and does not throw' 0 @(Find-DiscReference -Path $answer -References $null).Count
 
     Write-Host ''
+    Write-Host '== which VM may be finished, and which discs are its own =='
+    $windows = 'C:\media\windows.iso'
+    $made = [pscustomobject]@{ name = 'OutlookAI-Indexed'; isoPath = $windows; answerIsoPath = $answer; unattended = $true }
+    $inDrive = @([pscustomobject]@{ Path = $windows.ToUpperInvariant() }, [pscustomobject]@{ Path = $answer })
+    Assert-SelfTestEqual 'one this script made, with the discs it was given in its drives' '' (Get-CompletionRefusal -Spec $made -Held $inDrive -Name 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'so is one whose drives are empty' '' (Get-CompletionRefusal -Spec $made -Held @() -Name 'OutlookAI-Indexed')
+    Assert-SelfTestEqual 'one without a record is refused, whatever it is called' $true (Get-CompletionRefusal -Spec $null -Held @() -Name 'Work').Contains('another VM''s discs')
+    Assert-SelfTestEqual 'and so is a disc it was not made with' $true (Get-CompletionRefusal -Spec $made -Held @($inDrive[0], [pscustomobject]@{ Path = 'D:\work\backup.iso' }) -Name 'OutlookAI-Indexed').Contains('D:\work\backup.iso')
+    $interactive = [pscustomobject]@{ name = 'OutlookAI-Indexed'; isoPath = $windows; answerIsoPath = ''; unattended = $false }
+    Assert-SelfTestEqual 'an interactive install had the Windows disc alone' '|True' "$(Get-CompletionRefusal -Spec $interactive -Held @($inDrive[0]) -Name 'OutlookAI-Indexed')|$((Get-CompletionRefusal -Spec $interactive -Held $inDrive -Name 'OutlookAI-Indexed').Contains('not a disc it was made with'))"
+    $specFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('oai-spec-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $specFolder)
+    try {
+        Assert-SelfTestEqual 'a folder without a record has none' $true ($null -eq (Get-TestbedVmSpec -VmFolder $specFolder -Name 'OutlookAI-Indexed') -and $null -eq (Get-TestbedVmSpec -VmFolder '' -Name 'OutlookAI-Indexed'))
+        [System.IO.File]::WriteAllText((Join-Path $specFolder 'OutlookAI-Indexed.spec.json'), ($made | ConvertTo-Json))
+        [System.IO.File]::WriteAllText((Join-Path $specFolder 'Work.spec.json'), ($made | ConvertTo-Json))
+        Assert-SelfTestEqual 'the record beside a VM is read' $windows ([string](Get-TestbedVmSpec -VmFolder $specFolder -Name 'OutlookAI-Indexed').isoPath)
+        Assert-SelfTestEqual 'and one that names another VM is not this one''s' $true ($null -eq (Get-TestbedVmSpec -VmFolder $specFolder -Name 'Work'))
+    }
+    finally { Remove-Item -LiteralPath $specFolder -Recurse -Force }
+
+    Write-Host ''
     Write-Host '== where a new VM goes =='
     $layout = Get-TestbedVmLayout -ProjectPath 'X:\VMs\OutlookAI' -Name 'OutlookAI-Spare'
     Assert-SelfTestEqual 'a folder of its own in the project folder, named after it' 'X:\VMs\OutlookAI\OutlookAI-Spare' $layout.Folder
@@ -378,6 +402,10 @@ function Invoke-SelfTest {
     $commandNames = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
     Assert-SelfTestEqual 'it never asks the host for its default folders' $false ($commandNames -contains 'Get-VMHost')
     $own = [System.IO.File]::ReadAllText($PSCommandPath)
+    $mainText = $own.Substring($own.LastIndexOf('exit (Invoke-SelfTest)'))
+    Assert-SelfTestEqual 'an unattended install waits for its first logon whether or not the disc is still in, and that stands before the eject' $true ($mainText.Contains('if (-not $vmSpec.unattended)') -and $mainText.IndexOf('if (-not $vmSpec.unattended)') -lt $mainText.IndexOf('Set-VMDvdDrive'))
+    Assert-SelfTestEqual 'every list of checkpoints is whole, or the script stops: a disc is deleted on what they hold' 3 ([regex]::Matches($mainText, 'Get-VMSnapshot -VM(Name)? [^\r\n]*-ErrorAction Stop').Count)
+    Assert-SelfTestEqual 'the record goes beside the VM, where -CompleteInstall looks, whatever -SpecOut says' $true $mainText.Contains('@(@($layout.Spec, $SpecOut) | Select-Object -Unique)')
     Assert-SelfTestEqual 'New-VM is given the project folder, and the checkpoints and smart paging go in the VM''s own folder' $true ($own.Contains('Path               = $ProjectPath') -and $own.Contains('-SnapshotFileLocation $layout.Folder -SmartPagingFilePath $layout.Folder'))
 
     Write-Host ''
@@ -391,8 +419,9 @@ function Invoke-SelfTest {
     return (Complete-SelfTest)
 }
 
-# The helpers the scripts share: the self-test's assertions.
+# The helpers the scripts share: the self-test's assertions, and a testbed VM's folders and its record.
 . (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+. (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
 if ($PSCmdlet.ParameterSetName -eq 'SelfTest') { exit (Invoke-SelfTest) }
 
@@ -421,7 +450,11 @@ if ($PSCmdlet.ParameterSetName -eq 'CompleteInstall') {
     foreach ($drive in $held) { Write-Host ("  disc in {0}:{1}   {2}" -f $drive.ControllerNumber, $drive.ControllerLocation, $drive.Path) }
     if ($held.Count -eq 0) { Write-Host '  no disc in any DVD drive' }
 
-    $firstCheckpoint = @(Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $FirstCheckpointName })
+    $vmSpec = Get-TestbedVmSpec -VmFolder ([string]$vm.Path) -Name $Name
+    $refusal = Get-CompletionRefusal -Spec $vmSpec -Held $held -Name $Name
+    if ($refusal) { throw "REFUSING: $refusal Nothing has been ejected, checkpointed or deleted." }
+
+    $firstCheckpoint = @(Get-VMSnapshot -VM $vm -ErrorAction Stop | Where-Object { $_.Name -eq $FirstCheckpointName })
     $checkpointed = $false
     if ($firstCheckpoint.Count -gt 0) {
         $checkpointDiscs = @($firstCheckpoint | ForEach-Object { Get-VMDvdDrive -VMSnapshot $_ } | Where-Object { $_.Path })
@@ -462,9 +495,8 @@ replaced. A new build runs -CompleteInstall before its first checkpoint, and nev
             throw "REFUSING: '$Name' is $($vm.State), not Running. Its first logon has to have happened, and its log is read over PowerShell Direct. Start it; if the idle-saver saved it, Testbed/host/Set-TestbedLease.ps1 keeps it awake while this runs."
         }
 
-        $answerAttached = @($held | Where-Object { Test-IsAnswerIsoFor -Path $_.Path -VMName $Name }).Count -gt 0
-        if (-not $answerAttached) {
-            Write-Host '  no answer volume in either drive, so there is no first-logon run to wait for (an interactive install, or a disc already ejected)'
+        if (-not $vmSpec.unattended) {
+            Write-Host '  made without an answer volume, so there is no first-logon run to wait for'
         }
         else {
             $credential = & (Join-Path $PSScriptRoot 'Get-GuestCredential.ps1') -RepoRoot $RepoRoot -VMName $Name
@@ -538,7 +570,7 @@ replaced. A new build runs -CompleteInstall before its first checkpoint, and nev
             $firstCheckpoint = @()
             $checkpointDeadline = (Get-Date).AddSeconds(60)
             while ($true) {
-                $firstCheckpoint = @(Get-VMSnapshot -VMName $Name | Where-Object { $_.Name -eq $FirstCheckpointName })
+                $firstCheckpoint = @(Get-VMSnapshot -VMName $Name -ErrorAction Stop | Where-Object { $_.Name -eq $FirstCheckpointName })
                 if ($firstCheckpoint.Count -ge 1 -or (Get-Date) -ge $checkpointDeadline) { break }
                 Start-Sleep -Seconds 2
             }
@@ -566,7 +598,8 @@ replaced. A new build runs -CompleteInstall before its first checkpoint, and nev
         foreach ($drive in @(Get-VMDvdDrive -VM $other | Where-Object { $_.Path })) {
             $references += [pscustomobject]@{ Where = "VM '$($other.Name)', its current configuration"; Path = [string]$drive.Path }
         }
-        foreach ($checkpoint in @(Get-VMSnapshot -VM $other -ErrorAction SilentlyContinue)) {
+        # A list that could not be read whole stops this: the ISO is deleted because no checkpoint needs it.
+        foreach ($checkpoint in @(Get-VMSnapshot -VM $other -ErrorAction Stop)) {
             foreach ($drive in @(Get-VMDvdDrive -VMSnapshot $checkpoint | Where-Object { $_.Path })) {
                 $references += [pscustomobject]@{ Where = "VM '$($other.Name)', checkpoint '$($checkpoint.Name)'"; Path = [string]$drive.Path }
             }
@@ -581,7 +614,7 @@ replaced. A new build runs -CompleteInstall before its first checkpoint, and nev
     }
 
     $companions = @()
-    $buildLog = [System.IO.Path]::ChangeExtension($answerIso, '.oscdimg.log')
+    $buildLog = "$answerIso.oscdimg.log"
     if (Test-Path -LiteralPath $buildLog) { $companions += $buildLog }
     $staging = Join-Path (Split-Path -Parent $answerIso) 'answer-volume'
     if (Test-Path -LiteralPath (Join-Path $staging 'autounattend.xml')) { $companions += $staging }
@@ -611,6 +644,9 @@ if (-not $ProjectPath) {
 $layout = Get-TestbedVmLayout -ProjectPath $ProjectPath -Name $Name
 $VhdPath = $layout.VhdPath
 if (-not $SpecOut) { $SpecOut = $layout.Spec }
+if ($AnswerIsoPath -and -not (Test-IsAnswerIsoFor -Path $AnswerIsoPath -VMName $Name)) {
+    throw "-AnswerIsoPath '$AnswerIsoPath' is not named '$Name-unattend.iso', the name New-AnswerFile.ps1 gives this VM's answer volume. It may be another guest's, and -CompleteInstall would not delete it."
+}
 
 $spec = [ordered]@{
     createdUtc         = (Get-Date).ToUniversalTime().ToString('o')
@@ -663,6 +699,8 @@ if ($AnswerIsoPath -and -not (Test-Path -LiteralPath $AnswerIsoPath)) {
 # drive by its path. A relative one would be found in no drive, and stop this with the VM half built.
 $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
 if ($AnswerIsoPath) { $AnswerIsoPath = (Resolve-Path -LiteralPath $AnswerIsoPath).ProviderPath }
+$spec['isoPath'] = $IsoPath
+$spec['answerIsoPath'] = $AnswerIsoPath
 # Every VM is asked for, not this one: a question that fails must stop this, never read as "the name is free".
 if (@(Get-VM -ErrorAction Stop | Where-Object { $_.Name -eq $Name }).Count -gt 0) { throw "A VM named '$Name' already exists. Refusing to touch it." }
 if (Test-Path -LiteralPath $layout.Folder) { throw "'$($layout.Folder)' exists already. A new VM gets a folder of its own; refusing to write into this one." }
@@ -729,7 +767,8 @@ if (-not $SwitchName) {
     Write-Host 'Network adapter left DISCONNECTED, and it stays so: what the guest needs is staged on this host (Testbed/MEDIA.md).'
 }
 
-$spec | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $SpecOut -Encoding UTF8
+# Beside the VM, where -CompleteInstall looks for it, and where -SpecOut asks for a copy.
+foreach ($file in @(@($layout.Spec, $SpecOut) | Select-Object -Unique)) { $spec | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $file -Encoding UTF8 }
 
 Write-Host ''
 Write-Host "Created '$Name'. Spec recorded at $SpecOut - keep a copy off this machine."

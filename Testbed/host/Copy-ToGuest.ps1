@@ -18,15 +18,16 @@
     clone. It has no default, because a default would copy to a machine you did not mean.
 
 .PARAMETER Path
-    One file on this PC, or several with a comma between them.
+    One file on this PC, or several with a comma between them. A value that names a file as it stands is that
+    file, comma and all.
 
 .PARAMETER Destination
     Path on the guest: the file's own path for one file, a directory for several. A directory that is not there
     is made.
 
 .PARAMETER Session
-    An open session into that guest. The script uses it and leaves it open. Without it the script opens one of
-    its own and closes it.
+    An open session into that guest. The script uses it and leaves it open, and refuses one into another VM.
+    Without it the script opens one of its own and closes it.
 
 .EXAMPLE
     pwsh -File Testbed/host/Copy-ToGuest.ps1 -VMName OutlookAI-Indexed -Path .work/testbed-payload/McpServer.zip -Destination C:\OutlookAI-Q5\McpServer.zip
@@ -49,8 +50,18 @@ $ErrorActionPreference = 'Stop'
 # Opens the session to the guest, and opens it again when that fails.
 . (Join-Path $PSScriptRoot 'TestbedPool.ps1')
 
+# Refuses a session into another VM than the one that is named: the files would go there, over whatever it has
+# under these names, and the last line would name this one.
+function Assert-SessionOf([string] $SessionVmId, [string] $Name) {
+    $id = Get-TestbedVmId $Name
+    if ($SessionVmId -ne $id) { throw "REFUSED: -Session is into the VM with the id '$SessionVmId', and $Name is '$id'. Nothing was copied." }
+}
+if ($null -ne $Session) { Assert-SessionOf ([string]$Session.VMId) $VMName }
+
+# `pwsh -File` hands a list over as one value, and a folder's or a file's own name may hold a comma.
+$named = @($Path | ForEach-Object { if (Test-Path -LiteralPath $_) { $_ } else { Split-CommaList $_ } })
 $resolved = @()
-foreach ($p in (Split-CommaList $Path)) {
+foreach ($p in $named) {
     $item = Resolve-Path -LiteralPath $p -ErrorAction SilentlyContinue
     if (-not $item) { throw "Not found on the host: $p" }
     $resolved += $item.Path

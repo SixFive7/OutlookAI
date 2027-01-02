@@ -31,16 +31,11 @@
 
 .PARAMETER OutDir
     Where the two zips land. Default: .work/testbed-payload under the repository root, which git ignores.
+    The script empties its folder staging, so one outside .work that already holds that is refused.
 
 .PARAMETER Configuration
     Release by default. Measure nothing with a Debug payload.
 
-.PARAMETER Framework
-    The target framework to publish for: this repository's own. host/Invoke-LiveTierOnGuest.ps1 -ReleasedServer
-    names an older one when it publishes a released version, whose projects target it.
-
-.PARAMETER Only
-    One of the two payloads: McpServer or Tools. Both without it.
 
 .PARAMETER SkipBuild
     Zip what an earlier run staged, without publishing again.
@@ -77,6 +72,8 @@ $payloads = @(
 )
 
 $staging = Join-Path $OutDir 'staging'
+$refusal = Get-BuildFolderRefusal $OutDir @('staging')
+if ($refusal -and -not $SkipBuild) { throw "REFUSING: $refusal" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 foreach ($p in $payloads) {

@@ -507,6 +507,59 @@ function Invoke-SelfTest([string] $ScriptPath) {
         # ps51-native-stderr-ok: a script of this repository, not a program
         try { & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName 'none' -Include '*.trx,console.txt' -Destination $flat -RepoRoot $stopScratch 3>&1 | ForEach-Object { $copySaid += [string]$_ } } catch { $copySaid += 'threw' }
         Assert-SelfTestTrue 'and Copy-FromGuest.ps1 a list of patterns' ($copySaid[-1] -eq 'threw' -and @($copySaid | Where-Object { $_.Trim() -eq 'console.txt' }).Count -eq 1)
+
+        # Both scripts whole, on a guest that is stood in for. A session into another VM, and a file whose name holds a comma.
+        $signIn = Join-Path $stopScratch 'sign-in'
+        [void](New-Item -ItemType Directory -Force -Path $signIn)
+        $toGuest = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Copy-ToGuest.ps1'), [ref] $null, [ref] $null)
+        $sessionCheck = $toGuest.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-SessionOf' }, $false)
+        $copied = @{ To = @(); Into = '' }
+        & {
+            function Get-TestbedVmId([string] $Name) { return 'id-of-B' }
+            if ($sessionCheck) { . ([scriptblock]::Create($sessionCheck.Extent.Text)) } else { function Assert-SessionOf { } }
+            Assert-SelfTestThrows 'Copy-ToGuest.ps1 refuses a session into another VM than it names' { Assert-SessionOf 'id-of-A' 'B' } 'Nothing was copied'
+            Assert-SessionOf 'id-of-B' 'B'
+        }
+        $toText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Copy-ToGuest.ps1'))
+        Assert-SelfTestTrue 'before it makes a folder or copies a file' ($toText.Contains('Assert-SessionOf ([string]$Session.VMId) $VMName') -and $toText.IndexOf('Assert-SessionOf ([string]$Session.VMId) $VMName') -lt $toText.IndexOf('New-Item -ItemType Directory -Force -Path $d'))
+        & {
+            function New-PSSession { param($VMName, $VMId, $Credential, $ErrorAction) }
+            function Remove-PSSession { param($Session, $ErrorAction) }
+            function Invoke-Command { param($Session, [scriptblock] $ScriptBlock, $ArgumentList, $ErrorAction) return $copied.Listed }
+            function Copy-Item { param($LiteralPath, $Destination, $ToSession, $FromSession, [switch] $Force, $ErrorAction) $copied.To += [string]$LiteralPath; if ($copied.Act) { & $copied.Act $Destination } }
+            $both = Join-Path $signIn 'one,two.zip'
+            [System.IO.File]::WriteAllText($both, 'x')
+            [System.IO.File]::WriteAllText((Join-Path $signIn 'three.zip'), 'x')
+            # The sign-in, for the scripts to read: made-up, in the scratch folder alone.
+            $repoScratch = Join-Path $signIn 'repo'
+            $fixtures = Join-Path $repoScratch 'McpServer\OutlookAI.McpServer.Tests\live-fixtures'
+            [void](New-Item -ItemType Directory -Force -Path $fixtures)
+            [System.IO.File]::WriteAllText((Join-Path $fixtures 'vm-credentials.json'), (@{ username = 'someone'; password = 'made-up'; vmName = '' } | ConvertTo-Json))
+            # ps51-native-stderr-ok: a script of this repository, not a program
+            & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName 'none' -Path $both, (Join-Path $signIn 'three.zip') -Destination 'C:\x' -RepoRoot $repoScratch 6>$null
+            Assert-SelfTestEqual 'Copy-ToGuest.ps1 takes a file whose name holds a comma as the one file it is' 'one,two.zip|three.zip' (@($copied.To | ForEach-Object { Split-Path -Leaf $_ }) -join '|')
+
+            # What comes back from a guest: a name with a folder in it, a file that appears meanwhile, a copy that breaks off.
+            $came = Join-Path $signIn 'came'
+            $sha = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::ASCII.GetBytes('whole'))).Replace('-', '')
+            $fetch = {
+                param([string] $Name, [string] $Hash, [scriptblock] $Act)
+                $copied.Listed = @([pscustomobject]@{ FullName = "C:\x\$Name"; Name = $Name; Length = 5; Sha256 = $Hash; InUse = $false; LeftOut = '' })
+                $copied.Act = $Act
+                # ps51-native-stderr-ok: a script of this repository, not a program
+                try { & (Join-Path $PSScriptRoot 'Copy-FromGuest.ps1') -VMName 'none' -Destination $came -RepoRoot $repoScratch 6>$null; return 'done' } catch { return $_.Exception.Message }
+            }
+            $left = { return (@(Get-ChildItem -LiteralPath $signIn -Recurse -File | Where-Object { $_.FullName -notlike "$repoScratch*" -and $_.Extension -ne '.zip' } | ForEach-Object { "$($_.Name)=$([System.IO.File]::ReadAllText($_.FullName))" }) -join ', ') }
+            foreach ($name in @('..\corpus-out.jsonl', '..\..\out.log', 'out.log:stream', '..')) {
+                Assert-SelfTestEqual "a guest's file called '$name' is refused, and nothing is written anywhere" 'True|' "$((& $fetch $name $sha { param($to) [System.IO.File]::WriteAllText($to, 'whole') }).Contains('no plain file name'))|$(& $left)"
+            }
+            Assert-SelfTestEqual 'a copy that breaks off leaves no file under any name' 'broke off|' "$(& $fetch 'corpus-x.jsonl' $sha { param($to) [System.IO.File]::WriteAllText($to, 'who'); throw 'broke off' })|$(& $left)"
+            Assert-SelfTestEqual 'nor does a manifest that is not the one that was hashed' 'True|' "$((& $fetch 'corpus-x.jsonl' $sha { param($to) [System.IO.File]::WriteAllText($to, 'who') }).Contains('changed on the guest'))|$(& $left)"
+            $said = & $fetch 'corpus-x.jsonl' $sha { param($to) [System.IO.File]::WriteAllText($to, 'whole'); [System.IO.File]::WriteAllText((Join-Path $came 'corpus-x.jsonl'), 'the other guest''s') }
+            Assert-SelfTestEqual 'a manifest that another copy put there meanwhile stays, and this one says so' "True|corpus-x.jsonl=the other guest's" "$($said.Contains('from another copy at the same time'))|$(& $left)"
+            Remove-Item -LiteralPath (Join-Path $came 'corpus-x.jsonl')
+            Assert-SelfTestEqual 'a whole one lands under its own name, and again over itself' 'done|done|corpus-x.jsonl=whole' "$(& $fetch 'corpus-x.jsonl' $sha { param($to) [System.IO.File]::WriteAllText($to, 'whole') })|$(& $fetch 'corpus-x.jsonl' $sha { param($to) [System.IO.File]::WriteAllText($to, 'whole') })|$(& $left)"
+        }
     }
     finally {
         foreach ($stream in $open) { $stream.Dispose() }
@@ -965,6 +1018,8 @@ STACK      the faulting thread
     }
     Assert-SelfTestEqual 'Register-InteractiveTask.ps1 has the task from its look at it to the end of its wait' 'in order' (& $inOrder $taskText @('$turn = Enter-TaskTurn $TaskName 30', '$existing = Get-ScheduledTask -TaskName $TaskName', 'Register-ScheduledTask -TaskName $TaskName', 'Start-ScheduledTask -TaskName $TaskName', 'while ($waited.Elapsed.TotalSeconds -lt $TimeoutSeconds)', 'finally { $turn.ReleaseMutex()', '$code = Read-TaskExit $exitPath'))
     Assert-SelfTestTrue 'Register-InteractiveTask.ps1 says that a task reached its limit in the words this looks for' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Register-InteractiveTask.ps1')).Contains('No exit.txt after $TimeoutSeconds s') -and $runCode.Contains("`$pastLimit = (`$o -match 'No exit\.txt after \d+ s')"))
+    $stager = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\host\Publish-LiveTierPayload.ps1'))
+    Assert-SelfTestTrue 'Publish-LiveTierPayload.ps1 checks the feed it sends: one that is used again is unpacked again before the check' ($stager.Contains('::ExtractToDirectory($nugetZip, $feedDir)') -and $stager.IndexOf('::ExtractToDirectory($nugetZip, $feedDir)') -lt $stager.IndexOf('== Feed check =='))
     Assert-SelfTestTrue 'Publish-LiveTierPayload.ps1 archives the commit it says, not its name once more, which can have moved' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\host\Publish-LiveTierPayload.ps1')).Contains('archive --format=zip -o $sourceZip $resolved'))
     $sdk = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
     Assert-SelfTestEqual 'Install-DotnetSdk.ps1 builds the source this stages' $true $sdk.Contains("'$GuestRoot\src'")

@@ -144,8 +144,7 @@ function Invoke-SelfTest {
         [void](New-Item -ItemType Junction -Path (Join-Path $checkouts['runsIsLink'] $RunRoots[0]) -Target (Join-Path $checkouts['own'] $RunRoots[0]))
         $script:gitSays = @{ 'worktree list' = [pscustomobject]@{ ExitCode = 0; Text = ((@($names | ForEach-Object { 'worktree ' + $checkouts[$_].Replace('\', '/') + "`nHEAD 0`ndetached`n" }) + "worktree $($scratch.Replace('\', '/'))/gone`nprunable") -join "`n") } }
         $ownRoots = @($RunRoots | ForEach-Object { Join-Path $checkouts['own'] $_ })
-        $elsewhere = Join-Path $scratch 'elsewhere'
-        Assert-SelfTestEqual 'every checkout git names that holds runs, none through a link, and the caller''s own results folder' ((@($ownRoots) + (Join-Path $checkouts['other'] $RunRoots[1]) + $elsewhere | Sort-Object) -join ';') ((Get-RunRoots $checkouts['own'] $elsewhere -Git $fakeGit) -join ';')
+        Assert-SelfTestEqual 'every checkout git names that holds runs, and none through a link' ((@($ownRoots) + (Join-Path $checkouts['other'] $RunRoots[1]) | Sort-Object) -join ';') ((Get-RunRoots $checkouts['own'] -Git $fakeGit) -join ';')
         Assert-SelfTestEqual 'or one checkout only' ($ownRoots -join ';') ((Get-RunRoots $checkouts['own'] -OnlyRepo -Git $fakeGit) -join ';')
 
         Write-Host ''
@@ -245,7 +244,8 @@ function Invoke-SelfTest {
         $run = $text.Substring($text.LastIndexOf('if ($SelfTest) {'))
         $claimed = $run.IndexOf('$runDir = $made.Path')
         $locked = $run.IndexOf('$runLock = Lock-RunFolder $runDir')
-        $swept = $run.IndexOf('Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo $ResultsRoot) -Except $runDir')
+        # Never the folder a caller gave with -ResultsRoot: it can hold other things than runs of these two.
+        $swept = $run.IndexOf('Clear-EarlierRunCopies -Repo $repo -RunsRoot (Get-RunRoots $repo) -Except $runDir')
         $removed = $run.IndexOf("if (`$passed) { `$ownCopies = Remove-RunCopies -RunDir `$runDir -Repo `$repo }")
         $written = $run.IndexOf("'summary.json')", [Math]::Max(0, $removed))
         Assert-SelfTestTrue "$runner locks its folder as soon as it has one, clears earlier runs' copies, and its own only when it passed, before its summary" ($claimed -gt 0 -and $claimed -lt $locked -and $locked -lt $swept -and $swept -lt $removed -and $removed -lt $written)

@@ -45,7 +45,7 @@
 
 .PARAMETER OutDir
     Where the files land. Default: .work/testbed-livetier-payload under the repository root, which git
-    ignores.
+    ignores. The script empties folders in it, so one outside .work that already holds them is refused.
 
 .PARAMETER SdkInstallerPath
     The staged .NET SDK installer to check. Never copied or downloaded. Default: the file
@@ -119,6 +119,11 @@ $feedDir   = Join-Path $OutDir 'nuget-offline'
 $cacheDir  = Join-Path $OutDir 'package-cache'
 $checkDir  = Join-Path $OutDir 'feed-check'
 
+# The helpers the scripts share: Say, and Invoke-NativeCommand, through which every program is called, so
+# that Windows PowerShell 5.1 does not end the script on a program's first line on stderr.
+. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
+$refusal = Get-BuildFolderRefusal $OutDir @('source', 'nuget-offline', 'package-cache', 'feed-check')
+if ($refusal) { throw "REFUSING: $refusal" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # No idle MSBuild workers left behind: on this host they are in the way, and on a guest they would be in
@@ -127,10 +132,6 @@ $env:MSBUILDDISABLENODEREUSE = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 function SizeMb([string] $path) { return [math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 1) }
-
-# The helpers the scripts share: Say, and Invoke-NativeCommand, through which every program is called, so
-# that Windows PowerShell 5.1 does not end the script on a program's first line on stderr.
-. (Join-Path $PSScriptRoot '..\guest\ScriptHelpers.ps1')
 
 # ---------------------------------------------------------------------------------------------
 # 1. The SDK installer, checked and not made.
@@ -251,6 +252,11 @@ if (-not $SkipPackages) {
 else {
     if (-not (Test-Path -LiteralPath $nugetZip)) { throw "-SkipPackages, but $nugetZip does not exist." }
     Say "  reusing $nugetZip  ($(SizeMb $nugetZip) MB)"
+    # The check below is of this archive, and not of a folder that an earlier run packed it from.
+    if (-not $SkipFeedVerify -and (Test-Path -LiteralPath $feedDir)) {
+        Remove-Item -LiteralPath $feedDir -Recurse -Force
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($nugetZip, $feedDir)
+    }
 }
 
 # ---------------------------------------------------------------------------------------------

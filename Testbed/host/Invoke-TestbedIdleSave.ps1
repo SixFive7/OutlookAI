@@ -107,8 +107,15 @@ function Invoke-SelfTest {
         # The task that runs this script, removed on a machine without Hyper-V.
         $task = 'OutlookAI-SelfTest-' + [guid]::NewGuid().ToString('N')
         $register = Join-Path $PSScriptRoot 'Register-IdleSaveTask.ps1'
-        [void](Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B') -Settings (New-ScheduledTaskSettingsSet -Disable))
+        $asOurs = @{ TaskName = $task; Force = $true; Settings = (New-ScheduledTaskSettingsSet -Disable) }
+        [void](Register-ScheduledTask @asOurs -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B C:\other\work.vbs'))
         try {
+            # ps51-native-stderr-ok: a script of this repository, not a program
+            Assert-SelfTestThrows 'a task of that name that does something else is not taken away' { & $register -Unregister -TaskName $task } 'is not this one'
+            # ps51-native-stderr-ok: a script of this repository, not a program
+            Assert-SelfTestThrows 'nor replaced, and that is asked before Hyper-V is' { & $register -TaskName $task } 'is not this one'
+            Assert-SelfTestEqual 'it is as it was' '//B C:\other\work.vbs' @(Get-ScheduledTask -TaskName $task)[0].Actions[0].Arguments
+            [void](Register-ScheduledTask @asOurs -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B "C:\x\Testbed\host\Invoke-TestbedIdleSave.vbs"'))
             # ps51-native-stderr-ok: a script of this repository, not a program
             Assert-SelfTestEqual 'the task goes without a question to Hyper-V' @("Removed $task.", 0) @((& $register -Unregister -TaskName $task), @(Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).Count)
             # ps51-native-stderr-ok: a script of this repository, not a program

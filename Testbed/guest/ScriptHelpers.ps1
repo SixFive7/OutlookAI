@@ -115,6 +115,15 @@ function Split-CommaList {
     return @($Values | ForEach-Object { ([string]$_) -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
+# Why a script that builds into $OutDir must not start, or ''. It empties the folders $Clears under it, known by nothing
+# but names as common as 'source'. Under .work they are a build's own. Anywhere else one that is there may be anybody's.
+function Get-BuildFolderRefusal([string] $OutDir, [string[]] $Clears) {
+    if (($OutDir -split '[\\/]') -contains '.work') { return '' }
+    $there = @($Clears | Where-Object { Test-Path -LiteralPath (Join-Path $OutDir $_) })
+    if ($there.Count -eq 0) { return '' }
+    return "$OutDir already holds '$($there -join "', '")', which this script empties, and it stands outside .work, so it may be somebody's. Give a new folder, or move it away first. Nothing was changed."
+}
+
 # Whether this process runs elevated - as a member of Administrators with its full token.
 function Test-IsElevated {
     $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()

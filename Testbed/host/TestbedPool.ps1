@@ -105,6 +105,30 @@ function Get-TestbedVmNames {
     return @(@(Get-TestbedPoolMembers) + @($TestbedExchangeVmName))
 }
 
+# Where a testbed VM's files go: a folder of its own in the project folder, named after it. Through
+# System.IO.Path, because Join-Path under Windows PowerShell 5.1 asks the drive to exist.
+function Get-TestbedVmLayout {
+    param([string] $ProjectPath, [string] $Name)
+    $folder = [System.IO.Path]::Combine($ProjectPath, $Name)
+    return [pscustomobject]@{
+        Folder  = $folder
+        VhdPath = [System.IO.Path]::Combine($folder, 'Virtual Hard Disks', "$Name.vhdx")
+        Spec    = [System.IO.Path]::Combine($folder, "$Name.spec.json")
+    }
+}
+
+# What New-TestbedVm.ps1 wrote down when it made the VM named $Name, whose own folder Hyper-V gives as
+# $VmFolder. $null when no such record stands there: that script did not make this VM, so it may be anybody's.
+function Get-TestbedVmSpec {
+    param([string] $VmFolder, [string] $Name)
+    if (-not $VmFolder) { return $null }
+    $file = [System.IO.Path]::Combine($VmFolder, "$Name.spec.json")
+    if (-not [System.IO.File]::Exists($file)) { return $null }
+    $spec = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
+    if ([string]$spec.name -ne $Name) { return $null }
+    return $spec
+}
+
 # Whether a pool may start one more VM that needs $NeedBytes, with $AvailableBytes available. Pure.
 function Test-HostHasRoom {
     param([long] $NeedBytes, [long] $AvailableBytes, [long] $ReserveBytes = $TestbedHostReserveBytes)

@@ -19,7 +19,9 @@
     Office comes through Microsoft's Office Deployment Tool, with the configuration of each version
     (Testbed/media/office-*.xml): setup.exe /download, every file checked, and then one disc image that holds
     the files, setup.exe and all the configurations. The downloaded folder goes once the image has it. An
-    image that is there counts as done, because it gets its name only after its files were checked.
+    image that is there counts as done, because it gets its name only after its files were checked. Only its
+    size is looked at then: one smaller than its files is a copy that broke off. Delete an image to have it
+    made again, with a configuration that changed for one.
 
 .PARAMETER Id
     Only these, by their id in the list. The build VM needs windows and dotnet-sdk. Default: all.
@@ -56,7 +58,8 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $list = Get-TestbedMediaList
 
 # What is wrong with the Office files setup.exe fetched into $Folder: one that is missing, one that is not
-# the recorded one, and one the list does not have.
+# the recorded one, and one the list does not have. The whole folder goes into the image and is deleted after it,
+# so beside Office's files it may hold setup.exe and the configurations, and nothing else.
 function Get-OfficeFolderProblem {
     param($Office, [string] $Folder)
     foreach ($f in $Office.files) {
@@ -67,9 +70,20 @@ function Get-OfficeFolderProblem {
     }
     $known = @($Office.files | ForEach-Object { $_.path })
     $root = $Folder.TrimEnd('\').Length + 1
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $Folder 'Office') -Recurse -File -ErrorAction SilentlyContinue)) {
-        if ($known -notcontains $f.FullName.Substring($root).Replace('\', '/')) { "$($f.FullName) is not in the list" }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force)) {
+        $path = $f.FullName.Substring($root).Replace('\', '/')
+        if ($known -notcontains $path -and $path -ne 'setup.exe' -and $path -notmatch '^office-[^/]+\.xml$') { "$($f.FullName) is not in the list" }
     }
+}
+
+# Why an image that is there is not the one this script made, or ''. Its contents were checked when it was made, and it
+# is larger than they are together: one that is smaller is what an interrupted copy leaves.
+function Get-ImageProblem {
+    param($Office, [string] $Image)
+    $holds = [long](@($Office.files) | Measure-Object -Property bytes -Sum).Sum
+    $length = (Get-Item -LiteralPath $Image).Length
+    if ($length -lt $holds) { return "$Image is $length bytes, less than the $holds of the files in it: a copy that broke off. Delete it, and copy it again or let -Execute make it" }
+    return ''
 }
 
 if ($SelfTest) {
@@ -116,6 +130,14 @@ if ($SelfTest) {
         [System.IO.File]::WriteAllText((Join-Path $scratch 'Office\b.dat'), 'x')
         $office.files += [pscustomobject]@{ path = 'Office/c.dat'; bytes = 1; sha256 = $abc }
         Assert-SelfTestEqual 'one file short and one too many are two' 2 @(Get-OfficeFolderProblem -Office $office -Folder $scratch).Count
+        foreach ($beside in 'setup.exe', 'office-ltsc2024.xml', 'notes.txt') { [System.IO.File]::WriteAllText((Join-Path $scratch $beside), 'x') }
+        $three = @(Get-OfficeFolderProblem -Office $office -Folder $scratch)
+        Assert-SelfTestEqual 'setup.exe and a configuration belong beside them, and somebody''s own file does not: the folder is deleted later' '3|True' "$($three.Count)|$(@($three | Where-Object { $_.EndsWith('notes.txt is not in the list') }).Count -eq 1)"
+        $image = Join-Path $scratch 'image.iso'
+        [System.IO.File]::WriteAllText($image, 'abc')
+        Assert-SelfTestTrue 'an image smaller than its files is a copy that broke off' (Get-ImageProblem -Office $office -Image $image).Contains('broke off')
+        [System.IO.File]::WriteAllText($image, 'abcd and the rest')
+        Assert-SelfTestEqual 'and a larger one may be whole' '' (Get-ImageProblem -Office $office -Image $image)
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
     exit (Complete-SelfTest)
@@ -156,7 +178,11 @@ foreach ($f in @($list.files | Where-Object { $Id -contains $_.id })) {
 foreach ($o in @($list.office | Where-Object { $Id -contains $_.id })) {
     $image = Join-Path $Destination $o.image
     Write-Host "$($o.id), $($o.version)"
-    if (Test-Path -LiteralPath $image) { Write-Host "  made before $image"; continue }
+    if (Test-Path -LiteralPath $image) {
+        $problem = Get-ImageProblem -Office $o -Image $image
+        if ($problem) { $open += "$($o.id): $problem" } else { Write-Host "  made before $image" }
+        continue
+    }
     if (-not $Execute) { $open += "$($o.id): $($o.image) is missing; -Execute fetches its files and makes it"; continue }
     try {
         # The tool is a self-extracting cabinet that wants administrator rights to unpack itself. Windows' own

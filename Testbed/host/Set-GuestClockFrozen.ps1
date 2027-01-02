@@ -70,14 +70,15 @@
       6. prints the frozenClocks record for testbed.json, with the instant as text and as a Unix second
          count. Scripts read the count: ConvertFrom-Json turns an ISO-8601 string into a DateTime and
          loses its zone.
-    It takes no lease, because the lease belongs to the work around it, and warns when there is none. It
-    never starts or quits Outlook, never touches a mail item, and never restarts or cold-boots the guest.
+    It takes no lease, because the lease belongs to the work around it, and refuses without one. It also
+    refuses a machine in no pool that New-TestbedVm.ps1 has no record of. It never starts or quits Outlook,
+    never touches a mail item, and never restarts or cold-boots the guest.
       Exit codes: 0 made and proven. 1 a check failed part-way, and the message says how the VM was left.
       4 refused before anything changed.
 
 .PARAMETER VMName
-    Mandatory: OutlookAI-Indexed or OutlookAI-Unindexed, or a machine built under a new name for practice,
-    which is in no pool (Testbed/README.md section 1). -Verify also takes a clone of either guest.
+    Mandatory: OutlookAI-Indexed or OutlookAI-Unindexed, or a machine that New-TestbedVm.ps1 built under a new
+    name for practice, which is in no pool (Testbed/README.md section 1). -Verify also takes a clone of either guest.
 
 .PARAMETER Verify
     The default. Read-only.
@@ -174,6 +175,15 @@ function Get-NeverFrozenReason([string] $Name, [switch] $Making) {
     if ($script:OutlookGuests -notcontains $record -and (Get-TestbedPoolOf $Name)) { return "'$Name' is not one of the two Outlook test guests ($($script:OutlookGuests -join ', ')) or a clone of one (TestbedPool.ps1)" }
     if ($Making -and $record -ne $Name) { return "'$Name' is a clone of ${record}: it is frozen at its source's instant and verified against its source's record, and a frozen checkpoint of its own would part it from that record. Make the new frozen checkpoint on $record, record it, and clone it again (Testbed/host/New-TestbedClone.ps1)" }
     return $null
+}
+
+# Why a frozen checkpoint may not be made on this VM now, or '' when it may. Making one saves the VM and lays an
+# older checkpoint over what it holds, so it must be a test machine - one of the two guests, or one that
+# New-TestbedVm.ps1 made and wrote down - and the lease must keep everybody else off it.
+function Get-MakingRefusal([string] $Name, [object] $Spec, [bool] $Leased, [bool] $Executing) {
+    if (-not (Get-TestbedPoolOf $Name) -and $null -eq $Spec) { return "'$Name' has no $Name.spec.json in its folder, so New-TestbedVm.ps1 did not make it. This would save it and lay an older checkpoint over it, and it may be anybody's" }
+    if ($Executing -and -not $Leased) { return "no live lease on $Name. Take one first (Testbed/host/Set-TestbedLease.ps1 -VMName $Name -Reason <why>): without it the idle-saver or another run can change the VM half-way" }
+    return ''
 }
 
 function ConvertFrom-UnixSeconds([long] $Seconds) {
@@ -293,6 +303,11 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a source may be frozen' $null (Get-NeverFrozenReason 'OutlookAI-Unindexed' -Making)
     Assert-SelfTestEqual 'a build VM''s clone is no Outlook guest' $true ([string](Get-NeverFrozenReason 'OutlookAI-Build2')).Contains('not one of the two')
 
+    $record = [pscustomobject]@{ name = 'OutlookAI-Practice' }
+    Assert-SelfTestEqual 'a frozen checkpoint is made on a guest, and on a practice machine with its record, under a lease' '|' "$(Get-MakingRefusal 'OutlookAI-Indexed' $null $true $true)|$(Get-MakingRefusal 'OutlookAI-Practice' $record $true $true)"
+    Assert-SelfTestEqual 'never on a machine New-TestbedVm.ps1 did not make, not even as a plan' 'True|True' "$((Get-MakingRefusal 'Work' $null $true $true).Contains('may be anybody''s'))|$((Get-MakingRefusal 'Work' $null $true $false).Contains('may be anybody''s'))"
+    Assert-SelfTestEqual 'nor without a lease; the plan alone needs none' 'True|' "$((Get-MakingRefusal 'OutlookAI-Indexed' $null $false $true).Contains('no live lease'))|$(Get-MakingRefusal 'OutlookAI-Indexed' $null $false $false)"
+
     Write-Host '== instants =='
     Assert-SelfTestEqual 'Unix seconds read as UTC' '2026-10-03T17:42:00Z' (Format-Utc (ConvertFrom-UnixSeconds 1791049320))
     Assert-SelfTestEqual 'and the kind is Utc' 'Utc' ((ConvertFrom-UnixSeconds 0).Kind)
@@ -404,6 +419,9 @@ function Invoke-SelfTest {
         Assert-SelfTestEqual "it never calls $forbidden" $false ($names -contains $forbidden)
     }
     Assert-SelfTestEqual 'it turns time sync off and never on' $true ($names -contains 'Disable-VMIntegrationService')
+    $ownText = [System.IO.File]::ReadAllText($PSCommandPath)
+    $mainText = $ownText.Substring($ownText.LastIndexOf('if ($SelfTest) { Invoke-SelfTest }'))
+    Assert-SelfTestEqual 'it asks whose machine this is, and for its lease, before it saves or restores anything' $true ($mainText.Contains('Get-MakingRefusal $VMName') -and $mainText.IndexOf('Get-MakingRefusal $VMName') -lt $mainText.IndexOf('Save-VM') -and $mainText.IndexOf('Save-VM') -lt $mainText.IndexOf('Restore-VMSnapshot'))
 
     exit (Complete-SelfTest)
 }
@@ -457,9 +475,11 @@ function Wait-VmState([string] $Want, [int] $Seconds) {
 
 $vm = @(Get-TestbedVms -Name @($VMName))
 if ($vm.Count -ne 1) { Say "REFUSING: $($vm.Count) VMs named '$VMName' on this host, not one."; exit 4 }
+$lease = $null
 try {
     . (Join-Path $PSScriptRoot 'TestbedLeasePath.ps1')
-    if (-not (Get-TestbedLease -VMName $VMName)) { Say "WARNING: no live lease on $VMName. The idle-saver may save it under you (Testbed/README.md section 5b)." }
+    $lease = Get-TestbedLease -VMName $VMName
+    if (-not $lease) { Say "WARNING: no live lease on $VMName. The idle-saver may save it under you (Testbed/README.md section 5b)." }
 }
 catch { Say "WARNING: could not read the lease directory: $($_.Exception.Message)" }
 
@@ -499,6 +519,9 @@ if (-not $making) {
 # -FromCheckpoint -NewCheckpoint: make a frozen checkpoint.
 # ---------------------------------------------------------------------------------------------
 Say "== Set-GuestClockFrozen: $VMName, '$FromCheckpoint' -> '$NewCheckpoint' ($(if ($Execute) { 'EXECUTE' } else { 'DRY RUN' })) =="
+$refusal = Get-MakingRefusal $VMName (Get-TestbedVmSpec -VmFolder ([string](Get-VM -Name $VMName -ErrorAction Stop).Path) -Name $VMName) ($null -ne $lease) ([bool]$Execute)
+if ($refusal) { Say "REFUSING: $refusal."; exit 4 }
+if ($lease) { Say "  lease      '$($lease.Reason)'" }
 $checkpoints = @(Get-TestbedCheckpointNames $vm[0].Id)
 if ($checkpoints -notcontains $FromCheckpoint) { Say "REFUSING: '$VMName' has no checkpoint named '$FromCheckpoint'."; exit 4 }
 $from = Get-VMSnapshot -VMName $VMName -Name $FromCheckpoint -ErrorAction Stop
