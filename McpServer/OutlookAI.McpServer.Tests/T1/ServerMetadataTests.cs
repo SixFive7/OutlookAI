@@ -81,7 +81,7 @@ public sealed class ServerMetadataTests
             + " that Codex reads when it decides how to use the server");
         Assert.True(
             start <= McpServer.ServerMetadata.LeadCharacters / 2,
-            "the sending rule starts at character " + start + ", past the first half of the lead: it no longer stands "
+            "the sending rule starts at character " + start + ", past the first half of the lead, so it does not stand "
             + "near the start of the instructions");
     }
 
