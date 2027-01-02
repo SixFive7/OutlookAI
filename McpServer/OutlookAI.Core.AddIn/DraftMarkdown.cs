@@ -208,8 +208,8 @@ namespace OutlookAI.Core.AddIn
         private static readonly Regex TypedMarks = new Regex(
             @"(?<![\w*_])(?<mark>\*{1,3}|_{1,3})(?=[^\s*_])[^*_]*(?<=[^\s*_])\k<mark>(?![\w*_])", RegexOptions.CultureInvariant, Limit);
 
-        /// <summary>The end of a link: the bracket behind its text, and its address.</summary>
-        internal const string LinkEnd = @"\]\((?<to>(?:https?://|mailto:)[^\s()<>]+)\)";
+        /// <summary>The end of a link: the bracket behind its text, and its address, which can have a pair of brackets in it.</summary>
+        internal const string LinkEnd = @"\]\((?<to>(?:https?://|mailto:)(?:[^\s()<>]|\([^\s()<>]*\))+)\)";
 
         private static readonly Regex LinkTarget = new Regex(@"\G" + LinkEnd, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, Limit);
 
