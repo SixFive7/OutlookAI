@@ -574,8 +574,8 @@ window, and the window's next save would put that back.
   inspector and never show it: either takes it out of the pane.
 - A failed update is undone in the document, because what was typed there since the last save is nowhere else. An
   update that the user typed in the middle of can fail for that (`DraftAsOpened.StandsBelowTheTextOf`). The write,
-  that look and the save are one change (`OneUndoStep`), which sets a hidden bookmark of its own when it fails and
-  undoes until that is gone. Never undo by a count or until the text looks right: the user's keys are steps too, and
+  that look and the save are one change (`OneUndoStep`), which begins with a hidden bookmark of its own and, when it
+  fails, undoes until that is gone. Never undo by a count or until the text looks right: the user's keys are steps too, and
   the step below may be an earlier update that is saved. What they typed during the update goes with it, and the error
   says so.
 - **`send` saves the window first** and sends the window's own mail, so the preview, the confirm code and the mail are
