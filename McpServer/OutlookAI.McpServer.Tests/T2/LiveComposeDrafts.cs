@@ -10,8 +10,8 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// One Q149 run's identity: the hub, the marker every subject carries, the EntryIDs this run created - the
-/// allowlist every change and delete is checked against - and where the attempt lines go.
+/// What belongs to one run of the tests that write draft text: the hub, the marker that every subject carries, the EntryIDs
+/// of the items it made, which is the list every change and delete is checked against, and where its lines go.
 /// </summary>
 public sealed class Q149Run
 {
@@ -31,7 +31,7 @@ public sealed class Q149Run
 
     public string Hub => Settings.TestHubStoreDisplayName;
 
-    /// <summary>The hub's own address: its store's display name, which on every test guest is the account's address.</summary>
+    /// <summary>The hub's own address: on every test guest a store's display name is its account's address.</summary>
     public string HubAddress => Settings.TestHubStoreDisplayName;
 
     public string Marker { get; }
@@ -44,8 +44,8 @@ public sealed class Q149Run
     }
 
     /// <summary>
-    /// Records an EntryID as one this run created, so it may later be changed or deleted - and in the ledger
-    /// (<see cref="LiveArtifactLedger"/>), whose sweep looks it up by that EntryID at the run's end.
+    /// Records an item that this run made, so that it may be changed and deleted later, and puts it in the ledger
+    /// (<see cref="LiveArtifactLedger"/>), whose sweep looks it up at the end of the run.
     /// </summary>
     public void Allow(string? entryId)
     {
@@ -56,7 +56,7 @@ public sealed class Q149Run
         }
     }
 
-    /// <summary>Writes one attempt line, to the test output and the console capture both.</summary>
+    /// <summary>Writes one result line to the test's output and to the console.</summary>
     public void Write(Q149Attempt attempt)
     {
         ArgumentNullException.ThrowIfNull(attempt);
@@ -65,8 +65,10 @@ public sealed class Q149Run
         Console.WriteLine(line);
     }
 
-    /// <summary>One timestamped progress line, to the test output and the console capture both - so a run whose results
-    /// cannot be fetched whole still says how far each step got, and when.</summary>
+    /// <summary>
+    /// Writes one line with the time to the test's output and to the console, so that a run whose results are not fetched
+    /// whole still says how far it came.
+    /// </summary>
     public void Log(string line)
     {
         string stamped = "q149 " + DateTime.UtcNow.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + ": " + line;
@@ -76,16 +78,15 @@ public sealed class Q149Run
 }
 
 /// <summary>
-/// Every write the Q149 measurement makes to the test mailbox, each refused before Outlook is asked
-/// unless it is a draft in the hub carrying the tag and this run's marker - and, for a change to an item
-/// that already exists, one this run created (<see cref="Q149ProbeGuards"/>).
+/// Every write that these tests make in the test mailbox. Each is refused before Outlook is asked, unless it is a draft in
+/// the hub with the tag and this run's marker; an item that exists already has to be one this run made
+/// (<see cref="Q149ProbeGuards"/>).
 /// </summary>
 internal static class Q149Drafts
 {
     /// <summary>
-    /// Saves a new draft in the hub's Drafts with no inspector at all - subject first, so it is tagged from
-    /// the moment it exists - optionally with an HTML body, and returns its EntryID and the hub's StoreID.
-    /// The object <c>Items.Add</c> returned is released at once; nothing ever opens an inspector on it.
+    /// Saves a new draft in the hub's Drafts and never opens an inspector on it. The subject goes first, so that the draft
+    /// carries the tag from the moment it exists. Gives its EntryID and the hub's StoreID.
     /// </summary>
     internal static (string EntryId, string StoreId, Q149HtmlFacts BeforeBody) CreateTaggedDraft(
         Q149Run run, Q149OutlookClient client, string label, string? htmlBody, bool addressToHub)
@@ -134,9 +135,8 @@ internal static class Q149Drafts
     }
 
     /// <summary>
-    /// A mail this run sends the hub itself, tagged and in the run's allowlist once it has arrived - the source every
-    /// reply and forward of the measurement is made from. Returns its EntryID; <paramref name="quoteToken"/> is a word
-    /// that occurs only in its body.
+    /// A mail that this run sends to the hub itself, from which the tests make their replies and forwards. Once it has
+    /// arrived it is one of the run's items. <paramref name="quoteToken"/> is a word that stands only in its text.
     /// </summary>
     internal static string SeedSelfSentSource(Q149Run run, string label, out string quoteToken)
     {
@@ -167,10 +167,8 @@ internal static class Q149Drafts
     }
 
     /// <summary>
-    /// The HTML-only draft (c): a new draft in the hub, its pictures attached and marked inline
-    /// (<c>PR_ATTACH_CONTENT_ID</c>, hidden, MIME type), its <c>HTMLBody</c> written whole, saved - no
-    /// inspector, no Word. <paramref name="buildHtml"/> gets the cid of every picture, in order, and the
-    /// stub HTML Outlook gave the new item.
+    /// A draft written as HTML alone: its pictures attached and marked inline, its <c>HTMLBody</c> written whole, and saved,
+    /// with no inspector and no Word. <paramref name="buildHtml"/> gets the HTML that Outlook gave the new item.
     /// </summary>
     internal static (string EntryId, Q149HtmlFacts Stub) CreateHtmlOnlyDraft(
         Q149Run run,
@@ -216,9 +214,8 @@ internal static class Q149Drafts
     }
 
     /// <summary>
-    /// A reply or forward made by the object model with no inspector: <c>Reply()</c> or <c>Forward()</c> on a
-    /// mail this run sent itself, the hub as the sending account (and, for a forward, as the recipient),
-    /// saved and released. What Outlook put in its HTML before any inspector existed is the C4 measurement.
+    /// A reply or forward that the object model makes of a mail this run sent, with no inspector, and the HTML that Outlook
+    /// put in it. The hub is the sending account and, of a forward, the recipient.
     /// </summary>
     internal static (string EntryId, string Html) CreateDerivedWithoutInspector(
         Q149Run run, Q149OutlookClient client, string sourceEntryId, string storeId, bool forward, string label)
@@ -259,9 +256,9 @@ internal static class Q149Drafts
     }
 
     /// <summary>
-    /// Rewrites one of this run's drafts' <c>HTMLBody</c> through <paramref name="transform"/>, attaches
-    /// <paramref name="pictures"/> first when given, and saves - no inspector. Refused unless the EntryID
-    /// is one this run created, the subject carries the tag and the marker, and the draft is unsent.
+    /// Rewrites the <c>HTMLBody</c> of one of this run's drafts through <paramref name="transform"/> and saves it, with no
+    /// inspector; <paramref name="pictures"/> are attached first. Refused unless this run made the draft, its subject
+    /// carries the tag and the marker, and it is unsent.
     /// </summary>
     internal static Q149HtmlFacts RewriteHtml(
         Q149Run run,
@@ -298,7 +295,7 @@ internal static class Q149Drafts
         });
     }
 
-    /// <summary>Reads an item's HTMLBody, recipients, message class and form properties through its own fresh client - the separate-call re-read.</summary>
+    /// <summary>Reads an item through a client of its own, as a later call of another program would.</summary>
     internal static (string Html, IReadOnlyList<string> Recipients, string MessageClass, FormPropertyReading Form, int Attachments, long AttachmentBytes, int HiddenAttachments)
         Read(Q149Run run, string entryId, string storeId)
     {
@@ -324,7 +321,10 @@ internal static class Q149Drafts
         });
     }
 
-    /// <summary>Deletes every item this run created, each by EntryID AND the ordinal tag and marker (rule 2), through the tested helper.</summary>
+    /// <summary>
+    /// Deletes every item that this run made, through the tested helper: each by its EntryID and by the tag and the marker
+    /// in its subject.
+    /// </summary>
     internal static int DeleteCreated(Q149Run run)
     {
         int deleted = 0;
@@ -339,7 +339,7 @@ internal static class Q149Drafts
             }
             catch (InvalidOperationException ex)
             {
-                // Already gone, or sent (a sent draft has a new EntryID in Sent Items): the marker sweep covers those.
+                // Already gone, or sent: a sent draft has a new EntryID in Sent Items. The sweep for the marker finds those.
                 run.Log("delete by EntryID did not apply (" + ex.GetType().Name + ") - left to the marker sweep");
             }
         }
@@ -347,7 +347,7 @@ internal static class Q149Drafts
         return deleted;
     }
 
-    /// <summary>What every raw change of a draft asks first: the write guard, then the draft's subject and that it was not sent.</summary>
+    /// <summary>What every change of a draft asks first: the write guard, the tag and the marker in its subject, and that it was not sent.</summary>
     internal static void RequireOwnUnsentDraft(Q149Run run, dynamic item)
     {
         LiveStoreWriteGuard.Assert(run.Hub, StoreWriteKind.Draft, "q149 change a draft");
@@ -502,7 +502,7 @@ internal static class Q149Drafts
         }
     }
 
-    /// <summary>The sending account by putref, as the product sets it - the account whose address is the hub's.</summary>
+    /// <summary>Sets the sending account by reference, as the product does: the account whose address is the hub's.</summary>
     internal static void SetSendUsingHub(dynamic ns, dynamic mail, string hubAddress)
     {
         dynamic accounts = ns.Accounts;
@@ -540,19 +540,19 @@ internal static class Q149Drafts
     }
 }
 
-/// <summary>What one read of <c>Inspector.WordEditor</c> gave: the document, or the failure with its HRESULT.</summary>
+/// <summary>What a read of <c>Inspector.WordEditor</c> gave: the document, or the failure with its HRESULT.</summary>
 internal sealed record Q149EditorRead(object? Document, long Ms, int Polls, Dictionary<string, object>? Failure)
 {
     public bool Ok => Document != null;
 }
 
-/// <summary>The inspector and Word-editor steps the cells are made of. Every one runs on a probe client's STA.</summary>
+/// <summary>The steps with an inspector and its Word editor. Every one runs on the STA thread of a client.</summary>
 internal static class Q149Editor
 {
     /// <summary>
-    /// Reads <c>WordEditor</c> until it answers or <paramref name="budgetMs"/> has passed, a pumped
-    /// <paramref name="intervalMs"/> apart; one read when the budget is 0. Never a second GetInspector -
-    /// asking for one after releasing the first wedged Outlook (D46).
+    /// Reads <c>WordEditor</c> every <paramref name="intervalMs"/> until it answers or <paramref name="budgetMs"/> has
+    /// passed; once when the budget is 0. It never asks for a second inspector: asking for one after releasing the first
+    /// hangs Outlook.
     /// </summary>
     internal static Q149EditorRead ReadEditor(object inspectorObject, int budgetMs, int intervalMs)
     {
@@ -587,7 +587,7 @@ internal static class Q149Editor
         }
     }
 
-    /// <summary>What a read that had no editor met, for a failure's text: its polls, its time and the last answer.</summary>
+    /// <summary>For a failure's text: how often and how long a read without an editor tried, and its last answer.</summary>
     internal static string DescribeRead(Q149EditorRead read)
     {
         string last = read.Failure == null
@@ -596,7 +596,7 @@ internal static class Q149Editor
         return read.Polls.ToString(CultureInfo.InvariantCulture) + " poll(s) in " + read.Ms.ToString(CultureInfo.InvariantCulture) + " ms, the last " + last;
     }
 
-    /// <summary>IsWordMail() and EditorType, each null when Outlook would not say.</summary>
+    /// <summary>IsWordMail() and EditorType, each null when Outlook does not say.</summary>
     internal static (bool? IsWordMail, int? EditorType) DescribeInspector(object inspectorObject)
     {
         dynamic inspector = inspectorObject;
@@ -622,9 +622,9 @@ internal static class Q149Editor
     }
 
     /// <summary>
-    /// B3's commit, first half: <c>ModifiedFormPages.Add("Message")</c> on an inspector never activated, before
-    /// its editor is read; the second half is <c>Close(olSave)</c> after the edit. Records <c>formPageAdded</c>
-    /// or <c>formPageFailure</c> on <paramref name="attempt"/>.
+    /// Adds the form page "Message" to an inspector that was never activated, before its editor is read. With
+    /// <c>Close(olSave)</c> after the edit, that makes Outlook keep what was written. Records <c>formPageAdded</c> or
+    /// <c>formPageFailure</c> on <paramref name="attempt"/>.
     /// </summary>
     internal static void AddMessageFormPage(object inspectorObject, Q149Attempt attempt)
     {
@@ -647,7 +647,7 @@ internal static class Q149Editor
         }
     }
 
-    /// <summary>Replaces the whole text of a mail document with <paramref name="text"/> - the edit every commit cell makes.</summary>
+    /// <summary>Replaces the whole text of a mail document with <paramref name="text"/>.</summary>
     internal static void ReplaceText(object document, string text)
     {
         dynamic doc = document;
@@ -667,8 +667,8 @@ internal static class Q149Editor
     }
 
     /// <summary>
-    /// How Word lays the document out, paragraph by paragraph (at most <paramref name="cap"/>) - what a person
-    /// sees when Outlook opens the item. Text is normalized; only its length and hash ever leave the test.
+    /// How Word lays the document out, paragraph by paragraph (at most <paramref name="cap"/>): what a person sees when
+    /// Outlook opens the item. Of the text only the length and the hash ever leave the test.
     /// </summary>
     internal static List<WordParagraphLook> ReadLook(object document, int cap = 300)
     {
@@ -742,8 +742,8 @@ internal static class Q149Editor
     }
 
     /// <summary>
-    /// The document's own Normal style - Word's built-in style (<see cref="OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal"/>),
-    /// whatever its name in the user's language - as text typed into the compose window gets it: Q222 (a)'s yardstick.
+    /// The document's own Normal style, as text typed into the compose window gets it. It is found by Word's number for it
+    /// (<see cref="OutlookAI.Core.AddIn.ComposeDocument.WdStyleNormal"/>), because its name differs per language.
     /// </summary>
     internal static WordStyleFacts ReadNormalStyle(object document)
     {
@@ -775,8 +775,8 @@ internal static class Q149Editor
     }
 
     /// <summary>
-    /// How often a direct read of the editor is tried within <see cref="ComposeSurface.DirectReadBudgetMilliseconds"/>,
-    /// as the product's own direct read tries it (<c>ComposeSurface.ReadEditorDirectly</c>).
+    /// How often a direct read of the editor tries within <see cref="ComposeSurface.DirectReadBudgetMilliseconds"/>, as the
+    /// product's own does.
     /// </summary>
     internal const int DirectReadIntervalMs = 250;
 
@@ -836,7 +836,7 @@ internal static class Q149Editor
         });
     }
 
-    /// <summary>The paragraph's top border line style (wdBorderTop), 0 for none - a reply's separator line is one.</summary>
+    /// <summary>The line style of the paragraph's top border (wdBorderTop), 0 for none: a reply's separator is one.</summary>
     private static int TopBorder(dynamic paragraph)
     {
         dynamic? borders = null;

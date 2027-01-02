@@ -6,19 +6,19 @@ using System.Text;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// One short script in a hidden Windows PowerShell of the test's own: how the live tests reach UI Automation, whose managed
-/// client is part of WPF, which this test project does not reference. A script that runs past its time is ended - the
-/// test's own helper, never Outlook.
+/// Runs one short script in a hidden Windows PowerShell. The live tests reach UI Automation this way, because its managed
+/// client is part of WPF, which this project does not reference. A script that takes too long is ended: only this helper's
+/// own process, never Outlook.
 /// </summary>
 internal static class HiddenWindowsPowerShell
 {
-    /// <summary>What the script wrote, and what it wrote to its error stream; null when it did not end within <paramref name="budget"/>.</summary>
+    /// <summary>What the script wrote, and what it wrote to its error stream. Null when it did not end within <paramref name="budget"/>.</summary>
     internal static (string Output, string Errors)? Run(string script, TimeSpan budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(script);
         ProcessStartInfo start = new("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
 
-        // Without it a first start on a machine writes "Preparing modules for first use." to the error stream.
+        // Without this, a first start on a machine writes "Preparing modules for first use." to the error stream.
         string quietly = "$ProgressPreference = 'SilentlyContinue'\n" + script;
         foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(quietly)) })
         {

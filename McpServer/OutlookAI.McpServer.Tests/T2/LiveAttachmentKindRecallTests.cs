@@ -12,15 +12,12 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Live proof of the attachment-recall fix (soak fix 16): the shipped
-/// <c>(System.Kind='email' OR System.Kind='document')</c> predicate kept only the
-/// <c>document</c> slice of attachment-content rows, so a term living solely inside an
-/// image, an embedded message or an <c>.ics</c> invite could never find its parent mail -
-/// some 710 of 3,100 attachment rows (22.6%) measured across this profile.
+/// A search finds a mail by the words in its attachments, whatever kind of file they stand in. In Windows Search the entry
+/// of an attachment has a kind of its own, and that of a picture, an attached mail or an invitation is not <c>document</c>.
+/// A search for mail and documents alone would miss those: about one in five of the attachment entries of a real mailbox.
 /// <para>
-/// READ-ONLY against the real corpus (counts, kinds and timings only - never a subject,
-/// sender or body, S4); the seeded end-to-end proof writes to the designated test mailbox
-/// only and cleans up through the tested helpers.
+/// The tests that read real mail only read it, and write down counts, kinds and times, never a subject, a sender or a text.
+/// The two that make a mail do so in the test mailbox alone and clean up through the tested helpers.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
@@ -37,8 +34,8 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// The stores the index tier measures - the settings' INDEXED list, never the watched one, and
-    /// refused rather than empty (see <see cref="LiveTestSettings.RequireIndexedStores"/>).
+    /// The stores that Windows Search indexes on this machine, from the settings. An empty list is refused, because these
+    /// tests would then pass without asking anything (<see cref="LiveTestSettings.RequireIndexedStores"/>).
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
@@ -60,8 +57,7 @@ public sealed class LiveAttachmentKindRecallTests
         {
             string scope = _fixture.GetScope(store).StorePrefix;
 
-            // Old shipped shape versus the shipped one. Same scope, same TOP, same order:
-            // the ONLY difference is the kind predicate.
+            // The same scope and the same number of rows: only the condition on the kind differs.
             IReadOnlyList<IReadOnlyDictionary<string, object?>> oldRows = client.ExecuteRows(
                 "SELECT TOP 30000 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope
                 + "' AND (System.Kind='email' OR System.Kind='document')", 30000);
@@ -105,13 +101,13 @@ public sealed class LiveAttachmentKindRecallTests
             "NOTE: stores whose row count equals the TOP window are capped - read their growth from the "
             + "uncapped ones and from the recovered-row counts, not from the totals.");
 
-        // The whole point: attachment rows that the old predicate could never return.
+        // What a condition on the kind leaves out.
         Assert.True(
             recoveredAttachmentRows > 0,
             "the new shape must recover attachment rows the kind filter dropped");
         Assert.True(totalNew >= totalOld, "dropping the kind filter can only widen the candidate set");
 
-        // ...and they are NOT documents - those were never dropped.
+        // None of them is a document: the condition asks for those.
         Assert.DoesNotContain("document", recoveredKinds.Keys, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -121,9 +117,8 @@ public sealed class LiveAttachmentKindRecallTests
     [Trait("Requires", "GeneratedPopulation")]
     public void PostFilter_KeepsMailOnly_AndAttachmentRowsOfEveryKind()
     {
-        // Admission moved from SQL to code; prove the code decides the same thing the old
-        // predicate did for MESSAGE rows (mail only - meeting requests stay out) while
-        // keeping every attachment row.
+        // Reads which entries the index has in one mailbox: mail, attachments of every kind, and the rest. The choice made
+        // here is the test's own, not the product's.
         IIndexClient client = Client;
         string scope = _fixture.GetScope(Indexed[0]).StorePrefix;
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = client.ExecuteRows(
@@ -145,7 +140,6 @@ public sealed class LiveAttachmentKindRecallTests
             if (!keep)
             {
                 droppedMessages++;
-                // Everything dropped must be a non-mail MESSAGE row (calendar class).
                 Assert.False(attachment);
                 continue;
             }
@@ -167,10 +161,10 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// The entry of an attachment says nothing of whether its mail is read or has attachments (11 of 11 on the indexed guest, 2026-12-29), so a search
-    /// with <c>unread_only</c> or <c>has_attachments</c> gets none of them and finds the mail by its own entry:
-    /// <see cref="AMail_IsFoundByTheWordsInItsAttachments_AlsoWithAFilterTheirOwnEntriesDoNotAnswer"/>. An entry has the time of its mail to the second,
-    /// and leads to its mail by that as well (<see cref="Core.Com.HitLocator"/>).
+    /// The entry of an attachment does not say whether its mail is read or has attachments. So a search with
+    /// <c>unread_only</c> or <c>has_attachments</c> gets none of them, and finds the mail by its own entry:
+    /// <see cref="AMail_IsFoundByTheWordsInItsAttachments_AlsoWithAFilterTheirOwnEntriesDoNotAnswer"/>. An attachment's
+    /// entry has the time of its mail to the second, by which <see cref="Core.Com.HitLocator"/> also finds that mail.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -206,9 +200,9 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// Whatever kind of attachment a word stands in, the mail's own entry holds it too, so a filter that only that entry answers
-    /// leaves no mail out. A mail attached to a mail is written down and not asserted where neither entry holds its words: then Outlook's own box
-    /// cannot find it either.
+    /// Whatever kind of attachment a word stands in, the mail's own entry holds it too, so a filter that only that entry
+    /// answers leaves no mail out. For a mail that is attached to a mail the test only writes down the case in which neither
+    /// entry holds its words: then Outlook's own search box cannot find it either.
     /// </summary>
     [Fact]
     [Trait("Requires", "SearchIndex")]
@@ -239,7 +233,8 @@ public sealed class LiveAttachmentKindRecallTests
                 },
                 SeededCrawlPoll.StatementTimeoutSeconds).Hits;
 
-            // By its subject, and its attachments' entries by the address of its own: in an Exchange mailbox the id in the index is not the mail's id in Outlook.
+            // The mail by its subject, and its attachments' entries by the address of the mail's own: in an Exchange mailbox
+            // the id in the index is not the mail's id in Outlook.
             IndexHit? Own() => Holding(marker, attachments: false, null).FirstOrDefault(h => h.Subject == subject);
 
             string[] kinds = { "ics", "eml", "txt", "mail" };
@@ -276,7 +271,7 @@ public sealed class LiveAttachmentKindRecallTests
         }
     }
 
-    /// <summary>An invitation, a mail and a text as files, each with its word and none of them in its name.</summary>
+    /// <summary>An invitation, a mail and a text as files, each with its word in it and not in its name.</summary>
     private static string[] MixedFiles(string directory, string marker, string inTheInvitation, string inTheMail, string inTheText)
     {
         string ics = Path.Combine(directory, "invite-" + marker + ".ics");
@@ -321,8 +316,8 @@ public sealed class LiveAttachmentKindRecallTests
     [Trait("Writes", "Nothing")]
     public void QuerySetLatency_IsUnchangedWithinNoise()
     {
-        // The block-(q) claim is "no extra query, ~+6% rows". Measure the agent-sized
-        // shape (TOP 26 + ORDER BY) old versus new, warm best-of-3, per store.
+        // In a search of one mailbox the product's SQL has no condition on the kind: it asks for more rows and chooses among
+        // them in code. That must not make a search much slower than such a condition would.
         IIndexClient client = Client;
         string term = _fixture.Settings.ProbeTerm;
         long oldTotal = 0;
@@ -337,7 +332,7 @@ public sealed class LiveAttachmentKindRecallTests
             string oldSql = "SELECT TOP 26 System.ItemUrl FROM SystemIndex WHERE SCOPE='" + scope
                 + "' AND (System.Kind='email' OR System.Kind='document') AND " + contains + tail;
 
-            // The shipped shape over-fetches (TOP 62) because admission moved to code.
+            // More rows than asked for, because the choice is made in code.
             string newSql = "SELECT TOP " + IndexRowFilter.ComputeSqlTop(26, scoped: true, maxTop: WsSqlBuilder.MaxTop)
                 + " System.ItemUrl FROM SystemIndex WHERE SCOPE='" + scope + "' AND " + contains + tail;
 
@@ -351,8 +346,7 @@ public sealed class LiveAttachmentKindRecallTests
 
         _output.WriteLine($"query-set latency: old {oldTotal} ms -> new {newTotal} ms across the store set.");
 
-        // Generous bound: this is a regression tripwire, not a benchmark. A structural
-        // slowdown (a property scan sneaking in) would be multiples, not percent.
+        // A wide limit: a search that reads every entry would take many times as long, not a little longer.
         Assert.True(
             newTotal <= (oldTotal * 3) + 750,
             $"new shape must not be structurally slower (old {oldTotal} ms, new {newTotal} ms)");
@@ -364,12 +358,10 @@ public sealed class LiveAttachmentKindRecallTests
     [Trait("Requires", "GeneratedPopulation")]
     public void PreviouslyDroppedAttachmentKinds_SurfaceThroughSearch_AndReadOpensTheParent()
     {
-        // Deterministic end-to-end proof through the PRODUCT, read-only on the real
-        // corpus: an attachment whose file type the old kind filter dropped is found by
-        // its name, and reading the hit opens the PARENT mail. The name is that of the
-        // newest one the index lists, so that a search for it has it among its first. The recall half is
-        // unconditional; the open half depends on that one real mail still being where the
-        // index left it, which is the mailbox's business - see the block above the read.
+        // Through the product, on real mail that it only reads: the newest attachment of such a type is found by its name,
+        // and reading the hit opens its mail. It is the newest one that the index lists, so that a search for its name has
+        // it among its first. That it is found is always asserted. That it opens depends on the mail still being where the
+        // index has it, which is up to the owner of the mailbox.
         using MailService service = MailService.CreateDefault();
         string[] previouslyDropped =
         {
@@ -404,8 +396,7 @@ public sealed class LiveAttachmentKindRecallTests
 
             if (probe == null)
             {
-                // Remember WHICH store it came from: re-running this search is the documented
-                // way to get fresh ids, and search is store-scoped.
+                // The mailbox it came from, because the search for fresh ids asks that one.
                 probe = hit;
                 probeStore = store;
             }
@@ -415,27 +406,12 @@ public sealed class LiveAttachmentKindRecallTests
         Assert.NotNull(probeStore);
         int probeStoreIndex = Indexed.IndexOf(probeStore!);
 
-        // Attachment -> parent mapping through the product: read resolves the PARENT mail.
-        //
-        // WHY THE OPEN - AND ONLY THE OPEN - IS ALLOWED TO BE SKIPPED. Everything above
-        // measures OUR code against the corpus and stays asserted unconditionally. Opening
-        // the parent asks a different question: is this one REAL mail still where the index
-        // last saw it? That is the mailbox owner's business, not ours - mail gets filed and
-        // deleted while a suite runs, and the index legitimately outlives it. HitLocator
-        // cannot open a decoded index EntryID on a cached-Exchange store, so it walks to the
-        // folder and probes by subject plus received-time window; when the item has moved on,
-        // the probe finds nothing and the product says exactly that (NoSubjectTimeMatch, with
-        // the "re-run the search for fresh ids" remedy). Failing on that would make the suite
-        // report the user's filing habits instead of our code - the same reasoning as the
-        // seeded test below, which reports the gatherer's timing rather than asserting it.
-        //
-        // The tolerance is bounded twice over. First the test takes its own product's advice,
-        // ONCE: re-run the search for fresh ids. That is not a plain retry - a fresh search
-        // re-reads the index, so the hit can come back on a re-crawled row that does locate,
-        // whereas re-using the failed id could only re-probe the same stale row. Only if the
-        // fresh id ALSO cannot be opened is the open recorded as skipped, loudly and with the
-        // reason: a green run must never hide that this assertion did not execute. Every other
-        // failure, including every other locate classification, still fails the test.
+        // Only opening the mail may be passed over. Somebody can have filed or deleted this one real mail while the index
+        // still has it where it was, and then the product says just that (NoSubjectTimeMatch) and advises to search again.
+        // To fail on it would report the owner's filing and not the product.
+        // The test follows that advice once: a new search reads the index again and can give an id that does open. When that
+        // one does not open either, the run's output says that the mail was not opened and why. Every other failure fails
+        // the test.
         ReadOutcome? read = TryReadParent(service, probe!.Id, out string? firstFailure);
         if (read == null)
         {
@@ -476,15 +452,9 @@ public sealed class LiveAttachmentKindRecallTests
     [Trait("Requires", "Transport")]
     public void SeededMixedAttachments_AreAdmittedOnceIndexed_AndAlwaysCleanedUp()
     {
-        // Hub-only seed (S2): the distinctive token exists ONLY inside the attachments -
-        // never in the subject, never in the body - so finding it requires an
-        // attachment-content row of kind calendar/communication/document.
-        //
-        // The ADMISSION half is asserted unconditionally by the corpus tests above; what
-        // this adds is the seeded end-to-end path. The Windows Search gatherer is
-        // asynchronous and OS-driven, so whether it has crawled a brand-new hub item
-        // inside the budget is not something a test can command: the crawl outcome is
-        // REPORTED, and only what is under our control is asserted.
+        // The word stands only in the attachments, not in the subject and not in the text, so that only an attachment's
+        // entry can hold it. When Windows Search takes the mail in is up to Windows Search: the test writes down whether it
+        // did in the time given, and asserts only what an entry that is there has to be.
         string hub = _fixture.Settings.TestHubStoreDisplayName;
         string marker = "atk" + LiveRunMarker.Current + Guid.NewGuid().ToString("N")[..6];
         string token = "zqattach" + Guid.NewGuid().ToString("N")[..10];
@@ -503,20 +473,10 @@ public sealed class LiveAttachmentKindRecallTests
             string sql = "SELECT TOP 200 System.ItemUrl, System.Kind FROM SystemIndex WHERE SCOPE='" + scope
                 + "' AND CONTAINS(System.Search.Contents, '\"" + token + "\"')";
 
-            // The statement is BOUNDED (decision 55, 2026-09-15). Until then this was the last
-            // product-shaped index call in the suite running on the client's DEFAULT command
-            // timeout - OleDbIndexClient.DefaultCommandTimeoutSeconds = 60 against a 90 s wait -
-            // so ONE slow statement spent two thirds of the budget and the probe then printed
-            // "the gatherer had not crawled it", blaming the indexer for a statement running out.
-            //
-            // An expired statement is ONE LOST POLL, not a failure: this loop has always treated
-            // "no rows yet" as ordinary and a timed-out statement is indistinguishable from it.
-            // The catch is narrow on purpose - ExternalException, and only when the statement ran for
-            // the bound before it failed - because a broad one would swallow a real provider fault
-            // and re-report it as the very sentence this change exists to stop. SeededCrawlPoll
-            // carries all of that: the three numbers and the arithmetic tying them together, why
-            // that type covers both index clients, and what a run is entitled to SAY about a wait
-            // that lost polls.
+            // Each statement has a time limit far below the whole wait, so that one slow statement does not use up the wait
+            // and make the output blame the index. One that runs out of its time is one lost poll. Only ExternalException
+            // counts, which both index clients throw, and only when the statement ran for its whole limit: any other failure
+            // is a real one and has to fail the test. SeededCrawlPoll has the numbers and why they fit together.
             List<IReadOnlyDictionary<string, object?>> rows = new();
             int pollsCompleted = 0;
             int pollsLost = 0;
@@ -551,21 +511,18 @@ public sealed class LiveAttachmentKindRecallTests
                 + "; kinds: "
                 + string.Join(", ", attachmentRows.SelectMany(Kinds).Distinct(StringComparer.OrdinalIgnoreCase)));
 
-            // Which of the three outcomes this was decides both the sentence and whether the run
-            // may go on: the gatherer is named only when the index was actually asked and answered,
-            // and a wait that asked it NOTHING refuses here on a Production profile (decision 57)
-            // instead of reporting green for a crawl nobody measured. The refusal lands inside the
-            // try, so the artifact sweep in the finally still runs.
+            // Says what the wait proved: the index had it, the index was asked and did not have it, or the index was never
+            // asked. It can refuse the last one; the cleanup below still runs then.
             SeededCrawlVerdict verdict = SeededCrawlPoll.Report(
                 _fixture.Settings, attachmentRows.Count, pollsCompleted, pollsLost, _output.WriteLine);
             if (verdict == SeededCrawlVerdict.Crawled)
             {
-                // Every one of them is admitted by the shipped shape...
+                // The product keeps every one of them,
                 Assert.All(
                     attachmentRows,
                     r => Assert.True(IndexRowFilter.Keep(IndexRowMapper.Map(r), KindFilter.MessagesAndAttachments)));
 
-                // ...and they all map to ONE parent message URL.
+                // and they all belong to one mail.
                 List<string> parents = attachmentRows
                     .Select(r => Url(r)!)
                     .Select(u => u[..u.LastIndexOf("/at=", StringComparison.Ordinal)])
@@ -581,9 +538,8 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// Reads the parent of an attachment hit. Returns null ONLY when the product itself
-    /// classified the locate failure as "moved or deleted after the index recorded it" -
-    /// every other failure propagates and fails the test.
+    /// Opens the mail of an attachment hit. Null only when the product says that the mail was moved or deleted after the
+    /// index recorded it; every other failure fails the test.
     /// </summary>
     private static ReadOutcome? TryReadParent(MailService service, string hitId, out string? failure)
     {
@@ -600,20 +556,10 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// Asks the PRODUCT to classify a locate failure rather than matching English here.
-    /// <para>
-    /// MailService throws <c>LocateFailureAdvice.Describe(token)</c> verbatim, and Describe
-    /// ends with <c>Remedy(token)</c> - so a message ending in the remedy the product chooses
-    /// for <c>NoSubjectTimeMatch</c> IS that classification, whichever <c>url:</c>/
-    /// <c>fallback:</c> reason codes the locate emitted and however the sentence is worded.
-    /// The exception carries no structured code (the reason is flattened into its message), so
-    /// this is as close to the error's identity as a caller can get: re-word the remedy, add a
-    /// reason code to that branch, or move NoSubjectTimeMatch elsewhere, and this predicate
-    /// follows the product instead of going stale. The other branches (FolderNotFound,
-    /// StoreNotFound, the too-large-folder probe, the catch-all) yield different remedies and
-    /// are deliberately NOT tolerated - an orphan index row is a defect story, not mailbox
-    /// churn.
-    /// </para>
+    /// Whether the product says that the mail was moved or deleted. Its message ends with the advice for the reason it
+    /// found, so the test compares with the advice that the product gives for that reason, and no wording stands here. The
+    /// other reasons (a folder or a store that is not found, a folder too large to look through) have other advice and fail
+    /// the test.
     /// </summary>
     private static bool IsMovedOrDeleted(Exception error)
     {
@@ -628,11 +574,9 @@ public sealed class LiveAttachmentKindRecallTests
     }
 
     /// <summary>
-    /// Re-runs the SAME search and returns the hit equivalent to
-    /// <paramref name="original"/>, or null when it is no longer there. Equivalence is the
-    /// attachment file name plus the parent's subject and received time, because the ids are
-    /// exactly what went stale: the hit id is minted per search and the EntryID behind it
-    /// changed with the move.
+    /// Runs the same search again and gives the same hit, or null when it is not there any more. It is known by the name of
+    /// the file and the subject and the time of its mail, because its ids are what changed: a hit gets a new id at each
+    /// search, and a mail that is moved a new EntryID.
     /// </summary>
     private static HitSummary? FindEquivalentHit(MailService service, string store, HitSummary original)
     {

@@ -17,13 +17,13 @@ using static OutlookAI.McpServer.Tests.T2.LiveContactSamples;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The contact tools on a real Outlook: what they read and write is held against what <see cref="LiveContacts"/> reads by itself.
-/// Each test but the last goes to the service in this process; the last goes to the server over its own wire.
+/// The contact tools on a real Outlook: what they read and write is held against what <see cref="LiveContacts"/> reads by
+/// itself. Each test but the last goes to the service in this process; the last goes to the server over its own wire.
 /// <para>
-/// SAFETY: every contact is made in the hub, with the tag and the run's marker together in its suffix - a group in its name - and
-/// is removed for good after its test. On a guest with data files some go to the second made-up mailbox and back, and only there
-/// a birthday is set. What the tools copied before they wrote is removed too: the folders of these tests' own runs, by name, and
-/// no other.
+/// What keeps the mailbox safe: every contact is made in the hub, with the tag and the run's marker in its suffix, a group
+/// with both in its name, and is removed for good after its test. Only on a guest with data files does a contact get a
+/// birthday, or go to the second made-up mailbox and back. The copies that the tools made before they wrote are removed too:
+/// only the folders of these tests' own runs, by name.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Contacts)]

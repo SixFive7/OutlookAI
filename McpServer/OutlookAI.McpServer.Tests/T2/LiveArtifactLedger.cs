@@ -7,37 +7,37 @@ using OutlookAI.Core.Com;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>
-/// One item a live run recorded by its EntryID: the store it is in, every marker it was recorded with, and the helper
-/// that recorded it first. Held in memory and written nowhere: no EntryID and no subject goes into a log (S4).
-/// </summary>
+/// <summary>One item that a live test recorded by its EntryID. Kept in memory only: no EntryID and no subject goes into a log.</summary>
 /// <param name="Store">The store's display name, as the settings spell it.</param>
 /// <param name="EntryId">The EntryID it was recorded under.</param>
-/// <param name="Markers">The markers it was recorded with; the purge takes it only when its subject carries one of them.</param>
+/// <param name="Markers">The markers it was recorded with. The purge takes it only when its subject carries one of them.</param>
 /// <param name="Via">The helper that recorded it first.</param>
 public sealed record LedgerEntry(string Store, string EntryId, IReadOnlyList<string> Markers, string Via);
 
 /// <summary>
-/// THE ARTIFACT LEDGER (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): every item a live test
-/// made, changed, read or deleted by its EntryID, with the store and the marker it gave - so that the sweep can look each
-/// one up by that EntryID after it has swept the folders' tables, and remove what they no longer list.
+/// The items that live tests made, changed, read or deleted, by EntryID, with their store and marker. After the sweep of the
+/// folders each is looked up by its EntryID, and removed when it still opens.
 /// <para>
-/// <b>Why the tables are not enough.</b> After Outlook crashed in the agent's pattern on 2026-12-16 the run's source mail
-/// opened by its EntryID while no folder's table listed it, in three of three short legs; the census and the sweep both
-/// read tables, so the sweep reported zero with a tagged item in the store, and only a new Outlook listed it again
-/// (runbook 4.15). The ledger is what knows the item exists when no table does.
+/// The folders' tables are not enough: after a crash of Outlook a mail can open by its EntryID while no folder's table lists
+/// it, until a new Outlook runs. The census and the sweep both read those tables, so they would report zero with a test item
+/// still in the store.
 /// </para>
 /// <para>
-/// <b>What it cannot know.</b> An item nobody had an EntryID for - a self-send's copies, a draft whose create call died
-/// with Outlook - is in no ledger; after a crash only the sweep in a new Outlook covers it
-/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). And on an Exchange store a move gives an item a new EntryID, so an
-/// id that no longer opens is not proof the item is gone (<see cref="LedgerSweepTally"/> says so in its line).
+/// An item whose EntryID nobody had is not in it, such as the copies of a mail sent to itself, or a draft whose making ended
+/// with Outlook. After a crash only the sweep in a new Outlook finds those
+/// (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). In an Exchange mailbox a move gives an item a new EntryID, so an id
+/// that no longer opens does not prove that the item is gone; <see cref="LedgerSweepTally"/> says so in its line.
 /// </para>
-/// Thread-safe; an entry is recorded once per EntryID, its markers merged.
+/// <para>
+/// Safe to use from several threads. An EntryID is recorded once, and its markers are added up.
+/// </para>
 /// </summary>
 public sealed class ArtifactLedger
 {
-    /// <summary>The shortest marker that counts - the mailer's own floor for a delete filter (S3).</summary>
+    /// <summary>
+    /// The shortest marker that counts, the same as the mailer's shortest filter for a delete: a short one could match a
+    /// person's mail.
+    /// </summary>
     public const int MinimumMarkerLength = 12;
 
     private readonly object _gate = new();
@@ -58,8 +58,8 @@ public sealed class ArtifactLedger
     }
 
     /// <summary>
-    /// How many records were not taken: no store, no EntryID, or a marker shorter than <see cref="MinimumMarkerLength"/>.
-    /// A blank EntryID is not counted - a helper hands one on whenever Outlook gave none back.
+    /// How many records were not taken: no store, or a marker shorter than <see cref="MinimumMarkerLength"/>. An empty
+    /// EntryID is not counted: a helper passes one on whenever Outlook gave none.
     /// </summary>
     public int Skipped
     {
@@ -73,9 +73,9 @@ public sealed class ArtifactLedger
     }
 
     /// <summary>
-    /// Records <paramref name="entryId"/> in <paramref name="store"/> with <paramref name="marker"/>. An EntryID already
-    /// recorded keeps its store and gains the marker. Never throws on what it is given: a choke point must not fail the
-    /// test it serves, so a record it cannot take is counted in <see cref="Skipped"/> instead.
+    /// Records <paramref name="entryId"/> in <paramref name="store"/> with <paramref name="marker"/>. One that is recorded
+    /// already keeps its store and gets the marker added. Never throws, so that recording cannot fail the test it serves; a
+    /// record it cannot take is counted in <see cref="Skipped"/>.
     /// </summary>
     public void Record(string? store, string? entryId, string? marker, string via)
     {
@@ -132,15 +132,15 @@ public sealed class ArtifactLedger
     }
 }
 
-/// <summary>The one ledger of this test process, which every choke point records into.</summary>
+/// <summary>The one ledger of this test process, which every helper that touches an item records into.</summary>
 public static class LiveArtifactLedger
 {
     /// <summary>This process's ledger.</summary>
     public static ArtifactLedger Current { get; } = new();
 
     /// <summary>
-    /// Records one item in <see cref="Current"/> - and notes the OUTLOOK.EXE that is running now
-    /// (<see cref="LiveOutlookCrashWatch.Observe"/>), so that an Outlook a helper started is watched before it can end.
+    /// Records one item in <see cref="Current"/>, and notes the OUTLOOK.EXE that runs now
+    /// (<see cref="LiveOutlookCrashWatch.Observe"/>), so that an Outlook that a helper started is watched before it can end.
     /// </summary>
     public static void Record(string? store, string? entryId, string? marker, string via)
     {
@@ -152,47 +152,46 @@ public static class LiveArtifactLedger
 /// <summary>Where an item the ledger looked up by its EntryID was.</summary>
 public enum LedgerItemReading
 {
-    /// <summary>It did not open by the EntryID recorded.</summary>
+    /// <summary>It did not open by its EntryID.</summary>
     NotFound = 0,
 
     /// <summary>It opened, in its store's Deleted Items.</summary>
     InDeletedItems = 1,
 
-    /// <summary>It opened, in any other folder - or one whose folder could not be read.</summary>
+    /// <summary>It opened in another folder, or in one that could not be read.</summary>
     Elsewhere = 2,
 }
 
-/// <summary>What the ledger's purge does with one item it looked up.</summary>
+/// <summary>What the ledger's purge does with one item.</summary>
 public enum LedgerAction
 {
     /// <summary>Nothing: it did not open by its EntryID.</summary>
     NothingToDo = 0,
 
-    /// <summary>Looked at and left alone: the store is one no test may delete from (<see cref="ArtifactSweepAction.CountOnly"/>).</summary>
+    /// <summary>Left alone: no test may delete from its store (<see cref="ArtifactSweepAction.CountOnly"/>).</summary>
     LookOnly = 1,
 
-    /// <summary>Left alone: its subject does not carry the tag and a marker it was recorded with, both ordinally (S3).</summary>
+    /// <summary>Left alone: its subject does not carry both the tag and a marker it was recorded with.</summary>
     Refuse = 2,
 
-    /// <summary>Deleted where it is: it is in Deleted Items already, so the delete takes it for good.</summary>
+    /// <summary>Deleted: it is in Deleted Items already, so this takes it for good.</summary>
     Delete = 3,
 
     /// <summary>Moved to Deleted Items, opened again by the EntryID the move gave, judged again and deleted there.</summary>
     MoveThenDelete = 4,
 
     /// <summary>
-    /// Left where it is and counted: it opened outside Deleted Items in a store the write allowlist grants deletes but no
-    /// move - the identity tests' store - so it cannot be moved to Deleted Items and taken by the EntryID the move gives.
-    /// A delete there would move it under an id nothing could follow, and the item would be called removed while it sat in
-    /// Deleted Items; left, it still opens, and the sweep's refusal says so.
+    /// Left where it is and counted: it opened outside Deleted Items in a store where the write allowlist grants deletes and
+    /// no moves. A delete would put it in Deleted Items under a new id that nobody knows, and it would be called removed
+    /// while it still is in the mailbox. Left alone it still opens, and the sweep's refusal says so.
     /// </summary>
     LeaveForWantOfAMove = 5,
 }
 
 /// <summary>
-/// The ledger purge's decision for one item, pure so that T1 pins every branch: an item is deleted only when it opened by
-/// the EntryID a test recorded, in a store the sweep may delete from, AND its subject carries the live-tier tag AND one of
-/// the markers it was recorded with - each matched ordinally, never as a pattern (AGENTS.md mailbox-safety rules 1 and 2).
+/// Decides what the purge does with one item. It is deleted only when it opened by the EntryID that a test recorded, in a
+/// store the sweep may delete from, and its subject carries the live-tier tag and one of the markers it was recorded with,
+/// each compared character by character and never as a pattern (mailbox-safety rules 1 and 2).
 /// </summary>
 public static class LedgerPurgePlan
 {
@@ -201,7 +200,10 @@ public static class LedgerPurgePlan
     /// <param name="subject">Its subject as Outlook read it.</param>
     /// <param name="markers">The markers it was recorded with.</param>
     /// <param name="mayDelete">Whether the sweep may delete from its store (<see cref="ArtifactSweepStep.MayDelete"/>).</param>
-    /// <param name="mayMove">Whether the write allowlist grants moving it too (<see cref="MayMove"/>); a mail in the identity tests' store may not be moved.</param>
+    /// <param name="mayMove">
+    /// Whether the write allowlist grants moving it too (<see cref="MayMove"/>). A mail in the identity tests' store may not
+    /// be moved.
+    /// </param>
     public static LedgerAction Decide(LedgerItemReading reading, string? subject, IReadOnlyList<string> markers, bool mayDelete, bool mayMove = true)
     {
         ArgumentNullException.ThrowIfNull(markers);
@@ -229,8 +231,8 @@ public static class LedgerPurgePlan
     }
 
     /// <summary>
-    /// Whether the write allowlist grants moving an item of <paramref name="messageClass"/> to its store's Deleted Items: any
-    /// item where it grants moves, and a contact, a contact group or an appointment where it grants contacts.
+    /// Whether the write allowlist grants moving an item of <paramref name="messageClass"/> to its store's Deleted Items:
+    /// any item where it grants moves, and a contact, a contact group or an appointment where it grants contacts.
     /// </summary>
     public static bool MayMove(StoreWriteAllowlist allowlist, string store, string? messageClass)
     {
@@ -240,9 +242,8 @@ public static class LedgerPurgePlan
     }
 
     /// <summary>
-    /// Whether <paramref name="subject"/> carries the live-tier tag (<see cref="LiveOutlookTestMailer.CarriesSubjectTag"/>)
-    /// and one of <paramref name="markers"/> of at least <see cref="ArtifactLedger.MinimumMarkerLength"/> characters, each
-    /// ordinally.
+    /// Whether <paramref name="subject"/> carries the live-tier tag and one of <paramref name="markers"/> of at least
+    /// <see cref="ArtifactLedger.MinimumMarkerLength"/> characters, each compared character by character.
     /// </summary>
     public static bool CarriesTagAndARecordedMarker(string? subject, IReadOnlyList<string> markers)
     {
@@ -253,22 +254,21 @@ public static class LedgerPurgePlan
 }
 
 /// <summary>
-/// One store's ledger sweep at one stage of the run's end: how many items it looked up by their EntryIDs, how many opened,
-/// how many it removed, how many it refused to touch, and how many still open after it. Counts only - no EntryID, no
-/// subject (S4). Its line is what the guest runner reads to call zero artifacts PROVEN by EntryID.
+/// The counts of one store's ledger sweep at one stage. Counts only: no EntryID, no subject. The guest runner reads its line
+/// to call a run clean.
 /// </summary>
 public sealed class LedgerSweepTally
 {
-    /// <summary>The stage of a sweep that follows the folders' sweep in a run where no Outlook ended unexpectedly.</summary>
+    /// <summary>The stage after the folders' sweep, in a run where no Outlook ended unexpectedly.</summary>
     public const string AfterTheFolders = "after the folders were swept";
 
-    /// <summary>The stage of the sweep right after an Outlook ended unexpectedly, before a restart.</summary>
+    /// <summary>The stage right after an Outlook ended unexpectedly, before the restart.</summary>
     public const string AfterAnUnexpectedEnd = "after Outlook ended unexpectedly";
 
-    /// <summary>The stage of the sweep in a new Outlook, after one ended unexpectedly.</summary>
+    /// <summary>The stage in a new Outlook, after one ended unexpectedly.</summary>
     public const string AfterRestart = "after Outlook restarted";
 
-    /// <summary>The words a line ends in when items still open; in capitals, as every finding of the sweep is.</summary>
+    /// <summary>The words a line ends with when items still open, in capitals like every finding of the sweep.</summary>
     public const string StillThere = "STILL IN THE STORE";
 
     /// <summary>A tally for <paramref name="store"/> at <paramref name="stage"/>.</summary>
@@ -300,25 +300,25 @@ public sealed class LedgerSweepTally
     /// <summary>The items that opened by their EntryIDs.</summary>
     public int Found { get; set; }
 
-    /// <summary>The items found and no longer opening after the purge.</summary>
+    /// <summary>The items that were found and do not open any more after the purge.</summary>
     public int Removed { get; set; }
 
     /// <summary>The items left alone because their subject did not carry the tag and a recorded marker.</summary>
     public int Refused { get; set; }
 
-    /// <summary>The items still opening by their EntryIDs after the purge - refused, counted only, or not removed.</summary>
+    /// <summary>The items that still open after the purge: refused, only counted, or not removed.</summary>
     public int Still { get; set; }
 
-    /// <summary>The purges that failed with an error, the item left where it was.</summary>
+    /// <summary>The purges that failed with an error; the item stays where it was.</summary>
     public int Errors { get; set; }
 
-    /// <summary>The items left where they were because they opened outside Deleted Items in a store granted no move (<see cref="LedgerAction.LeaveForWantOfAMove"/>).</summary>
+    /// <summary>The items left outside Deleted Items in a store that grants no move (<see cref="LedgerAction.LeaveForWantOfAMove"/>).</summary>
     public int NotMoved { get; set; }
 
     /// <summary>
-    /// The line the run's log gets for this store: "ledger sweep[store] stage: N looked up by EntryID, F found, M removed,
-    /// R refused, K still in the store", K in capitals when it is not 0, with why a counted store was not swept and what a
-    /// missing id means on an Exchange store.
+    /// The line for the run's log: "ledger sweep[store] stage: N looked up by EntryID, F found, M removed, R refused, K
+    /// still in the store", with K's words in capitals when it is not 0, why a store was only counted, and what a missing id
+    /// means in an Exchange store.
     /// </summary>
     public string Line()
     {
@@ -348,7 +348,7 @@ public sealed class LedgerSweepTally
         return line;
     }
 
-    /// <summary>The refusal when items still open after the purge, or null. Counts only.</summary>
+    /// <summary>The refusal when items still open after the purge, or null.</summary>
     public string? Refusal()
     {
         if (Still <= 0)
@@ -380,18 +380,17 @@ public sealed record OutlookEnd(int ProcessId, int? ExitCode)
 }
 
 /// <summary>
-/// Which watched OUTLOOK.EXE processes ended unexpectedly (<see cref="IsUnexpected"/>) - pure over the probes it is handed,
-/// so that T1 pins it. A process is reported once.
+/// Keeps which of the OUTLOOK.EXE processes it is given ended unexpectedly (<see cref="IsUnexpected"/>), and reports each
+/// once. It only asks the probes it is given, so T1 holds it without an Outlook.
 /// </summary>
 public sealed class OutlookEndWatch
 {
     /// <summary>
-    /// Whether an end is reported: any exit code but 0, and one that could not be read. An Outlook that exits with 0 closed
-    /// cleanly, and wrote what it held: one the suite stopped, one started through COM that closed when its last client let
-    /// go, or a second OUTLOOK.EXE that handed its command to the running one. A crash was seen to end with 1, 0xE0000002, or
-    /// 0xFF from a debugger. The exit code alone decides, whoever asked Outlook to end: until 2026-12-29 an end
-    /// through the suite's stop was left out whatever its code, and an Outlook that crashed as the stop closed its window
-    /// (run 20261229-085148-indexed-44e9dd5757ab) went unreported.
+    /// Whether an end is reported: every exit code but 0, and one that could not be read. An Outlook that exits with 0
+    /// closed cleanly and wrote what it held: one the tests stopped, one started through COM whose last client let go, or a
+    /// second OUTLOOK.EXE that handed its command to the first. A crash ends with another code, such as 1, 0xC0000005 or
+    /// 0xE0000002. The code alone decides, whoever asked Outlook to end, because Outlook can also crash while it closes at
+    /// the tests' request.
     /// </summary>
     public static bool IsUnexpected(int? exitCode) => exitCode != 0;
 
@@ -409,9 +408,9 @@ public sealed class OutlookEndWatch
     }
 
     /// <summary>
-    /// Watches <paramref name="processId"/> through <paramref name="probe"/>. True when it is newly watched; false when it
-    /// is watched and alive already. A watched id whose process has ended is taken as a new process with the same id: the
-    /// old one's end is kept for <see cref="TakeUnexpectedEnds"/>.
+    /// Watches <paramref name="processId"/> through <paramref name="probe"/>. True when it is newly watched, false when it
+    /// is watched and alive already. Windows uses an id again: when the watched process has ended, its end is kept for
+    /// <see cref="TakeUnexpectedEnds"/> and the new one takes its place.
     /// </summary>
     public bool Watch(int processId, Func<(bool Exited, int? ExitCode)> probe)
     {
@@ -437,7 +436,7 @@ public sealed class OutlookEndWatch
         }
     }
 
-    /// <summary>Every watched process that ended unexpectedly since the last call, each once; the ended ones are no longer watched.</summary>
+    /// <summary>Every watched process that ended unexpectedly after the last call, each once. The ended ones are not watched any more.</summary>
     public IReadOnlyList<OutlookEnd> TakeUnexpectedEnds()
     {
         lock (_gate)
@@ -465,11 +464,10 @@ public sealed class OutlookEndWatch
 }
 
 /// <summary>
-/// The process-wide watch on OUTLOOK.EXE (stream K2, question 9 (a)): every Outlook of this Windows session it is shown is
-/// held by a process handle, so that its exit code can still be read after it ends, and any that ends unexpectedly
-/// (<see cref="OutlookEndWatch.IsUnexpected"/>) is reported to the sweep at the end of the collection, which restarts
-/// Outlook and sweeps again (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). It is shown
-/// Outlook at every fixture's start, at each start of the restart helper, at every ledger record and before each look.
+/// The watch on OUTLOOK.EXE for this whole test process. It holds a handle on every Outlook of this Windows session that it
+/// has seen, so that the exit code can still be read after its end. An unexpected end is reported to the sweep at the end of
+/// the collection, which restarts Outlook and sweeps again (<see cref="LiveArtifactSweep.AtCollectionEnd"/>). It looks for
+/// Outlook at every fixture's start, at each start by the restart helper, and at every record in the ledger.
 /// </summary>
 public static class LiveOutlookCrashWatch
 {
@@ -477,7 +475,7 @@ public static class LiveOutlookCrashWatch
     private static readonly object Gate = new();
     private static readonly List<Process> Held = new();
 
-    /// <summary>Watches every OUTLOOK.EXE of this session not watched yet. Never throws: a process it cannot hold is left out.</summary>
+    /// <summary>Watches every OUTLOOK.EXE of this session that is not watched yet. Never throws: a process it cannot hold is left out.</summary>
     public static void Observe()
     {
         Process[] processes;
@@ -500,7 +498,7 @@ public static class LiveOutlookCrashWatch
 
             try
             {
-                // Opens the process handle and keeps it in the Process object, so the exit code stays readable after it ends.
+                // Keeps the handle open in the Process object, so that the exit code stays readable after the end.
                 _ = p.SafeHandle;
             }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
@@ -524,7 +522,7 @@ public static class LiveOutlookCrashWatch
         }
     }
 
-    /// <summary>Every watched OUTLOOK.EXE that ended unexpectedly since the last call, each once.</summary>
+    /// <summary>Every watched OUTLOOK.EXE that ended unexpectedly after the last call, each once.</summary>
     public static IReadOnlyList<OutlookEnd> TakeUnexpectedEnds()
     {
         return Watch.TakeUnexpectedEnds();

@@ -8,10 +8,10 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The product's drafts sent to the hub and read as they left (<see cref="SinkWatch"/>, <see cref="MailOnTheWire"/>), and the
-/// one rule they are held to. Shared by the regular live test (<see cref="LiveDraftsLeaveAsNormalMailTests"/>) and the
-/// measurement that repeats it and tries what a person does with the draft afterwards
-/// (<see cref="LiveDraftOnTheWireTests"/>).
+/// Sends the product's drafts to the hub and reads them as they left (<see cref="SinkWatch"/>, <see cref="MailOnTheWire"/>),
+/// and holds the rule for what a recipient may get (<see cref="WhatIsWrong"/>). Used by
+/// <see cref="LiveDraftsLeaveAsNormalMailTests"/> in every run, and on request by <see cref="LiveDraftOnTheWireTests"/>,
+/// which also does with the draft what a person would.
 /// </summary>
 internal sealed class DraftsOnTheWire : IDisposable
 {
@@ -22,9 +22,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// <summary>A reply to a plain-text mail: a plain-text draft.</summary>
     public const string PlainReply = "plainreply";
 
-    /// <summary>
-    /// The other ways to a draft that quotes a mail: "plain" or "rich" for the mail it is made from, then what is done with it.
-    /// </summary>
+    /// <summary>The other ways to a draft that quotes a mail: "plain" or "rich" for the mail it is made from, then what is done with it.</summary>
     public const string ReplyAll = "replyall";
     public const string PlainReplyAll = "plainreplyall";
     public const string PlainForward = "plainforward";
@@ -32,13 +30,13 @@ internal sealed class DraftsOnTheWire : IDisposable
     public const string RichReplyAll = "richreplyall";
     public const string RichForward = "richforward";
 
-    /// <summary>The distinctive word every test signature carries.</summary>
+    /// <summary>The word that every test signature holds and nothing else does.</summary>
     public const string SignatureWord = "testhandtekening";
 
-    /// <summary>The first words of the mail that every reply and forward here is made from.</summary>
+    /// <summary>The first words of the mail that every reply and forward is made from.</summary>
     public const string QuotedWords = "Origineel bericht";
 
-    /// <summary>The program's own name: what it would write on a draft for its own use would carry it.</summary>
+    /// <summary>The program's own name: anything it would write on a draft for its own use would hold it.</summary>
     private const string OwnName = "OutlookAI";
 
     private readonly string _hub;
@@ -67,7 +65,10 @@ internal sealed class DraftsOnTheWire : IDisposable
     /// <summary>Whether a kind is made from a rich-text mail, and so is a rich-text draft.</summary>
     public static bool IsRich(string kind) => kind.StartsWith("rich", StringComparison.Ordinal);
 
-    /// <summary>The text a draft is given: HTML, or for a plain-text or rich-text draft plain text, with <paramref name="token"/> in it.</summary>
+    /// <summary>
+    /// The text a draft is given, with <paramref name="token"/> in it: plain text for a plain-text or rich-text draft,
+    /// otherwise HTML.
+    /// </summary>
     public static (string? Text, string? Html) Body(string kind, string token)
     {
         return IsPlain(kind) || IsRich(kind)
@@ -76,8 +77,8 @@ internal sealed class DraftsOnTheWire : IDisposable
     }
 
     /// <summary>
-    /// A draft by the product's own tool, addressed to the hub, not shown. With <paramref name="byDefault"/> no signature is
-    /// named, so that the account's default goes in, which the caller has set.
+    /// A draft made by the product, addressed to the hub and not shown. With <paramref name="byDefault"/> no signature is
+    /// named, so the account's default goes in, which the caller has set.
     /// </summary>
     public DraftOutcome Make(
         MailService service, string kind, string? source, string token, string subject, IReadOnlyList<string>? attachments = null,
@@ -93,7 +94,10 @@ internal sealed class DraftsOnTheWire : IDisposable
                 : service.ReplyDraft(source!, text, replyAll: kind.EndsWith("all", StringComparison.Ordinal), display: false, signature: signature, bodyHtml: html, attachments: attachments);
     }
 
-    /// <summary>Sends the draft by the product's send, confirmed as an agent does, and gives the mail as it left; null when the sink never had it.</summary>
+    /// <summary>
+    /// Sends the draft by the product's send, confirmed as an agent confirms it, and gives the mail as it left. Null when
+    /// the sink never had it.
+    /// </summary>
     public SinkMail? Send(MailService service, string entryId)
     {
         return Catch(() =>
@@ -104,7 +108,7 @@ internal sealed class DraftsOnTheWire : IDisposable
         });
     }
 
-    /// <summary>The mail that <paramref name="send"/> makes Outlook hand over, raw; null when none came within about a minute.</summary>
+    /// <summary>The raw mail that <paramref name="send"/> makes Outlook hand over. Null when none came within about a minute.</summary>
     public SinkMail? Catch(Action send)
     {
         LiveStoreWriteGuard.Assert(_hub, StoreWriteKind.Send, "wire send to self");
@@ -128,12 +132,12 @@ internal sealed class DraftsOnTheWire : IDisposable
     }
 
     /// <summary>
-    /// What is wrong with a draft of the product as it left; null when nothing is. It carries no winmail.dat; it holds the
-    /// text, the signature and the mail it quotes, in that order, in parts any mail program reads - HTML, and plain text
-    /// alone for a plain-text draft; the signature's picture stands in the HTML and is not an attachment beside it, which a
-    /// rich-text draft, where Outlook decides, is not held to; and OutlookAI is named nowhere but in
-    /// what the test itself wrote (the maintainer's wish of question 248: nothing OutlookAI notes on a draft for its own use
-    /// reaches a recipient). <paramref name="signed"/> is false for a draft made without a signature. Pure.
+    /// What is wrong with a draft of the product as it left, or null. It has no winmail.dat. It holds the text, the
+    /// signature and the quoted mail, in that order, in parts that every mail program reads: HTML, or plain text alone for a
+    /// plain-text draft. The signature's picture stands in the HTML and is no attachment beside it; a rich-text draft is not
+    /// held to that, because Outlook decides it there. And OutlookAI is named only in what the test itself wrote, because
+    /// nothing that OutlookAI notes on a draft for its own use may reach a recipient. <paramref name="signed"/> is false for
+    /// a draft made without a signature.
     /// </summary>
     public static string? WhatIsWrong(MailOnTheWire left, string kind, string token, bool signed = true)
     {
@@ -184,9 +188,7 @@ internal sealed class DraftsOnTheWire : IDisposable
         return wrong.Count == 0 ? null : string.Join("; ", wrong) + " - " + left.Root.Describe();
     }
 
-    /// <summary>
-    /// What is wrong when a text does not hold each of <paramref name="words"/> once and in this order; null when it does. Pure.
-    /// </summary>
+    /// <summary>What is wrong when a text does not hold each of <paramref name="words"/> once and in this order, or null.</summary>
     public static string? NotOnceInOrder(string text, params string[] words)
     {
         string? wrong = null;
@@ -208,7 +210,7 @@ internal sealed class DraftsOnTheWire : IDisposable
     public static string PlainTextOf(MailOnTheWire left) =>
         left.Root.All().FirstOrDefault(p => p.ContentType == "text/plain" && p.Name == null)?.Text ?? string.Empty;
 
-    /// <summary>Whether those of the words that stand in the mail's plain text stand there in the given order.</summary>
+    /// <summary>Whether the words that stand in the mail's plain text stand there in the given order.</summary>
     private static bool InOrder(MailOnTheWire left, params string[] words)
     {
         string text = PlainTextOf(left);
@@ -217,8 +219,8 @@ internal sealed class DraftsOnTheWire : IDisposable
     }
 
     /// <summary>
-    /// Where a mail names OutlookAI outside what the test wrote: the subject's tag, the signature's text, and the name
-    /// the sending account has on the guests, which From and To and a quoted mail's headers carry. Pure.
+    /// Where a mail names OutlookAI outside what the test wrote: the tag in the subject, the signature's text, and the name
+    /// of the sending account on the test machines, which stands in From, To and the header of a quoted mail.
     /// </summary>
     internal static IReadOnlyList<string> OwnNamePlaces(MailOnTheWire left)
     {

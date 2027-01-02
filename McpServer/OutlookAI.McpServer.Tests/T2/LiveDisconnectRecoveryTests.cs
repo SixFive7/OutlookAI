@@ -10,73 +10,54 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// SF-1/SF-2 live proof (soak-fix batch 2026-07-23, probe-measured): when the Outlook
-/// this gateway is attached to goes away, the background process-exit watcher must
-/// release every held COM ref promptly, health must report PROBED (never stale)
-/// connectivity, and the next COM call must re-autostart headless (D17/D33).
-///
-/// The Outlook exit is driven through the USER-CLOSE path: promote the headless
-/// Outlook with ONE Explorer window (goto surface - the sanctioned window creator),
-/// then WM_CLOSE exactly that window. Measured on this machine: a windowed Outlook
-/// fully exits within ~1-2 s of a window close even with COM clients attached
-/// (Outlook 2007 SP2+ forced shutdown) - so this path can never zombie.
-/// A programmatic Application.Quit-while-attached instead PARKS Outlook indefinitely
-/// (probe: no Quit event reaches out-of-process sinks, the process never exits, COM
-/// pings still answer; it unsticks ~6 s after the refs are released) - that scenario
-/// is a documented protocol rule (release/stop server sessions BEFORE driving Quit),
-/// deliberately not reproduced here because inducing the park would wedge the suite.
-///
-/// Safety: pre-existing windows (normally the show-me tests' parked hub Explorer -
-/// this collection runs last) are closed gracefully ONLY under the S7 quit-when-safe
-/// counts (user idle >= 3 min, zero open Inspectors, every Outbox empty) - otherwise
-/// the test stops without closing anything; never kill. The Inspector and Outbox counts are
-/// taken FIRST, whether or not any window is open (Q101 3(a), 2026-10-03), because the scenario
-/// makes Outlook exit on both paths. An Outbox that is not provably empty FAILS the test on every
-/// machine profile (Q76 - <see cref="OutboxRefusal"/> says why that one is not a skip). Every
-/// other stop - a recently active user, an open Inspector, a window appearing mid-scenario, the
-/// installer mutex already held - is a user-protection stop (Q101): a <c>SKIP (user
-/// protection):</c> line on a Production profile, where a person may be at the keyboard, and a
-/// FAILURE on any other, where nobody should be (<see cref="LivePopulationCoverage.StandAsideForAUser"/>).
-/// Side benefit: a full-suite run now ENDS with Outlook
-/// headless (D33) instead of leaving the show-me Explorer open.
-///
-/// EVERY WAIT IN HERE IS BOUNDED, and that is a safety property rather than a tidiness
-/// one. On 2026-08-18 this test ran 22.5 minutes and was still going: its polls were all
-/// bounded, but the service and gateway calls BETWEEN them were not, and in the live tier
-/// they cannot be - the in-process ComGateway accepts a budget and documents that it
-/// cannot enforce one, because a blocked COM call is not cancellable and killing the
-/// caller is not an option when the caller is us. So the run was stopped by hand, which
-/// skipped the fixture teardown, which is what left 7 tagged items sitting in a real
-/// mailbox. An unbounded live test is worse than a failing one: it burns the run AND it
-/// loses the artifact sweep. Every blocking step now goes through ScenarioClock.Step and
-/// every condition through ScenarioClock.WaitUntil, so the failure names the step, its
-/// budget, and the state observed when it expired.
+/// When Outlook goes away, OutlookAI has to let go of it by itself, and soon. The watcher of Outlook's process releases
+/// every COM reference without a call, outlook_health says what it finds and not what it knew, and the next call starts
+/// Outlook again without a window.
+/// <para>
+/// Outlook is ended as a person ends it: one window is opened, by the product's own goto_folder, and closed with WM_CLOSE.
+/// Outlook then ends in a second or two, also with programs attached to it. With <c>Application.Quit()</c> while a program
+/// is attached it does not: it stays until the last one has let go, and its Quit event does not come. So that is not tried
+/// here, because it would hang the run. It is also why a session has to let go before anybody calls Quit.
+/// </para>
+/// <para>
+/// What protects a person. Outlook is never killed. Windows that were open already are closed only when nobody used the PC
+/// for three minutes, no inspector is open and every Outbox is empty. Inspectors and Outboxes are counted first, whether or
+/// not a window is open, because the test ends Outlook either way. An Outbox that is not known to be empty fails the test on
+/// every machine (<see cref="OutboxRefusal"/>). Every other reason to stop is written as a <c>SKIP (user protection):</c>
+/// line where a person may be at the keyboard, and fails the test on a machine that nobody uses
+/// (<see cref="LivePopulationCoverage.StandAsideForAUser"/>).
+/// </para>
+/// <para>
+/// Every wait has a limit, because a run that hangs and is ended by hand skips the sweep and leaves tagged items in a real
+/// mailbox. The gateway in this process cannot limit a COM call, so the blocking steps go through ScenarioClock.Step and the
+/// conditions through ScenarioClock.WaitUntil. A failure then names the step, its limit and what was seen when it ran out.
+/// </para>
 /// </summary>
 [Collection(LiveCollections.Lifecycle)]
 [Trait("Category", "Live")]
 public sealed class LiveDisconnectRecoveryTests
 {
-    /// <summary>What a user-protection stop before the scenario leaves unexercised.</summary>
+    /// <summary>What did not run when the test stops for a person.</summary>
     internal const string Scenario = "the disconnect-recovery scenario";
 
-    /// <summary>What a stop for recent input means on a machine nobody uses during a run - the shared stop's meaning.</summary>
+    /// <summary>What recent input means on a machine that nobody uses during a run.</summary>
     internal const string RecentInputOnAnUnattendedMachine = LiveOutlookRestart.RecentInputOnAnUnattendedMachine;
 
-    /// <summary>What a stop for an open Inspector means on a machine nobody uses during a run - the shared stop's meaning.</summary>
+    /// <summary>What an open inspector means on such a machine.</summary>
     internal const string OpenInspectorOnAnUnattendedMachine = LiveOutlookRestart.OpenInspectorOnAnUnattendedMachine;
 
-    /// <summary>What a stop for a window appearing during the re-autostart means on such a machine.</summary>
+    /// <summary>What a window that comes while Outlook starts again means on such a machine.</summary>
     internal const string WindowDuringRestartOnAnUnattendedMachine =
         "On a test guest nothing but this test starts Outlook at this point, and it starts it headless, so a window "
         + "appearing then was opened by something else - a guest script, or a test that broke D33's rule that no "
         + "tool outside the show-me set may open one.";
 
-    /// <summary>What a stop for a second window beside ours means on such a machine.</summary>
+    /// <summary>What a second window beside this test's own means on such a machine.</summary>
     internal const string ExtraWindowOnAnUnattendedMachine =
         "On a test guest the only Outlook window at this point should be the one this test opened, so the others were "
         + "left open or opened mid-scenario by something else; find what, before re-running.";
 
-    /// <summary>What a stop for the installer mutex means on such a machine.</summary>
+    /// <summary>What the installer's mutex means on such a machine.</summary>
     internal const string InstallerMutexOnAnUnattendedMachine =
         "No installer runs on a test guest during a live run, so a held OutlookAISetup mutex is an add-in install or "
         + "update started mid-run, or one that never released it. Let it finish, or restart the guest, and re-run.";
@@ -96,7 +77,7 @@ public sealed class LiveDisconnectRecoveryTests
     {
         MailService service = _fixture.Service;
 
-        // Two independent ref holders, like the day-1 incident shape.
+        // Two sessions that each hold references to Outlook.
         using ComGateway independentGateway = new();
 
         string lastHealth = "not probed yet";
@@ -110,16 +91,14 @@ public sealed class LiveDisconnectRecoveryTests
 
         _ = clock.Step("first service call (list_accounts)", service.ListAccounts);
 
-        // The hub's ID, read while Outlook answers: the search below runs with Outlook gone and
-        // its start held off, and a store ID is looked up through Outlook (list_accounts).
+        // Asked while Outlook answers, because the search further on runs without an Outlook that could give it.
         string hubStoreId = LiveIds.StoreId(service, _fixture.Hub);
         int stores = clock.Step(
             "count stores through the independent gateway",
             () => independentGateway.Run(s => ((OutlookComSession)s).GetStores().Count));
         Assert.True(stores > 0);
 
-        // Wiring pin: the Quit-sink advise must keep succeeding (defense-in-depth; the
-        // process-exit watcher is the empirically load-bearing signal).
+        // The sink for Outlook's Quit event has to be in place; the watcher of the process is the other signal.
         Assert.True(independentGateway.QuitSinkActive == true,
             "Application Quit sink failed to advise on the pumped STA");
 
@@ -130,13 +109,7 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.True(before.Outlook.Running);
         Assert.True(before.Outlook.ComConnected, "probed comConnected must be true with a live session");
 
-        // Guard chain (S7 v2 graceful protocol + user protection).
-        //
-        // The two S7 safety counts come FIRST, whatever windows exist (Q101 3(a), 2026-10-03).
-        // Every path below ends with Outlook EXITING - by closing the parked windows here, or by
-        // closing the one window this test promotes and releasing the pin - so they guard both.
-        // They used to be taken only on the path with windows, and a start with none drove Outlook
-        // to exit with neither an Inspector count nor an Outbox count.
+        // Both counts come first, whatever windows are open, because every way on from here ends Outlook.
         IReadOnlyList<ComInspectorInfo> inspectors = clock.Step(
             "count open Inspector windows (S7 safety count)",
             () => independentGateway.Run(s => ((OutlookComSession)s).GetOpenInspectors()));
@@ -157,18 +130,15 @@ public sealed class LiveDisconnectRecoveryTests
         string? outboxRefusal = OutboxRefusal(outboxItems);
         if (outboxRefusal != null)
         {
-            // Not a skip, and not a Portable announcement either (Q76) - see OutboxRefusal.
+            // A failure on every machine; OutboxRefusal says why.
             _output.WriteLine(outboxRefusal);
             Assert.Fail(outboxRefusal);
         }
 
         IReadOnlyList<IntPtr> baselineWindows = WindowProbe.VisibleOutlookWindows();
 
-        // Pre-existing visible windows are usually the show-me tests' parked hub-store Explorer
-        // (Phase-3 fact 3 - every full-suite run leaves one; this collection runs last). Those may
-        // be closed gracefully ONLY when, on top of the two counts above, the user is not recently
-        // active. Every stop from here on is a user-protection stop (Q101): a SKIP line where a person
-        // may be at the keyboard, a failure where nobody should be - LivePopulationCoverage.StandAsideForAUser.
+        // The windows that are open are mostly the Explorer that the tests of goto_folder leave. They may be closed only
+        // when, beside the two counts above, no person used the PC just now.
         if (baselineWindows.Count > 0)
         {
             double idleSeconds = WindowProbe.PersonIdleSeconds();
@@ -189,21 +159,17 @@ public sealed class LiveDisconnectRecoveryTests
                 WindowProbe.PostClose(hwnd);
             }
 
-            // D49: a lifetime pin - an invisible Explorer - would keep Outlook up after its
-            // windows close. Since Q175 (b) (2026-11-18) only a draft makes one, and this
-            // collection never drafts, so normally there is none; but a pin another session
-            // left would hold Outlook, so wait for the windows to go, then close any hidden
-            // Explorer. Advisory: proceed either way, the release below is what matters.
+            // An invisible Explorer, which a draft makes so that Outlook stays up without a window, would keep Outlook
+            // running after its windows close. No test of this collection writes a draft, but another session can have left
+            // one. So the windows get time to go, and hidden Explorers are closed after that.
             _ = clock.TryWaitUntil(
                 "the pre-existing Outlook windows have closed",
                 () => WindowProbe.VisibleOutlookWindows().Count == 0,
                 TimeSpan.FromSeconds(60));
 
-            // ...but on Office LTSC 2024 closing the last visible window quits Outlook outright (D49's
-            // second finding), 1 to 7 s after the window is gone (2026-12-29). A call of the gateway in
-            // that time reconnects and so STARTS a new Outlook, unseen (D17): until 2026-12-29 one here did,
-            // though a probe right before it said that the session was alive, and the wait below then saw
-            // that new Outlook for its 120 s. So first Outlook gets the time to end by itself.
+            // Office LTSC 2024 ends 1 to 7 s after its last visible window has gone. A call of the gateway in that time
+            // connects anew and so starts another Outlook, unseen, for whose end the wait below would then wait. So Outlook
+            // first gets the time to end by itself.
             if (clock.TryWaitUntil(
                 "Outlook to end by itself, now that its last window has gone",
                 () => Process.GetProcessesByName("OUTLOOK").Length == 0,
@@ -227,7 +193,7 @@ public sealed class LiveDisconnectRecoveryTests
                 TimeSpan.FromSeconds(120));
             _output.WriteLine("windowed Outlook exited after graceful close; re-autostarting headless for the scenario");
 
-            // Fresh headless Outlook for the actual scenario (D17 autostart).
+            // Outlook for the scenario itself, without a window.
             _ = clock.Step(
                 "re-autostart Outlook headless for the scenario",
                 () => independentGateway.Run(s => ((OutlookComSession)s).GetStores().Count));
@@ -245,19 +211,14 @@ public sealed class LiveDisconnectRecoveryTests
             }
         }
 
-        // Whether the session holds D49's lifetime pin around the promotion. Diagnostic only. Since
-        // Q175 (b) (2026-11-18) no session pins at connect - only a draft that needs one does - so this
-        // reads pinned=False here. (On 2026-10-03, when every session pinned at connect, the guest's runs
-        // logged pinned=True and Outlook still exited when the promoted window closed: Explorers.Add on
-        // the folder the pin shows handed back the pin itself, which ComposeSurface.AddShowMeExplorer now
-        // refuses - T1 ShowMeExplorerPinTests.)
+        // For the log only: whether the session holds the invisible Explorer. Here it holds none, because only a draft makes
+        // one.
         _output.WriteLine("lifetime pin before promotion: " + DescribePin(independentGateway) + "; " + DescribeOutlookProcesses());
 
-        // Whether the session that promotes - and, after a re-autostart, also holds the pin - started
-        // this Outlook itself. It decides what the user's close may do (the decision below).
+        // For the message of a failure below: whether this session started Outlook itself.
         bool promoterStartedOutlook = independentGateway.Run(s => ((OutlookComSession)s).StartedOutlook);
 
-        // Promote with ONE window of our own via the sanctioned goto surface (hub store).
+        // One window of the test's own, opened as goto_folder opens one.
         ComExplorerState? explorerState = clock.Step(
             "promote Outlook with one Explorer window (goto hub)",
             () => independentGateway.Run(s =>
@@ -282,11 +243,9 @@ public sealed class LiveDisconnectRecoveryTests
             },
             TimeSpan.FromSeconds(15));
 
-        // D49 diagnostic (2026-10-03, after run 9 still saw Outlook exit with the fix in): how many
-        // Explorers Outlook holds once the promoted window is up. Two - the pin and a window of the
-        // show-me path's own - is what ComposeSurface.AddShowMeExplorer promises; one means the window
-        // on screen IS the pin. Read before WM_CLOSE only: a read afterwards could start the very
-        // Outlook this test is watching exit. Folder names only (S4). Diagnostic, never asserted.
+        // For the log only: how many Explorers Outlook has with the window open. One is the window itself; a second one
+        // would be the invisible Explorer. Read before the close only, because a read after it could start Outlook, whose
+        // end this test watches. Folder names only.
         _output.WriteLine("explorers once the promoted window is up: " + LiveOutlookTestMailer.DescribeExplorers());
         _output.WriteLine("lifetime pin right before WM_CLOSE: " + DescribePin(independentGateway));
         int? explorersBeforeClose = LiveOutlookTestMailer.CountExplorers();
@@ -294,7 +253,7 @@ public sealed class LiveDisconnectRecoveryTests
         IReadOnlyList<IntPtr> beforeClose = WindowProbe.VisibleOutlookWindows();
         if (beforeClose.Count != 1)
         {
-            // Ours is closed either way: this test opened it, and a stop must not leave it behind.
+            // This test opened it, so it does not leave it behind when it stops.
             WindowProbe.PostClose(ourWindow);
             LivePopulationCoverage.StandAsideForAUser(
                 _fixture.Settings,
@@ -305,27 +264,21 @@ public sealed class LiveDisconnectRecoveryTests
             return;
         }
 
-        // Graceful user-close-equivalent on exactly our window.
+        // Closed as a person closes it: this window and no other.
         IReadOnlyList<int> closingOutlook = LiveOutlookRestart.OutlookProcessIds();
         _output.WriteLine("posting WM_CLOSE to our window");
         WindowProbe.PostClose(ourWindow);
 
-        // (0) THE CONTRACT SINCE Q175 (b) (decided 2026-11-18). A lifetime pin - the invisible
-        // Explorer that keeps a window-less Outlook up across a draft's compose (D49) - is made
-        // only when a draft needs one, never at connect, and nothing in this collection drafts.
-        // So the window this test opened is Outlook's only one, and its close is the user's
-        // close of Outlook: it ends, and the next call brings it back headless (Q150 (a)).
+        // (0) No session has an invisible Explorer, so this window is Outlook's only one. Closing it is closing Outlook, and
+        // the next call starts it again without a window.
         clock.WaitUntil(
             "the Explorer window we posted WM_CLOSE to has gone",
             () => WindowProbe.VisibleOutlookWindows().Count == 0,
             TimeSpan.FromSeconds(30));
 
-        // Whether Outlook quits is what Outlook SAYS - its quit event, or the end of its process, which drops the
-        // session - and not whether its process is still in the list a moment later: it says so first and ends after.
-        // Until 2026-12-28 the process list was read after a fixed 3 s. On 2026-12-26, on a busy host
-        // (OutlookAI-Indexed3), Outlook had said it quit and was still ending then; it was taken for one that stays,
-        // the call to close its hidden Explorers found it gone and started a NEW Outlook (D17), and the waits below
-        // waited 45 s for that one to exit. So: its word first, then its exit.
+        // Outlook says that it quits, by its event or by the end of its process, before it is gone from the list of
+        // processes. Taken for one that stays, it would get the call that closes hidden Explorers, which finds it gone and
+        // starts another Outlook. So first its word, then its end.
         bool quits = clock.TryWaitUntil(
             "Outlook to say that it quits, now that its last window is closed",
             () => !independentGateway.IsConnected,
@@ -341,9 +294,8 @@ public sealed class LiveDisconnectRecoveryTests
         bool survived = Process.GetProcessesByName("OUTLOOK").Length > 0;
         if (survived)
         {
-            // Something still holds this Outlook up - a pin a draft made in it, which nothing in this
-            // collection should have, or another program's hidden Explorer. Close the hidden ones, or the
-            // disconnect scenario below cannot be staged.
+            // Something keeps this Outlook up: the invisible Explorer of a draft, or that of another program. The hidden
+            // ones are closed, because without that Outlook does not end.
             _output.WriteLine(
                 "Outlook survived losing its last window and is headless again "
                 + $"(session IsConnected={independentGateway.IsConnected}; "
@@ -355,12 +307,10 @@ public sealed class LiveDisconnectRecoveryTests
         }
         else
         {
-            // Q175 (b): no pin, so the close of Outlook's only window ended it - the user's quit. Office
-            // LTSC 2024 raises Application.Quit when the user closes the last visible window (measured
-            // 2026-10-03), so the session must have been told by the quit event: a process exit first
-            // would be a crash. The window must have been the only Explorer: a second one would be a pin
-            // somebody made at connect. The reattach in (4) then proves the next call brings Outlook back
-            // headless.
+            // The close of its only window ended Outlook. Office LTSC 2024 raises Quit when a person closes the last visible
+            // window, so the session has to know it from that event; an end of the process without it would be a crash. The
+            // window has to have been the only Explorer, because a second one would be an invisible one that somebody made
+            // at connect.
             string? gone = independentGateway.LastSessionGoneSignal;
             Assert.True(
                 explorersBeforeClose == 1 && gone == OutlookComSession.GoneByQuitEvent,
@@ -373,23 +323,21 @@ public sealed class LiveDisconnectRecoveryTests
                 + "ended Outlook through the quit event; the reattach below must bring it back headless");
         }
 
-        // (1) Background release: the independent gateway receives NO calls - only the
-        // process-exit watcher can flip IsConnected (the sharp SF-2 assert).
+        // (1) The second gateway gets no calls, so only the watcher of Outlook's process can have ended its session.
         clock.WaitUntil(
             "the independent gateway released its held COM refs by itself (SF-2 process-exit watcher)",
             () => !independentGateway.IsConnected,
             TimeSpan.FromSeconds(45));
         _output.WriteLine("independent gateway released its session (background watcher)");
 
-        // (2) Full exit, no zombie (measured ~1-2 s on this machine; generous cap).
+        // (2) Outlook ends completely; that takes 1 to 2 s, and the limit is wide.
         clock.WaitUntil(
             "OUTLOOK.EXE has exited after losing its last window and its pin",
             () => Process.GetProcessesByName("OUTLOOK").Length == 0,
             TimeSpan.FromSeconds(120));
         _output.WriteLine("OUTLOOK.EXE exited cleanly");
 
-        // (3) SF-1 shape on the service surface: probed comConnected never reports a
-        // dead held session; headless is omitted when not running.
+        // (3) outlook_health never calls a session connected whose Outlook is gone, and then says nothing of a window.
         HealthOutcome after = clock.Step("health with Outlook stopped", service.Health);
         _output.WriteLine("health with Outlook stopped: " + _fixture.IndexTimes.TakeReport());
         lastHealth = Describe(after);
@@ -397,17 +345,16 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.False(after.Outlook.ComConnected, "comConnected reported a dead session as connected (SF-1 regression)");
         Assert.Null(after.Outlook.Headless);
 
-        // (3b) With Outlook stopped AND the OutlookAISetup installer mutex held (acquired by this
-        // test - the D17 autostart guard), a search is refused, says that OutlookAI is being
-        // updated, and must NOT start Outlook. Until question 260 it answered from the index alone,
-        // with a warning: but only Outlook can say how many mails the index should hold.
+        // (3b) While Outlook is stopped and OutlookAI's setup runs, which holds the mutex that the test takes here, a search
+        // is refused, says that OutlookAI is being updated, and does not start Outlook. The index alone cannot answer it,
+        // because only Outlook can say how many mails the index should hold.
         using (var installerMutex = new System.Threading.Mutex(initiallyOwned: true, "OutlookAISetup", out bool createdNew))
         {
             try
             {
                 if (!createdNew)
                 {
-                    // Step (3b) only - the scenario carries on to (4) on a machine where it stands aside.
+                    // Only this step is left out; the test goes on with (4).
                     LivePopulationCoverage.StandAsideForAUser(
                         _fixture.Settings,
                         "a real OutlookAISetup mutex is already held (an add-in install or update is running)",
@@ -443,11 +390,8 @@ public sealed class LiveDisconnectRecoveryTests
             }
         }
 
-        // (4) Recovery: the next COM-needing call reattaches via D17 autostart - headless (D33).
-        // This is the step the 2026-08-18 run was inside when it was stopped, and the one
-        // most likely to block without ever returning: it cold-starts OUTLOOK.EXE through
-        // Activator.CreateInstance on the Outlook.Application ProgID, which has no timeout
-        // of its own and cannot be given one from this side.
+        // (4) The next call that needs Outlook starts it again, without a window. This is the step most likely to hang:
+        // creating Outlook.Application starts OUTLOOK.EXE and has no time limit of its own.
         AccountsOutcome reattached = clock.Step("reattach: list_accounts must re-autostart Outlook", service.ListAccounts);
         Assert.True(reattached.Accounts.Count > 0);
         AssertTheColdStartSettled("the reattach");
@@ -461,12 +405,10 @@ public sealed class LiveDisconnectRecoveryTests
     }
 
     /// <summary>
-    /// The cold start a step just made, as the connection that made it saw it - and what the settle wait cost
-    /// (Q175 (a), measured here because this is the one test that stops and starts Outlook). Every start must
-    /// have waited until Outlook was 20 s old. On the Outlook guests (<see cref="LiveMachineProfile.Portable"/>)
-    /// it must also have settled on every condition inside the starting limit: they have no add-in that keeps
-    /// Outlook busy, so a wait ended by age or waived there is a defect. The Exchange VM's Outlook syncs real
-    /// mailboxes as it starts, and a wait that ends at the limit there is the wait doing its job.
+    /// The start of Outlook that a step just made has to have waited until Outlook was 20 s old. On a test guest
+    /// (<see cref="LiveMachineProfile.Portable"/>) Outlook also has to have come to rest within the time for a start,
+    /// because no add-in keeps it busy there; a wait that ended otherwise is a fault. On the Exchange machine Outlook
+    /// synchronizes real mailboxes as it starts, and may use all of that time.
     /// </summary>
     private void AssertTheColdStartSettled(string which)
     {
@@ -484,10 +426,9 @@ public sealed class LiveDisconnectRecoveryTests
     }
 
     /// <summary>
-    /// 227 (c): after a cold start by this process, health's start block and its sessions block both name OutlookAI
-    /// as the starter - one answer, from the note the starting connection's guard wrote - and the session list's row
-    /// of this process says it started Outlook. Here the server and the process that connects are one process, so a
-    /// row matched by the server's id instead of its own would pass as well; T1 holds that apart with two.
+    /// After this process started Outlook, both parts of outlook_health name OutlookAI as the one that did, and the list of
+    /// sessions says it of this process. Here the server and the process that connects are one, so a row found by the
+    /// server's id would pass too; T1 tests it with two.
     /// </summary>
     private void AssertBothBlocksNameThisProcessAsTheStarter(HealthOutcome health, string which)
     {
@@ -504,17 +445,14 @@ public sealed class LiveDisconnectRecoveryTests
         Assert.Contains(sessions!.Attached, r => r.Pid == self && r.StartedOutlook);
     }
 
-    /// <summary>One health reading, short enough to sit inside a failure message.</summary>
+    /// <summary>One answer of outlook_health, short enough for a failure's message.</summary>
     private static string Describe(HealthOutcome health)
     {
         return $"running={health.Outlook.Running} comConnected={health.Outlook.ComConnected} "
             + $"headless={health.Outlook.Headless?.ToString() ?? "null"}";
     }
 
-    /// <summary>
-    /// Every OUTLOOK.EXE process by id and start time, for the log only - so a restart between two
-    /// steps shows as a new id (D49 diagnostic, 2026-10-03).
-    /// </summary>
+    /// <summary>Every OUTLOOK.EXE by id and start time, for the log: another Outlook between two steps shows as another id.</summary>
     private static string DescribeOutlookProcesses()
     {
         Process[] processes = Process.GetProcessesByName("OUTLOOK");
@@ -546,7 +484,7 @@ public sealed class LiveDisconnectRecoveryTests
         }
     }
 
-    /// <summary>The independent gateway session's D49 pin state, for the log only - never asserted.</summary>
+    /// <summary>What the session says of its invisible Explorer, for the log only.</summary>
     private static string DescribePin(ComGateway gateway)
     {
         try
@@ -566,9 +504,8 @@ public sealed class LiveDisconnectRecoveryTests
     }
 
     /// <summary>
-    /// What this test says when the S7 Outbox count is not a clean zero - or null when it is, and the parked windows
-    /// may be closed: <see cref="LiveOutlookRestart.OutboxRefusal"/>, the shared stop's refusal, which says why it
-    /// FAILS on every machine profile (Q76) rather than skipping.
+    /// Why Outlook may not be ended with these items in the Outboxes, or null when they are known to be empty:
+    /// <see cref="LiveOutlookRestart.OutboxRefusal"/>, which says why that fails on every machine.
     /// </summary>
     internal static string? OutboxRefusal(int outboxItems)
     {
@@ -576,38 +513,20 @@ public sealed class LiveDisconnectRecoveryTests
     }
 
     /// <summary>
-    /// The scenario's clock, its budget, and the diagnosis it produces when either runs out.
+    /// The clock of the scenario, its limits, and what it says when one runs out.
     /// <para>
-    /// Two numbers, both derived from figures the project already committed to rather than
-    /// invented here.
+    /// A step gets the longer of two times: what the live tests give a mail to arrive
+    /// (<see cref="LiveInboxArrival.DeadlineSeconds"/>), and one and a half times what the product gives one call to Outlook
+    /// (<c>ComOperationBudgets.OperationDeadlineMs</c>). Every step here is such a call, and with less time the test would
+    /// give up on one that the product still waits for.
     /// </para>
     /// <para>
-    /// <b>Per step: the LARGER of the live tier's arrival allowance and 1.5x the product's
-    /// own operation deadline.</b> <see cref="LiveInboxArrival.DeadlineSeconds"/> (180 s) is
-    /// the live tier's allowance for the slowest real thing it waits on, a mail crossing a
-    /// real mail server. <c>ComOperationBudgets.OperationDeadlineMs</c> is the point at which
-    /// the product itself declares a single Outlook operation wedged and reclaims the COM
-    /// host, and every step here is one such operation - so a step bounded BELOW that number
-    /// would abandon calls the shipped product is still happily waiting on. It used to be
-    /// the arrival allowance alone, with a remark that it was "also 1.5x" the deadline; when
-    /// that deadline was raised to 300 s on 2026-08-19 the remark stopped being true and the
-    /// bound stopped being safe, so the relationship is computed now instead of asserted.
+    /// The scenario gets five steps. Its own waits can take nine minutes together, and beside them it ends and starts
+    /// Outlook up to twice and asks it a few times.
     /// </para>
     /// <para>
-    /// <b>Whole scenario: five steps.</b> The test's own condition waits already account for
-    /// 393 s in the worst case (60 + 120 + 15 + 30 + 3 + 45 + 120), and on top of that it
-    /// drives two full Outlook exits, two cold starts, a degraded search and three health
-    /// reports. Five steps leaves ample headroom above a plausible slow-machine run while
-    /// still failing far inside the time the 2026-08-18 run had burned when it was stopped
-    /// by hand.
-    /// </para>
-    /// <para>
-    /// A step that expires ABANDONS its worker thread, deliberately. The thread is inside a
-    /// COM call that nothing in this process can cancel - that is precisely why the product
-    /// moved COM into a killable child, and precisely what the in-process gateway used here
-    /// documents that it cannot do. Abandoning one pool thread is the cheaper of the two
-    /// available outcomes; the other one is the whole run hanging and the artifact sweep
-    /// never running.
+    /// A step that runs out of time leaves its thread behind, inside a COM call that nothing in this process can end. The
+    /// other choice is a run that hangs, and a sweep that never runs.
     /// </para>
     /// </summary>
     private sealed class ScenarioClock
@@ -628,7 +547,7 @@ public sealed class LiveDisconnectRecoveryTests
             _observe = observe;
         }
 
-        /// <summary>Elapsed scenario time, for the success log.</summary>
+        /// <summary>The time spent, for the log.</summary>
         internal string Spent => $"{_clock.Elapsed.TotalSeconds:F0} s of the {ScenarioBudget.TotalSeconds:F0} s budget";
 
         private TimeSpan Remaining
@@ -641,14 +560,8 @@ public sealed class LiveDisconnectRecoveryTests
         }
 
         /// <summary>
-        /// Runs one blocking COM or service call under a bound, and fails naming it when it
-        /// does not come back.
-        /// <para>
-        /// The body runs on a pool thread, which is where the shipped server runs these calls
-        /// too (<c>OutlookTools.GuardAsync</c> wraps every tool in <c>Task.Run</c>), so this
-        /// changes no apartment behaviour: the COM work funnels onto the session's own pumped
-        /// STA thread either way.
-        /// </para>
+        /// Runs one blocking call within a limit, and fails with its name when it does not come back. It runs on a pool
+        /// thread, as the server's own calls do; the COM work goes to the session's own STA thread either way.
         /// </summary>
         internal T Step<T>(string what, Func<T> body)
         {
@@ -667,8 +580,7 @@ public sealed class LiveDisconnectRecoveryTests
                 throw new TimeoutException(Expired(what, step.Elapsed, $"never returned (bound {budget.TotalSeconds:F0} s)"));
             }
 
-            // Not Task.Wait: that would re-wrap a genuine assertion failure inside an
-            // AggregateException and bury the message the test meant to report.
+            // Not Task.Wait, which would hide the message of a failed assertion in an AggregateException.
             return work.GetAwaiter().GetResult();
         }
 
@@ -682,24 +594,15 @@ public sealed class LiveDisconnectRecoveryTests
             }
         }
 
-        /// <summary>
-        /// The same wait, reported rather than asserted, for the one condition this test
-        /// proceeds past either way.
-        /// </summary>
+        /// <summary>The same wait for a condition that the test goes on without: it says whether it came true.</summary>
         internal bool TryWaitUntil(string condition, Func<bool> probe, TimeSpan timeout)
         {
             return Poll(condition, probe, timeout, out _, out _);
         }
 
         /// <summary>
-        /// The poll itself. It reports the budget it actually used rather than letting the
-        /// caller recompute one - by the time a wait has failed, Remaining has shrunk by
-        /// exactly the amount that wait took, so a recomputed number would understate the
-        /// bound in the very message written to explain it.
-        /// <para>
-        /// Every probe passed in here reads Windows or a local flag, never COM, so the poll
-        /// cannot itself become the thing that hangs.
-        /// </para>
+        /// The wait itself. It gives back the limit that it used, because the time that remains has shrunk by what the wait
+        /// took. A probe may read only Windows or a field of this process and never call COM, so that it cannot hang.
         /// </summary>
         private bool Poll(string condition, Func<bool> probe, TimeSpan timeout, out TimeSpan budget, out TimeSpan waited)
         {
@@ -723,12 +626,7 @@ public sealed class LiveDisconnectRecoveryTests
             return last;
         }
 
-        /// <summary>
-        /// The failure text. It names the condition that was still unmet, what was spent
-        /// reaching it, and the state observed at that moment - because a bound whose message
-        /// is "timed out" has not removed the debugging cost, only moved it to whoever reads
-        /// the next run.
-        /// </summary>
+        /// <summary>What a failure says: what did not come, the time spent, and what was seen at that moment.</summary>
         private string Expired(string what, TimeSpan spent, string why)
         {
             string message =

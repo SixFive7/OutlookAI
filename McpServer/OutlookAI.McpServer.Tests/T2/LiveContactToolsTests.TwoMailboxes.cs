@@ -9,8 +9,8 @@ using static OutlookAI.McpServer.Tests.T2.LiveContactSamples;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The contact tools over two mailboxes: a guest with data files has a second made-up one in which a test may write contacts
-/// (question 291). On the Exchange machine the second mailbox is a real one, so nothing here runs there.
+/// The contact tools over two mailboxes. A guest with data files has a second made-up mailbox in which a test may write
+/// contacts. On the Exchange machine the second mailbox is a real one, so nothing here runs there.
 /// </summary>
 public sealed partial class LiveContactToolsTests
 {

@@ -10,35 +10,30 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live measurement and pin for ATTACHMENT names holding <c>% / \ * ?</c> (the Q99 follow-up,
-/// 2026-10-03, carried over from branch <c>q99-name-encoding-followup</c>; <c>Docs/live-tier-on-the-vm.md</c>
-/// section 8 item 29). An attachment-content row's URL ends <c>/at=&lt;id&gt;:&lt;file name&gt;</c>, and the
-/// product reads that file name straight out of the URL - into the hit's <c>attachmentFileName</c>, and into
-/// the subject <c>read</c> looks the parent mail up by when the URL route cannot open it.
+/// The name of an attachment reaches an agent as it is, also when it holds a percent sign. An attachment's address in the
+/// index ends with <c>/at=&lt;id&gt;:&lt;file name&gt;</c>, and the product reads the name from there: for the hit's
+/// <c>attachmentFileName</c>, and for the subject by which <c>read</c> looks for the mail when the address itself does not
+/// open it.
 /// <para>
-/// <b>Measured on guest one, 2026-10-03, and what this pins.</b> The index does NOT percent-encode an
-/// attachment's file name: <c>OutlookAI 50% off.txt</c> and <c>OutlookAI %2A look-alike.txt</c> appear in the
-/// URL exactly as they are - unlike a store or folder name, whose <c>%</c> is <c>%25</c>. So the product
-/// decodes nothing there, and must not: a decode would turn the second name into
-/// <c>OutlookAI * look-alike.txt</c> (T1 <c>MapiItemUrlTests</c> pins the parser's half). The URL carries the
-/// attachment's FILE name, never its display name, so a display name holding the other four never reaches it.
-/// And no route the object model leaves open puts <c>/ \ * ?</c> into a file name: no file on disk can carry
-/// one, Outlook refuses a write of PR_ATTACH_LONG_FILENAME through the PropertyAccessor, and an embedded
-/// item's file name is its subject with exactly those characters taken out. Only mail from another system can
-/// carry them, and that half stays unmeasured.
+/// The index writes an attachment's file name without any code: <c>OutlookAI 50% off.txt</c> and <c>OutlookAI %2A
+/// look-alike.txt</c> stand in the address as they are, unlike the name of a store or a folder, whose <c>%</c> is
+/// <c>%25</c>. So the product must decode nothing there, or the second would become <c>OutlookAI * look-alike.txt</c>
+/// (<c>T1/MapiItemUrlTests</c> holds how it reads the address). It is the file name that stands there, never the display
+/// name.
 /// </para>
 /// <para>
-/// <b>What it asserts:</b> each name the index can carry comes back in the URL as it is, and the chain an
-/// agent follows holds for it - the hit's <c>attachmentFileName</c> is the attachment's real file name;
-/// <c>read</c> opens the parent and lists an attachment of exactly that name, which is this one;
-/// <c>save_attachment</c> saves it, of its size, into OutlookAI's download folder (Q198 (a)). And Outlook still
-/// strips <c>/ \ * ?</c> from an embedded item's file name - the day it stops, that probe says a route to
-/// measure them exists.
+/// The characters <c>/ \ * ?</c> cannot be tried. No file on disk can have them in its name, Outlook refuses to write
+/// PR_ATTACH_LONG_FILENAME through the PropertyAccessor, and it takes them out of the file name it gives an attached mail.
+/// Only mail from another system can have them. The test fails when Outlook leaves one in, because then they can be tried.
 /// </para>
 /// <para>
-/// SAFETY: two tagged drafts in the hub (S2/S3) - the item that is embedded, and the draft carrying the
-/// attachments, made from files this test writes to its own temp directory; the saved copies go to a folder of
-/// this run's own inside the download folder; all of it removed, the folders by their own paths.
+/// For each name the test follows what an agent does: the hit names the file, <c>read</c> opens the mail and lists an
+/// attachment of exactly that name, and <c>save_attachment</c> saves it, with its size, into OutlookAI's download folder.
+/// </para>
+/// <para>
+/// It makes two tagged drafts in the test mailbox, one to attach and one with the attachments, from files in a temp folder
+/// of its own. The saved copies go into a folder of this run inside the download folder. All of it is removed at the end,
+/// the folders by their own paths.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.MoveArchive)]
@@ -49,7 +44,7 @@ public sealed class LiveAttachmentNameEncodingTests
     private const int IndexPollSeconds = 5;
     private const int StatementTimeoutSeconds = 15;
 
-    /// <summary>The four characters no route Outlook leaves open puts into an attachment's file name.</summary>
+    /// <summary>The characters that an attachment's file name cannot be given on a test machine.</summary>
     private static readonly char[] Unreachable = { '/', '\\', '*', '?' };
 
     private readonly LiveMoveArchiveFixture _fixture;
@@ -74,9 +69,8 @@ public sealed class LiveAttachmentNameEncodingTests
     {
         string tokenRoot = "zqan" + Marker;
 
-        // The routes to a name Outlook leaves open (LiveOutlookTestMailer says why): a file's own name holds
-        // '%' but none of / \ * ?; a display name holds anything; an embedded item is named after its subject.
-        // The display-name and embedded probes are measurements of WHERE a name can go.
+        // A file's own name can hold '%' but none of / \ * ?, a display name can hold anything, and an attached mail is
+        // named after its subject. The last two probes show where such a name goes.
         Probe[] probes =
         {
             new("percent in the file name", "OutlookAI 50% off.txt", null, null),
@@ -125,8 +119,7 @@ public sealed class LiveAttachmentNameEncodingTests
 
             List<string> problems = new();
 
-            // The embedded item: a naming measurement only. Measured 2026-10-03, its row was not in the index
-            // after 300 s, so no row is waited for.
+            // The attached mail only for its name: the index had no entry for it after 300 s, so none is waited for.
             int embedded = Array.FindIndex(probes, p => p.EmbeddedSubjectWords != null);
             NamedAttachmentReading embeddedKept = draft.Attachments[embedded];
             if (embeddedKept.Error != null || embeddedKept.StoredFileName == null)
@@ -165,7 +158,7 @@ public sealed class LiveAttachmentNameEncodingTests
                 _output.WriteLine($"{label}: url file name '{spelled}' | subject '{IndexRows.Text(row, "System.Subject")}' | "
                     + $"name '{IndexRows.Text(row, "System.ItemNameDisplay")}' | path '{IndexRows.Text(row, "System.ItemPathDisplay")}'");
 
-                // The pin of the measurement itself: the URL carries the FILE name, as it is.
+                // The address has the file name, as it is.
                 if (!string.Equals(spelled, kept.StoredFileName, StringComparison.Ordinal))
                 {
                     problems.Add($"{label}: the index spells the file name '{kept.StoredFileName}' as '{spelled}' in the URL - "
@@ -199,8 +192,8 @@ public sealed class LiveAttachmentNameEncodingTests
     }
 
     /// <summary>
-    /// The product, end to end, as an agent drives it: the hit names an attachment, read opens the parent and
-    /// lists its attachments, and the one the hit named is found in that list BY NAME and saved by its index.
+    /// What an agent does: the hit names an attachment, read opens the mail and lists its attachments, and the one the hit
+    /// named is found in that list by its name and saved by its index.
     /// </summary>
     private void ProveTheChain(
         string label, int i, string realName, long size, string tokenRoot, string saveFolder, List<string> problems)
@@ -276,7 +269,7 @@ public sealed class LiveAttachmentNameEncodingTests
         }
     }
 
-    /// <summary>Polls the user's MAPI root for each probe's attachment row, by its own term, SELECT only.</summary>
+    /// <summary>Waits until the index has the entry of each probe's attachment, looked for by the probe's own word.</summary>
     private Dictionary<int, IReadOnlyDictionary<string, object?>> WaitForAttachmentRows(string tokenRoot, IReadOnlyList<int> wanted)
     {
         IIndexClient client = IndexClientFactory.CreateAuto(out _);
@@ -319,6 +312,6 @@ public sealed class LiveAttachmentNameEncodingTests
         return found;
     }
 
-    /// <summary>One attachment to make: a file on disk (optionally shown under a display name), or an embedded item whose subject carries the words.</summary>
+    /// <summary>One attachment to make: a file, which can be shown under another name, or an attached mail whose subject holds the words.</summary>
     private sealed record Probe(string Label, string? DiskName, string? DisplayName, string? EmbeddedSubjectWords);
 }

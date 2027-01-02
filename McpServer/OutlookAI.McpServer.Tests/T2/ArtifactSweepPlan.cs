@@ -2,141 +2,71 @@
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>What the post-run artifact sweep is entitled to do to ONE store.</summary>
+/// <summary>What the sweep of test items may do to one store.</summary>
 public enum ArtifactSweepAction
 {
-    /// <summary>
-    /// Count, purge whatever is found, count again, and require zero. The ordinary case: a store
-    /// the suite writes to, swept because the suite is what put the artifacts there.
-    /// </summary>
+    /// <summary>Count, delete what is found, count again and require zero: a store the tests may write to.</summary>
     Sweep = 0,
 
-    /// <summary>
-    /// Count, and nothing else. A store the write allowlist refuses - so a tagged item in it is
-    /// not a cleanup job the sweep should finish, it is a finding the sweep should report.
-    /// </summary>
+    /// <summary>Count only: a store the write allowlist refuses. A tagged item in it is reported, never deleted.</summary>
     CountOnly = 1,
 }
 
 /// <summary>
-/// Why the sweep is not entitled to delete from a store. Three different sentences to whoever
-/// reads the refusal, because they are three different situations: somebody declared this store
-/// off limits, this store belongs to somebody else, or nothing ever granted it.
+/// Why the sweep may not delete from a store. Each reason reads differently in a refusal: somebody declared the store off
+/// limits, it is somebody else's mailbox, or nothing grants it.
 /// </summary>
 public enum ArtifactSweepWithheld
 {
-    /// <summary>Nothing is withheld - the sweep may delete here.</summary>
+    /// <summary>Nothing is withheld: the sweep may delete here.</summary>
     NotWithheld = 0,
 
-    /// <summary>
-    /// Named in <c>bystanderStoreDisplayNames</c>: watched by the count tripwire precisely
-    /// because nothing writes to it.
-    /// </summary>
+    /// <summary>Named in <c>bystanderStoreDisplayNames</c>: the count tripwire watches it because nothing may write to it.</summary>
     DeclaredBystander = 1,
 
     /// <summary>
-    /// Named in <c>expectedDelegateStoreDisplayNames</c>: a delegate/shared mailbox, read-only
-    /// for tests under mailbox-safety rule 3. Somebody else's mail, in the most literal sense of
-    /// any tier here.
+    /// Named in <c>expectedDelegateStoreDisplayNames</c>: a delegate or shared mailbox, somebody else's mail, read-only for
+    /// tests (mailbox-safety rule 3).
     /// </summary>
     ReadOnlyDelegate = 2,
 
-    /// <summary>
-    /// No declaration at all - the allowlist simply grants this store no delete. A gap rather
-    /// than a decision, and it reads differently for being one.
-    /// </summary>
+    /// <summary>Not declared at all: the allowlist grants no delete on it. A gap in the settings, not a decision.</summary>
     NoGrant = 3,
 }
 
 /// <summary>
-/// The post-run artifact sweep, decided store by store before any COM call.
-///
+/// Decides, store by store and before any COM call, what the sweep of test items does. Every live run must end with no item
+/// that carries the live-tier subject tag (mailbox-safety rule 4).
 /// <para>
-/// <b>What the sweep is.</b> Mailbox-safety rule 4: every live run must end with zero items
-/// carrying the live-tier subject tag, proven by walking every store the census watches
-/// (<see cref="LiveStoreCountTripwire.WatchedStores"/>) and counting. Self-send copies materialise
-/// with lag, so a store the suite may write to gets one purge pass before its count is believed.
+/// It visits every store the count tripwire watches (<see cref="LiveStoreCountTripwire.WatchedStores"/>): the primary
+/// stores, the delegate and shared mailboxes and the bystanders. The tripwire fails only when a count goes down, so a test
+/// item that turned up in one of those stores would pass it in silence. That is why the sweep counts the stores it may not
+/// touch as well, and fails on one that holds something.
 /// </para>
-///
 /// <para>
-/// <b>The defect this closes.</b> That walk used to purge unconditionally: any store whose count
-/// came back non-zero was handed to <c>DeleteTaggedArtifactsUntilStableZero</c>. But
-/// <c>expectedStoreDisplayNames</c> is also where the measurement corpus is declared - it has to
-/// be, or the count tripwire never censuses it - and the corpus store is a declared BYSTANDER,
-/// the tier the write allowlist refuses every kind of write to. Until the subject tags were split
-/// on 2026-08-25 the corpus carried the same tag as the live tier's artifacts, and that sweep was
-/// one non-zero count away from deleting twenty thousand real items. The tag split removed the
-/// match. It did not remove the AIM: the code still pointed a delete at a store no test may write
-/// to, and what stopped it was a property of the data rather than of the code.
+/// It deletes only where the write allowlist grants a delete. A bystander can hold the measurement corpus or a real mailbox,
+/// and a delete aimed there must be impossible whatever the items' subjects say. The allowlist is asked, not the list of
+/// bystanders, because it answers for every kind of store.
 /// </para>
-///
 /// <para>
-/// <b>What was chosen, and over what.</b> Not a skip - skipping the bystanders gives up the one
-/// thing worth knowing, which is whether an artifact ever reached one. Not "leave it to the count
-/// tripwire" either, and that argument is worth writing down because it is the obvious one: the
-/// tripwire fires on a per-store item-count DECREASE, and an artifact appearing in a bystander is
-/// an INCREASE. It would pass in silence. So the sweep walks every store including the
-/// bystanders, COUNTS every one of them, deletes from none it may not write to, and FAILS -
-/// naming the store and the count - if a count it cannot act on is non-zero.
+/// In a store the tests write to, the copies of a mail sent to itself can arrive late, so one purge goes before the count
+/// that decides.
 /// </para>
-///
 /// <para>
-/// <b>Why it is phrased as "may the allowlist delete from this store" rather than "is it
-/// declared a bystander".</b> The declaration is the narrower question: every store the sweep
-/// visits is the hub, a declared bystander, a declared delegate/shared mailbox or a store the
-/// identity grant covers, and only the FIRST of those is what "is it declared a bystander" asks
-/// about. Asking the allowlist covers all four with one question, it keeps answering correctly if
-/// <c>LiveStoreWriteGuard.Build</c> ever stops deriving the grant the way it does, and it means
-/// this class can
-/// never hand the purge a store <c>LiveOutlookTestMailer</c> would refuse anyway - which today is
-/// what actually stops the corpus being deleted, and is a refusal thrown from inside the loop that
-/// names the guard rather than the finding. The declaration is still carried separately, because
-/// the two failures read differently to whoever hits them.
-/// </para>
-///
-/// <para>
-/// <b>The half that was still missing, closed 2026-09-15.</b> The walk was over
-/// <c>expectedStoreDisplayNames</c>, and that is NOT the set the run watches: the count tripwire
-/// watches <c>expectedStoreDisplayNames</c> UNION <c>expectedDelegateStoreDisplayNames</c> UNION
-/// <c>bystanderStoreDisplayNames</c>. So every delegate/shared mailbox - the tier mailbox-safety
-/// rule 3 calls read-only, somebody else's mail - was censused for LOSS and never once counted for
-/// ARRIVAL, and a declared bystander that is declared via the delegate list (which
-/// <c>BystanderCorpusDeclarationTests</c> explicitly permits) was not visited at all. The argument
-/// above is the whole argument here too, one store wider: the tripwire fires on a DECREASE, an
-/// artifact turning up is an INCREASE, and the two guards have to cover the SAME set or there is a
-/// store where one direction is unguarded. The sweep now plans over
-/// <see cref="LiveStoreCountTripwire.WatchedStores"/> itself rather than over a list that happens
-/// to overlap it, and <c>TheSweepVisitsEveryStoreTheCountTripwireWatches</c> is the pin that keeps
-/// the two sets one set. Counting is a read; nothing new is deleted anywhere, and a delegate
-/// mailbox is <see cref="ArtifactSweepAction.CountOnly"/> by construction because the allowlist has
-/// always refused it every kind of write.
-/// </para>
-///
-/// <para>
-/// Pure: store names in, strings out. No COM, no settings file, no mailbox. That is deliberate and
-/// it is this repository's established shape for live-tier decisions - see
-/// <see cref="TripwireWatchSoundness"/> and <see cref="IdentityDraftCoverage"/>. CI can never run
-/// the tier that consumes this, so the decision lives where CI can pin every branch of it and the
-/// live side is one call.
+/// Names in, text out: no COM and no settings file, so T1 holds every branch without a mailbox.
 /// </para>
 /// </summary>
 public static class ArtifactSweepPolicy
 {
-    /// <summary>
-    /// The phrase to grep a run log for when the sweep finds a tagged item somewhere nothing was
-    /// entitled to put one. In one place because the refusal text wraps it and the T1 pin greps
-    /// for it.
-    /// </summary>
+    /// <summary>The words a refusal starts with when a store that nothing may write to holds a tagged item. T1 looks for them.</summary>
     public const string Residue = "TAGGED ARTIFACT IN A STORE NO TEST MAY WRITE TO";
 
-    /// <summary>The phrase for a sweep that was handed nothing to walk.</summary>
+    /// <summary>The words of the refusal when the sweep has no store to visit.</summary>
     public const string NothingToVisit = "THE ARTIFACT SWEEP WAS GIVEN NO STORE TO VISIT";
 
     /// <summary>
-    /// Plans the sweep over the stores <paramref name="settings"/> has the census watch - the
-    /// tripwire's OWN list, primaries plus delegate/shared mailboxes plus declared bystanders,
-    /// rather than a second derivation of it. Two derivations is how a store ends up watched for
-    /// loss and unwatched for arrival.
+    /// Plans the sweep over the stores the count tripwire watches. It asks the tripwire's own list, because a list made here
+    /// could leave a store watched for loss and not for arrival.
     /// </summary>
     public static ArtifactSweepPlan Assess(LiveTestSettings settings)
     {
@@ -145,9 +75,8 @@ public static class ArtifactSweepPolicy
     }
 
     /// <summary>
-    /// Plans the sweep over <paramref name="watchedStores"/> under <paramref name="allowlist"/>:
-    /// one step per distinct store, in the order given, each carrying whether this sweep may
-    /// delete from it and why not when it may not.
+    /// Plans the sweep over <paramref name="watchedStores"/> under <paramref name="allowlist"/>: one step per distinct
+    /// store, in the order given, with whether the sweep may delete from it and why not.
     /// </summary>
     public static ArtifactSweepPlan Assess(
         IEnumerable<string>? watchedStores, StoreWriteAllowlist allowlist)
@@ -174,11 +103,7 @@ public static class ArtifactSweepPolicy
         return new ArtifactSweepPlan(steps);
     }
 
-    /// <summary>
-    /// Which kind of off-limits a store is, asked in the order the declarations outrank each
-    /// other: a declared bystander first (the narrowest and most deliberate), then a declared
-    /// delegate/shared mailbox, then the plain absence of a grant.
-    /// </summary>
+    /// <summary>Why a store is off limits: a declared bystander first, then a declared delegate or shared mailbox, then no grant.</summary>
     private static ArtifactSweepWithheld Withheld(string store, bool mayDelete, StoreWriteAllowlist allowlist)
     {
         if (mayDelete)
@@ -196,10 +121,7 @@ public static class ArtifactSweepPolicy
             : ArtifactSweepWithheld.NoGrant;
     }
 
-    /// <summary>
-    /// Plans and runs the sweep for <paramref name="settings"/>. The whole of what the two live
-    /// call sites do.
-    /// </summary>
+    /// <summary>Plans and runs the sweep for <paramref name="settings"/>.</summary>
     public static ArtifactSweepPlan Run(
         LiveTestSettings settings,
         Func<string, int> countTagged,
@@ -211,30 +133,22 @@ public static class ArtifactSweepPolicy
     }
 
     /// <summary>
-    /// Walks <paramref name="plan"/>: counts every store, purges only the ones the plan says may
-    /// be purged, re-counts those, reports one line per store either way, and throws once at the
-    /// end if anything is left over anywhere.
+    /// Counts every store of <paramref name="plan"/>, purges and recounts the ones that may be purged, reports one line per
+    /// store, and throws once at the end with every refusal: a live run takes minutes, so one run has to show every problem.
     /// <para>
-    /// The COM half arrives as delegates so this loop - the part that decides what is handed to a
-    /// delete - runs in CI against fakes. <paramref name="purgeUntilStableZero"/> is called for a
-    /// <see cref="ArtifactSweepAction.CountOnly"/> store under no circumstances, and
-    /// <c>NeverPurgesAStoreTheAllowlistRefuses</c> is the pin that says so.
-    /// </para>
-    /// <para>
-    /// Every refusal is collected and thrown together rather than one per run: a live run costs
-    /// minutes and a mailbox, and finding the second problem only after fixing the first costs
-    /// another one.
+    /// <paramref name="purgeUntilStableZero"/> is never called for a <see cref="ArtifactSweepAction.CountOnly"/> store. The
+    /// COM calls come in as delegates, so T1 can hold that with stand-ins.
     /// </para>
     /// </summary>
-    /// <param name="plan">The per-store decision, from <see cref="Assess(LiveTestSettings)"/>.</param>
+    /// <param name="plan">The decision per store, from <see cref="Assess(LiveTestSettings)"/>.</param>
     /// <param name="countTagged">Counts tagged items in one store. Read-only.</param>
     /// <param name="purgeUntilStableZero">Deletes tagged items from one store until the count holds at zero.</param>
-    /// <param name="report">Where the per-store lines go - normally <c>ITestOutputHelper.WriteLine</c>.</param>
+    /// <param name="report">Where the lines go.</param>
     /// <param name="preExisting">
-    /// Tagged items a store the plan may NOT purge held before the run (<see cref="LiveArtifactBaseline"/>),
-    /// by store. Such a store passes when its count is still exactly that - those items are reported and
-    /// left alone - and fails when it has more (an arrival) or fewer (one left a store nothing may delete
-    /// from). Null or absent: zero, the rule before 2026-10-08. A store the plan may purge ignores it.
+    /// The tagged items that a store the plan may not purge held before the run, by store
+    /// (<see cref="LiveArtifactBaseline"/>). Such a store passes when it still holds exactly that many: they are reported
+    /// and left alone. With more, something arrived; with fewer, something left a store that nothing may delete from.
+    /// Without an entry the store must hold none. A store the plan may purge ignores it.
     /// </param>
     /// <returns>The plan that was walked, so a caller may assert on its shape.</returns>
     public static ArtifactSweepPlan Run(
@@ -251,9 +165,7 @@ public static class ArtifactSweepPolicy
 
         report(plan.Describe());
 
-        // Before the walk, not after it: a sweep over no store at all counts nothing, finds
-        // nothing and asserts nothing, and the line it prints is indistinguishable from a clean
-        // run. Refusing it here means the emptiness is never reported as a pass.
+        // A sweep over no store counts nothing and finds nothing, which would read as a clean run.
         string? vacuous = plan.Refusal();
         if (vacuous != null)
         {
@@ -294,10 +206,10 @@ public static class ArtifactSweepPolicy
     }
 
     /// <summary>
-    /// The test folders of every store the plan may remove a folder from, looked for at EVERY sweep: until 2026-12-28 they were
-    /// looked for only once a tagged item had been found, so a run that left nothing but an empty folder left it for good. A
-    /// store a test may make no folder in is not walked - the count tripwire fails on a folder added there. Returns the
-    /// refusals: a test folder that still stands, and a place that would not open, where one may stand unseen.
+    /// Removes the test folders of every store the plan may remove a folder from, also when no tagged item was found: an
+    /// empty test folder would otherwise stay for good. A store in which a test may make no folder is not visited; the count
+    /// tripwire fails on a folder added there. Returns the refusals: a test folder that still stands, and a place that would
+    /// not open, where one may stand unseen.
     /// </summary>
     /// <param name="plan">The per-store decision.</param>
     /// <param name="read">Reads one store's test folders. Read-only.</param>
@@ -337,10 +249,10 @@ public static class ArtifactSweepPolicy
 }
 
 /// <summary>A store's test folders, by what they ask for (<see cref="LiveOutlookTestMailer.ReadTestFolders"/>).</summary>
-/// <param name="Standing">Test folders outside Deleted Items, or with something in them: a clean-up that did not work.</param>
+/// <param name="Standing">Test folders outside Deleted Items, or with something in them: a cleanup that did not work.</param>
 /// <param name="EmptyInDeletedItems">
-/// Empty ones in Deleted Items, which a run may end with: one made and deleted in the same Outlook session can stay there until
-/// Outlook restarts (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>). The next run's sweep removes them.
+/// Empty ones in Deleted Items, which a run may end with: a folder made and deleted in one Outlook session can stay there
+/// until Outlook restarts (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>). The next run's sweep removes them.
 /// </param>
 /// <param name="NotOpened">Places in the folder tree that would not open, where a test folder may stand unseen.</param>
 public sealed record TestFolderReading(int Standing, int EmptyInDeletedItems, int NotOpened)
@@ -372,24 +284,13 @@ public sealed class ArtifactSweepStep
     /// <summary>What the sweep may do here.</summary>
     public ArtifactSweepAction Action { get; }
 
-    /// <summary>
-    /// Why the delete is withheld, when it is. Carried separately from <see cref="Action"/>
-    /// because "somebody declared this store off limits", "this mailbox belongs to somebody else"
-    /// and "the allowlist happens not to grant it" mean three different things to whoever reads
-    /// the failure - and the first two are decisions while the third is a gap.
-    /// </summary>
+    /// <summary>Why no delete is allowed here, for the words of a refusal.</summary>
     public ArtifactSweepWithheld Withheld { get; }
 
-    /// <summary>
-    /// True when this store is in <c>bystanderStoreDisplayNames</c> - watched precisely because
-    /// nothing writes to it.
-    /// </summary>
+    /// <summary>True when the store is named in <c>bystanderStoreDisplayNames</c>.</summary>
     public bool DeclaredBystander => Withheld == ArtifactSweepWithheld.DeclaredBystander;
 
-    /// <summary>
-    /// True when this store is in <c>expectedDelegateStoreDisplayNames</c> - a delegate/shared
-    /// mailbox, read-only for tests under mailbox-safety rule 3.
-    /// </summary>
+    /// <summary>True when the store is named in <c>expectedDelegateStoreDisplayNames</c>: read-only for tests (mailbox-safety rule 3).</summary>
     public bool ReadOnlyDelegate => Withheld == ArtifactSweepWithheld.ReadOnlyDelegate;
 
     /// <summary>True when the sweep may delete from this store.</summary>
@@ -398,7 +299,7 @@ public sealed class ArtifactSweepStep
     /// <summary>True when the sweep may remove a test folder from this store.</summary>
     public bool MayRemoveFolders { get; }
 
-    /// <summary>The line printed before a purge pass, naming what is about to be deleted.</summary>
+    /// <summary>The line printed before a purge.</summary>
     /// <param name="found">The count that triggered the purge.</param>
     public string Purging(int found)
     {
@@ -407,14 +308,13 @@ public sealed class ArtifactSweepStep
     }
 
     /// <summary>
-    /// The per-store line, printed for EVERY store and not only the interesting ones. A
-    /// count-only store says so in the line, so a run states what it did not do rather than
-    /// leaving a reader to infer from a zero that the store was swept clean.
+    /// The line of a store after its last count, printed for every store. One that is only counted says so, so a zero there
+    /// does not read as swept clean.
     /// </summary>
     /// <param name="count">The final count for this store.</param>
     /// <param name="preExisting">
-    /// For a store counted and not swept: the tagged items it held before the run. The line then reports
-    /// what the RUN left - the count less those - and names the ones that were already there.
+    /// For a store that is only counted: the tagged items it held before the run. The line then gives what the run left, and
+    /// names the earlier ones apart.
     /// </param>
     public string Announce(int count, int preExisting = 0)
     {
@@ -430,11 +330,9 @@ public sealed class ArtifactSweepStep
     }
 
     /// <summary>
-    /// The refusal for this store's final count, or null when it is zero. Two different
-    /// failures: a swept store still holding artifacts is a cleanup that did not converge; a
-    /// counted store holding any at all is something arriving where nothing should be able to
-    /// put it, which no other guard would report - the count tripwire fires on a DECREASE, and
-    /// this is an increase.
+    /// The refusal for a store's last count, or null when nothing is wrong. A swept store that still holds test items was
+    /// not cleaned. A store that is only counted and holds one got it from a write that should not have been possible, and
+    /// no other guard reports that.
     /// </summary>
     /// <param name="count">The final count for this store.</param>
     /// <param name="preExisting">For a store counted and not swept: the tagged items it held before the run.</param>
@@ -483,7 +381,7 @@ public sealed class ArtifactSweepStep
             + "hand. Do not widen the guard and do not sweep this store.";
     }
 
-    /// <summary>Why this store is counted rather than swept, in the words its reader needs.</summary>
+    /// <summary>Why this store is only counted, as words in a sentence.</summary>
     private string Because()
     {
         switch (Withheld)
@@ -502,10 +400,7 @@ public sealed class ArtifactSweepStep
     }
 }
 
-/// <summary>
-/// One run's sweep, store by store - see <see cref="ArtifactSweepPolicy"/> for why the walk is
-/// planned before it is executed.
-/// </summary>
+/// <summary>One run's sweep, store by store (<see cref="ArtifactSweepPolicy"/>).</summary>
 public sealed class ArtifactSweepPlan
 {
     internal ArtifactSweepPlan(IReadOnlyList<ArtifactSweepStep> steps)
@@ -524,13 +419,10 @@ public sealed class ArtifactSweepPlan
     /// <summary>The stores it counts and leaves alone.</summary>
     public IReadOnlyList<string> CountedOnly { get; }
 
-    /// <summary>
-    /// True when the sweep would visit nothing - the one shape whose green result means
-    /// nothing at all. <b>A refusal</b>, for the same reason the vacuous census is one.
-    /// </summary>
+    /// <summary>True when the sweep would visit no store: a green result would then mean nothing, so it is a refusal.</summary>
     public bool ProvesNothing => Steps.Count == 0;
 
-    /// <summary>The one-line summary printed before the walk.</summary>
+    /// <summary>The one-line summary printed before the sweep.</summary>
     public string Describe()
     {
         string line = "artifact sweep: " + Steps.Count + " store(s) - " + Swept.Count
@@ -543,7 +435,7 @@ public sealed class ArtifactSweepPlan
         return line + " (" + string.Join(", ", CountedOnly.Select(s => "'" + s + "'")) + ")";
     }
 
-    /// <summary>The refusal for the plan itself, or null when there is something to walk.</summary>
+    /// <summary>The refusal when there is no store to visit, or null.</summary>
     public string? Refusal()
     {
         if (!ProvesNothing)

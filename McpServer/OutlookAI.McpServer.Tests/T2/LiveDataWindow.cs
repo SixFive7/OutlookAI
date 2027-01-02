@@ -5,38 +5,29 @@ using OutlookAI.RemediationTools;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>A received-date window a live test asks the index for, and what it was anchored to.</summary>
+/// <summary>A window of received dates that a live test asks the index for.</summary>
 /// <param name="OnOrAfterUtc">The window's start, inclusive.</param>
-/// <param name="BeforeUtc">Its end, exclusive - or null for "up to now", which only the clock-anchored window uses.</param>
-/// <param name="Basis">What the window was anchored to, for the test's output.</param>
+/// <param name="BeforeUtc">Its end, exclusive; null for "up to now", which only a window by the clock has.</param>
+/// <param name="Basis">What it goes by, for the test's output.</param>
 public sealed record LiveDateWindow(DateTime OnOrAfterUtc, DateTime? BeforeUtc, string Basis);
 
 /// <summary>
-/// Anchors a live test's date window to the DATA when the machine declares data with a fixed anchor,
-/// and to the clock only when it does not - decided by the maintainer 2026-10-03 (Q130 (b) of
-/// <c>Docs/overnight-review-2026-10-03.md</c>), together with freezing the Outlook guests' clocks (Q130 (a)).
+/// Ties a live test's window of dates to the mail on the machine when that is a corpus with a fixed anchor, and to the clock
+/// when it is not.
 /// <para>
-/// <b>Why.</b> <c>LiveIndexSearchTests.ProbeParity_DateRangeQuery_HitsUnder2s</c> times an unscoped
-/// date-range query. It used to ask for "the last 30 days" of the clock, so on the indexed guest it
-/// timed a predicate that matched the 160,000-item Corpus A's rows only while that corpus was younger
-/// than 30 days - after 2026-11-01 it would still pass, on the hub's few dozen rows, while no longer
-/// timing what it is for. Anchored to the corpus it asks the same question on every run, whatever the
-/// clock says: the 30 days BEFORE the corpus's anchor, which select the same 24,596 of Corpus A's items
-/// for ever (<c>Testbed/testbed.json</c>, the vm-indexed record's <c>selectedByWindowDays</c>).
+/// <c>LiveIndexSearchTests.ProbeParity_DateRangeQuery_HitsUnder2s</c> times a query over dates. With a window by the clock
+/// it would match the corpus's mail only while that is younger than the window, and after that still pass, on a few dozen
+/// other rows, and time nothing. Tied to the anchor it asks for the same rows every time: the 30 days before it hold 24,596
+/// of the indexed guest's corpus (<c>Testbed/testbed.json</c>, <c>selectedByWindowDays</c>).
 /// </para>
 /// <para>
-/// <b>Where nothing has a fixed anchor</b> - a machine whose settings declare no corpus, such as the
-/// maintainer's workstation, whose mail is always current - the window stays what it was: the last
-/// N days of the clock, open-ended. The clock is still the only thing that makes that one meaningful.
+/// A machine whose settings name no corpus has mail that keeps coming in, and there the last N days of the clock are the
+/// right window. <c>T1/LiveDataWindowTests</c> has every case.
 /// </para>
-/// <para>Pure: the settings block and a clock in, a window out. <c>T1/LiveDataWindowTests</c> pins every branch.</para>
 /// </summary>
 public static class LiveDataWindow
 {
-    /// <summary>
-    /// The <paramref name="days"/> days before the declared corpus's anchor, or - with no corpus - the
-    /// last <paramref name="days"/> days before <paramref name="nowUtc"/>.
-    /// </summary>
+    /// <summary>The <paramref name="days"/> days before the corpus's anchor; without a corpus, those before <paramref name="nowUtc"/>.</summary>
     public static LiveDateWindow Before(CorpusSettings? corpus, int days, DateTime nowUtc)
     {
         if (days <= 0)
@@ -47,8 +38,8 @@ public static class LiveDataWindow
         CultureInfo invariant = CultureInfo.InvariantCulture;
         if (corpus != null && !string.IsNullOrWhiteSpace(corpus.AnchorUtc))
         {
-            // An anchor that does not parse is refused, never replaced by the clock: falling back would
-            // put back exactly the clock-relative window this exists to remove, and say nothing.
+            // An anchor that cannot be read is refused. The clock in its place would give the window that runs empty, and
+            // say nothing.
             DateTime anchor = CorpusManifest.ParseUtc(corpus.AnchorUtc)
                 ?? throw new InvalidOperationException(
                     $"The corpus anchor '{corpus.AnchorUtc}' is not an instant, so no window can be anchored to it. "

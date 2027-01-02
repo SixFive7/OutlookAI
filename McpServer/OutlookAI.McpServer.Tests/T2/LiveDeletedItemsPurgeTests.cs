@@ -7,29 +7,18 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2, cached Exchange: the purge the bystander's confirmed leftover takes from Deleted Items (Q219 (a)), tried on items
-/// of this run in the test account before it ever runs on the bystander - and run 10's sequence beside it.
+/// How an item is removed for good from Deleted Items in a cached Exchange mailbox, tried on two drafts of this run in the
+/// test account. Delete() on the object that the move to Deleted Items gives back can return without an error and leave the
+/// item there. So the purge takes it afresh from Deleted Items, by the EntryID it has there and its whole subject
+/// (<see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/>).
 /// <para>
-/// <b>Why.</b> On 2026-11-18 run 10 moved the confirmed leftover from the bystander's Sent Items to its Deleted Items
-/// and called Delete() on the copy the move handed back: that returned without error and did not purge it
-/// (Docs/live-tier-on-the-vm.md section 4.4a). The maintainer's answer to Q219 was to purge it from Deleted Items,
-/// by its new EntryID, with the path tried on a test item in the test account first. This is that trial, and it stays
-/// in the Exchange VM's write run, so the purge is proven again on every one.
+/// For the first draft the test only writes down what Delete() on that object did. The second is purged, and then no row
+/// with its subject may be left, and Deleted Items has to hold one item fewer.
 /// </para>
 /// <para>
-/// <b>What it does, all in the test account and all to items of this run</b> - each subject carries the tag and this
-/// run's marker, and the write guard grants the test account alone: two drafts are saved. The first is moved to
-/// Deleted Items and Delete() is called on the copy the move handed back, as in run 10; the test reports whether that
-/// left a row there, and never fails on it. The second is moved there and purged by
-/// <see cref="LiveOutlookTestMailer.PurgeTaggedItemFromDeletedItems"/> - the purge
-/// <see cref="LiveOutlookTestMailer.RemoveConfirmedLeftover"/> runs, pinned the same way, by the long-term EntryID read
-/// afresh from Deleted Items AND the exact subject - and must read back gone: no row left with its subject, and
-/// Deleted Items one item lighter. At the end, pass or fail, the sweep's own path takes back every item of this test by
-/// its marker - which purges from Deleted Items with items it takes from the folder itself - and none may be left: a
-/// third reading of the same question, and the test's own cleanup, whatever filter the run has.
-/// </para>
-/// <para>
-/// Content-free (S4): counts and yes-or-no comparisons of ids, never an id or another item's subject.
+/// Everything happens in the test account, the only store that the write guard allows, and only to items with the tag and
+/// this run's marker in their subject. At the end, pass or fail, the sweep removes every item of this test by its marker,
+/// and none may be left. The output has counts and whether two ids are the same, never an id.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
@@ -79,7 +68,7 @@ public sealed class LiveDeletedItemsPurgeTests
 
     private void TryThePurge(string hub, string marker)
     {
-        // Run 10's sequence: moved to Deleted Items, then Delete() on the copy the move handed back. Reported, never failed.
+        // Delete() on the object that the move gave back: written down, never asserted.
         string replaySubject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial, run 10 sequence");
         string replayId = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, replaySubject, "q219 purge trial " + marker, Array.Empty<string>());
         DeletedItemsMove replay = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, replayId, marker, deleteReturnedCopy: true);
@@ -91,7 +80,7 @@ public sealed class LiveDeletedItemsPurgeTests
                 ? " - it purged here"
                 : " - it did not purge here either; the row's id is the moved copy's: " + replaySameId.ToString(CultureInfo.InvariantCulture)));
 
-        // The purge: moved to Deleted Items, then purged by the path the confirmed leftover takes.
+        // The purge of an item taken afresh from Deleted Items.
         string subject = LiveOutlookTestMailer.TaggedSubject(marker, "purge trial");
         string id = LiveOutlookTestMailer.SaveTaggedDraftWithAttachments(hub, subject, "q219 purge trial " + marker, Array.Empty<string>());
         DeletedItemsMove moved = LiveOutlookTestMailer.MoveTaggedItemToDeletedItems(hub, id, marker, deleteReturnedCopy: false);

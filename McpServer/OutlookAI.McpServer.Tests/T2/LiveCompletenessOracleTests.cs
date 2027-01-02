@@ -9,36 +9,24 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 completeness oracle: a full COM walk of the
-/// tiny designated test-hub store builds ground truth; for at least three probe terms the
-/// set of expected matches (direct Subject/Body word inspection) must equal the
-/// index-search results, with any difference explained by the reported staleness
-/// frontier. Identity: index hits are mapped to REAL COM EntryIDs through
-/// <see cref="HitLocator"/> (the 24-byte decoded id is not openable on cached Exchange
-/// stores - Phase-1 finding) and compared against the walked items' EntryIDs.
-///
-/// Term-matching parity: the oracle queries the subject and the body, one after the other
-/// (the walk gives it no names, addresses or attachments to hold the default scope against),
-/// and picks terms whose corpus occurrences are all clean word-boundary occurrences, mirroring
-/// the index word breaker. Drafts and other items
-/// without ReceivedTime are excluded on both sides. Only the test-hub store is ever
-/// walked (S2); logging stays within the test-hub grant: generic single-word terms,
-/// counts and ids.
-///
-/// Residual rows: a small minority of index rows may point at items that no longer
-/// exist at the indexed location (deletes and cache rebuilds leave rows until the
-/// indexer garbage-collects - seen live after the Phase-6 full-caching resync). Those
-/// are logged and bounded, not forbidden; recall/precision asserts stay strict.
-///
-/// Deep-content extras (live-bitten 2026-07-26): System.Search.Contents indexes MORE
-/// than the COM plain-text subject+body - HTML-only tokens (link URLs, alt text),
-/// attachment text, address fields. A corpus-derived term can therefore match an
-/// index row whose walked item's plain text does NOT contain the term (verified live
-/// on a real mail: term absent from subject+body, present for the index). Such an
-/// extra is precision-POSITIVE for the product; the oracle tolerates it when the
-/// located item IS a walked real item whose corpus text provably lacks the term,
-/// bounded together with residual rows. Located mail items OUTSIDE the walk remain a
-/// hard failure.
+/// A search of the index finds what the mailbox holds. The test reads every mail of the small test mailbox through Outlook,
+/// takes at least three words from them, and compares the mails that hold each word with the ones the index gives. Nothing
+/// but the test mailbox is read, and the output holds single words, counts and ids.
+/// <para>
+/// A hit is compared by the EntryID of its mail in Outlook, which <see cref="HitLocator"/> finds: the id that the index has
+/// does not open in a cached Exchange mailbox.
+/// </para>
+/// <para>
+/// Subject and text are asked one after the other, because the test does not read names, addresses and attachments, which a
+/// search also looks in. The words are ones that always stand by themselves in the mails, so that the test and the index
+/// split the text alike. Drafts and other items without a received time are left out on both sides.
+/// </para>
+/// <para>
+/// A mail that the index misses has to be newer than the newest mail the index has. Two differences the other way are
+/// allowed, for a few rows: an entry of a mail that is gone, which the index can keep for weeks, and a mail of the test
+/// mailbox whose word stands only in what the index reads besides its plain text, such as a link, a picture's text, an
+/// attachment or an address. A hit that is no mail of the test mailbox fails the test.
+/// </para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
@@ -65,13 +53,13 @@ public sealed class LiveCompletenessOracleTests
         StoreScopeInfo hubScope = _fixture.GetScope(hubStore);
         string hubStoreId = _fixture.GetComStoreId(hubStore);
 
-        // Ground truth: every mail item of the tiny test-hub store (recursive COM walk).
+        // Every mail of the small test mailbox, read through Outlook.
         IReadOnlyList<ComWalkedItem> walk = _fixture.TestHubWalk;
         List<ComWalkedItem> corpus = walk.Where(i => i.ReceivedTime.HasValue).ToList();
         _output.WriteLine($"walked mail items={walk.Count} with ReceivedTime={corpus.Count}");
         Assert.True(corpus.Count > 0, "test-hub store walk found no mail items with ReceivedTime");
 
-        // Staleness frontier for the hub store, measured BEFORE the oracle queries.
+        // How far the index has come, asked before the searches.
         IndexStalenessReport staleness = _fixture.Service.GetStaleness(hubScope.StorePrefix);
         _output.WriteLine($"hub staleness frontierUtc={staleness.NewestIndexedReceivedUtc:O} ageMin={staleness.Age?.TotalMinutes:F1}");
 
@@ -114,7 +102,7 @@ public sealed class LiveCompletenessOracleTests
             queryMs += result.ElapsedMilliseconds;
         }
 
-        // Map every index hit to its real COM EntryID.
+        // Each hit's mail in Outlook.
         var located = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var locateFailures = new List<IndexHit>();
         foreach (IndexHit hit in hits.Where(h => h.DateReceivedUtc.HasValue))
@@ -136,7 +124,7 @@ public sealed class LiveCompletenessOracleTests
             + $"expectedOnly={expectedOnly.Count} locatedOnly={locatedOnly.Count} locateFailures={locateFailures.Count} "
             + $"queryMs={queryMs}");
 
-        // Ground-truth matches the index misses must lie beyond the staleness frontier.
+        // A mail that the index misses has to be newer than what it has come to.
         foreach (string id in expectedOnly)
         {
             ComWalkedItem item = corpus.First(i => string.Equals(i.EntryId, id, StringComparison.OrdinalIgnoreCase));
@@ -148,13 +136,9 @@ public sealed class LiveCompletenessOracleTests
             _output.WriteLine($"  expectedOnly {id} explained by staleness (received beyond frontier)");
         }
 
-        // Located index hits absent from the term's ground-truth SET. Two tolerable
-        // shapes: (a) the item IS in the walked corpus but its plain subject+body do
-        // not contain the term - the index matched deeper content
-        // (System.Search.Contents: HTML-only tokens, attachment text, address
-        // fields; class doc remarks) - logged and bounded below; (b) a non-mail
-        // item (outside oracle scope). A located MAIL item that is not in the walk
-        // at all remains a hard precision failure.
+        // Hits whose mail does not hold the word in its plain text. Either the index found the word in something else of
+        // that mail, which is allowed for a few, or the hit is no mail and none of this test's business. A mail that the
+        // walk did not see fails the test.
         int deepContentExtras = 0;
         foreach (string id in locatedOnly)
         {
@@ -181,16 +165,8 @@ public sealed class LiveCompletenessOracleTests
             _output.WriteLine($"  locatedOnly {id} is a non-mail item (class={opened.ItemClass}) - outside oracle scope");
         }
 
-        // Location failures = residual rows whose item no longer exists at the indexed
-        // location. Index rows CAN outlive their item (McpServer/README.md, load-bearing
-        // fact 12, for deleted artifacts; discovered again in Phase 7 after the tuning
-        // service's slider=All full-caching resync rebuilt this store's OST and left orphan
-        // rows pending indexer garbage collection). The product surfaces these as re-run-search
-        // errors, so the oracle tolerates a SMALL residue - correctness is carried by
-        // the strict asserts above: recall (expectedOnly=0 unless staleness-explained)
-        // and precision (no located mail row outside ground truth). A residue burst
-        // beyond 10% of rows still fails: that would indicate a locator regression or
-        // an index integrity problem, not leftovers.
+        // A hit whose mail cannot be found is an entry that outlived its mail. The product tells an agent to search again
+        // then, so a few of them are allowed. Many would mean that the way from a hit to its mail, or the index, is broken.
         foreach (IndexHit residue in locateFailures)
         {
             bool tagged = LiveOutlookTestMailer.MentionsSubjectTag(residue.Subject);
@@ -198,10 +174,7 @@ public sealed class LiveCompletenessOracleTests
                 + $"error={HitLocator.Locate(_fixture.Session, residue).Error}");
         }
 
-        // Tolerance: 10% of the term's hits, with a floor of ONE - a single
-        // residual/deep-content row on a low-frequency term (e.g. 1 of 3 hits) is
-        // normal store history, not an integrity signal; a real locator or index
-        // regression shows up as MANY tolerated rows and still fails here.
+        // At most one in ten, and always one: on a word with three hits a single such entry is normal.
         int tolerated = locateFailures.Count + deepContentExtras;
         Assert.True(tolerated <= Math.Max(1, hits.Count / 10),
             $"term '{term}': {locateFailures.Count} residual + {deepContentExtras} deep-content rows of {hits.Count} "
@@ -211,10 +184,9 @@ public sealed class LiveCompletenessOracleTests
     }
 
     /// <summary>
-    /// Chooses at least three ASCII probe terms from the corpus. A term qualifies when
-    /// every corpus occurrence is a clean word occurrence (no letter/digit neighbors), so
-    /// regex ground truth and the index word breaker agree. Deterministic: candidates
-    /// ordered by match count, then picked from the extremes and middle for diversity.
+    /// Chooses at least three words. A word is used when it stands by itself wherever it occurs in the mails, without a
+    /// letter or a digit beside it, so that the test and the index find it in the same places. The choice is the same each
+    /// time: the most frequent word, the one in the middle and the least frequent.
     /// </summary>
     private static List<string> SelectProbeTerms(List<ComWalkedItem> corpus)
     {
@@ -284,8 +256,6 @@ public sealed class LiveCompletenessOracleTests
         return picked;
     }
 
-    /// <summary>
-    /// True when the item came in after the staleness frontier.
-    /// </summary>
+    /// <summary>True when the item came in after the newest mail of the index, with a minute of room.</summary>
     private static bool ReceivedBeyondFrontier(DateTime receivedUtc, DateTime frontierUtc) => receivedUtc > frontierUtc.AddSeconds(-60);
 }

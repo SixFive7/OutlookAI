@@ -10,9 +10,9 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A mailbox's default folders as the mailbox itself names them against what Outlook says (question 260). The check of new mail opens those
-/// folders and skips the ones without an item, so a wrong one would hide a new mail. Read-only. On the Exchange machine one of the
-/// mailboxes is real, so the output calls them by number.
+/// A mailbox's default folders as the mailbox itself names them, against what Outlook says. The check of new mail opens
+/// those folders and skips the ones without an item, so a wrong one would hide a new mail. Read-only. On the Exchange
+/// machine one of the mailboxes is real, so the output calls them by number.
 /// </summary>
 [Collection(LiveCollections.Phase3)]
 [Trait("Category", "Live")]
@@ -114,7 +114,7 @@ public sealed class LiveDefaultFoldersTests
                 Stopwatch clock = Stopwatch.StartNew();
                 ComSweepResult whole = Session.SweepFoldersNewerThan(
                     since, MostMailsPerFolder, includeBodies: false, onlyStore: new SweptStore(store.StoreId),
-                    perStoreSinceUtc: new Dictionary<string, DateTime> { [store.StoreId] = since }); // as the index holds it: a shared one is kept here then
+                    perStoreSinceUtc: new Dictionary<string, DateTime> { [store.StoreId] = since }); // as for a store in the index, so that a shared one counts as on this PC
                 long ms = clock.ElapsedMilliseconds;
                 Assert.Equal(folders.Length, whole.FoldersSwept);
                 ILookup<string, string> found = whole.Items.ToLookup(m => m.FolderEntryId!, m => m.EntryId, OutlookIds.OneFolder);

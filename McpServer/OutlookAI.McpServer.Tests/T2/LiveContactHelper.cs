@@ -183,12 +183,13 @@ internal sealed class ComScope : IDisposable
 }
 
 /// <summary>
-/// TEST-ONLY: makes, reads, changes, moves and removes the contacts and contact groups of a live run, late-bound and through
-/// the session of <see cref="LiveOutlookTestMailer"/>. It is the witness of the contact tools, so nothing here asks the product.
+/// For tests only: makes, reads, changes, moves and removes the contacts and contact groups of a live run, late-bound and
+/// through the session of <see cref="LiveOutlookTestMailer"/>. The tests hold the contact tools against what this reads, so
+/// nothing here asks the tools.
 /// <para>
-/// Every contact carries the tag and the run's marker before it is first saved (<see cref="LiveContactRules.TagFor"/>), every
-/// write asks <see cref="LiveStoreWriteGuard"/> for <see cref="StoreWriteKind.Contact"/>, a change, a move and a delete look at
-/// the item's own subject first, and every entry id an item is made or met under goes into the ledger.
+/// Every contact carries the tag and the run's marker before it is first saved (<see cref="LiveContactRules.TagFor"/>),
+/// every write asks <see cref="LiveStoreWriteGuard"/> for <see cref="StoreWriteKind.Contact"/>, a change, a move and a
+/// delete look at the item's own subject first, and every entry id an item is made or met under goes into the ledger.
 /// </para>
 /// </summary>
 internal sealed class LiveContacts

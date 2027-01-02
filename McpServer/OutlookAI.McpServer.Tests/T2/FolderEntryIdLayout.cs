@@ -6,34 +6,31 @@ using OutlookAI.Core.Mapi;
 
 namespace OutlookAI.McpServer.Tests.T2;
 
-/// <summary>Which documented layout a folder's entry id has, read from its bytes alone.</summary>
+/// <summary>Which documented form a folder's entry id has, read from its bytes alone.</summary>
 public enum FolderEntryIdKind
 {
-    /// <summary>Neither layout below: a length or a fixed field that does not fit. Deliberately the ZERO value.</summary>
+    /// <summary>Neither form below: a length or a fixed field does not fit.</summary>
     Unknown = 0,
 
     /// <summary>
-    /// [MS-PST] 2.4.3.2 (Mapping between EntryID and NID): 24 bytes - four flag bytes, the 16-byte
-    /// provider UID that is the store's <c>PidTagRecordKey</c>, and the folder's 4-byte node id,
-    /// little-endian. Every PST, and every OST that Outlook keeps in that format (IMAP, the older
-    /// Outlook.com connector). [MS-PST] 2.2.2.6 (HEADER, <c>rgnid</c>): node ids are allocated by
-    /// incrementing a per-type counter, so a deleted folder's node id is not handed out again.
+    /// [MS-PST] 2.4.3.2 (Mapping between EntryID and NID), 24 bytes: four flag bytes, the 16-byte provider UID, which is the
+    /// store's <c>PidTagRecordKey</c>, and the folder's 4-byte node id, little-endian. Every PST has it, and every OST that
+    /// Outlook keeps in that format (IMAP, the older Outlook.com connector). Node ids are given out by counting up per type
+    /// ([MS-PST] 2.2.2.6, <c>rgnid</c>), so a deleted folder's node id is not given out again.
     /// </summary>
     Pst = 1,
 
     /// <summary>
-    /// [MS-OXCDATA] 2.2.4.1 (Folder EntryID): 46 bytes - four flag bytes, the 16-byte provider UID (a
-    /// private mailbox's MailboxGuid), a 2-byte folder type, the 16-byte database GUID and 6-byte global
-    /// counter of the folder's FID, and two pad bytes. Exchange, cached or online.
+    /// [MS-OXCDATA] 2.2.4.1 (Folder EntryID), 46 bytes: four flag bytes, the 16-byte provider UID (a private mailbox's
+    /// MailboxGuid), a 2-byte folder type, the folder's FID as a 16-byte database GUID and a 6-byte global counter, and two
+    /// pad bytes. Exchange, cached or online.
     /// </summary>
     ExchangeFolder = 2,
 }
 
 /// <summary>
-/// A folder entry id taken apart along the documented layouts - Q114, 2026-10-03, for
-/// <c>T2/LiveFolderIdentityTests</c>, which pins what each part does when a folder is renamed, moved
-/// or recreated. Pure: no COM, no I/O. It never decides that an id is valid - Outlook does that - it
-/// only names the parts, so a live test can say WHICH part changed.
+/// A folder's entry id taken apart as documented, so that <c>T2/LiveFolderIdentityTests</c> can say which part changes when
+/// a folder is renamed, moved or made again. It only names the parts; whether an id is valid is for Outlook to say.
 /// </summary>
 public sealed class FolderEntryIdLayout
 {
@@ -71,12 +68,12 @@ public sealed class FolderEntryIdLayout
     public string FlagsHex => Hex(0, Math.Min(4, Bytes.Length));
 
     /// <summary>
-    /// Bytes 4..19 as hex: the provider UID. On a PST it is the store's record key; on Exchange the
-    /// mailbox GUID. Null when the id is shorter than 20 bytes.
+    /// Bytes 4 to 19 as hex: the provider UID. In a PST that is the store's record key, in Exchange the mailbox GUID. Null
+    /// when the id is shorter than 20 bytes.
     /// </summary>
     public string? ProviderUidHex => Bytes.Length >= 20 ? Hex(4, 16) : null;
 
-    /// <summary>The part that names the folder WITHIN its store: the NID on a PST, the FID (database GUID plus global counter) on Exchange.</summary>
+    /// <summary>The part that names the folder within its store: the NID in a PST, the FID (database GUID and global counter) in Exchange.</summary>
     public string? FolderPartHex => Kind switch
     {
         FolderEntryIdKind.Pst => Hex(20, 4),
@@ -84,35 +81,31 @@ public sealed class FolderEntryIdLayout
         _ => null,
     };
 
-    /// <summary>A PST id's node-id type (low five bits of its first NID byte); null for any other layout.</summary>
+    /// <summary>The type in a PST id's node id (the low five bits of its first byte); null for any other form.</summary>
     public int? NidType => Kind == FolderEntryIdKind.Pst ? Bytes[20] & 0x1F : null;
 
-    /// <summary>An Exchange id's folder type (little-endian word at bytes 20..21); null for any other layout.</summary>
+    /// <summary>An Exchange id's folder type (little-endian, bytes 20 and 21); null for any other form.</summary>
     public int? ExchangeFolderType => Kind == FolderEntryIdKind.ExchangeFolder ? Bytes[20] | (Bytes[21] << 8) : null;
 
-    /// <summary>A PST id's node id as a number (little-endian at bytes 20..23); null for any other layout.</summary>
+    /// <summary>A PST id's node id as a number (little-endian, bytes 20 to 23); null for any other form.</summary>
     public uint? Nid => Kind == FolderEntryIdKind.Pst ? BitConverter.ToUInt32(Bytes, 20) : null;
 
     /// <summary>
-    /// The value the Windows Search index keeps in <c>System.ProviderItemID</c> for the object a PST id
-    /// names: <c>N</c> and its node id in ten decimal digits (<c>N0000032898</c> for node 0x8082) - MEASURED
-    /// 2026-10-03 (Q114/Q115) on every folder row and item row compared on the indexed test guest. It is
-    /// the "provider item ID" Microsoft documents in the blob a store pushes with each MAPI URL ("send only
-    /// the provider item ID for folders"). Unique only within its store: two PSTs' Inboxes share it. Null
-    /// for any other layout.
+    /// What the Windows Search index has in <c>System.ProviderItemID</c> for what a PST id names: <c>N</c> and its node id
+    /// in ten digits, as <c>N0000032898</c> for 0x8082. It is unique only within its store: the Inboxes of two PSTs share
+    /// it. Null for any other form.
     /// </summary>
     public string? PstProviderItemId => Nid is uint nid ? ProviderItemIdOf(nid) : null;
 
-    /// <summary>The <c>System.ProviderItemID</c> spelling of a node id: <c>N</c> and ten decimal digits - the product's own (<see cref="OutlookIds.ProviderItemIdOf"/>).</summary>
+    /// <summary>A node id as <c>System.ProviderItemID</c> spells it, by the product's own rule (<see cref="OutlookIds.ProviderItemIdOf"/>).</summary>
     public static string ProviderItemIdOf(uint nid)
     {
         return OutlookIds.ProviderItemIdOf(nid);
     }
 
     /// <summary>
-    /// Parses a hex entry id. Null for anything that is not even-length hex. A string that is hex but fits
-    /// neither layout comes back as <see cref="FolderEntryIdKind.Unknown"/>, so a caller can still report
-    /// its length and flags.
+    /// Reads an entry id from hex. Null for text that is no hex. Hex that fits neither form gives
+    /// <see cref="FolderEntryIdKind.Unknown"/>, so that a caller can still report its length and flags.
     /// </summary>
     public static FolderEntryIdLayout? Parse(string? entryIdHex)
     {
@@ -125,10 +118,9 @@ public sealed class FolderEntryIdLayout
     }
 
     /// <summary>
-    /// Every spelling under which a row's value could carry these bytes: hex in either case, base64, and
-    /// the Windows Search URL encoding (<see cref="EntryIdCodec.EncodeBytes"/>, each byte as U+AC00 plus
-    /// it) - the encoding the index already uses for an ITEM's id in its URL. A row that holds the
-    /// folder's id in any of them is a row that could address the folder without Outlook.
+    /// Every way in which a row of the index could hold these bytes: hex in either letter case, base64, and the encoding
+    /// that the index uses for an item's id in its address (<see cref="EntryIdCodec.EncodeBytes"/>, each byte added to
+    /// U+AC00). A row that holds a folder's id in one of them could lead to the folder without Outlook.
     /// </summary>
     public static IReadOnlyList<string> Spellings(byte[] bytes)
     {
@@ -144,9 +136,8 @@ public sealed class FolderEntryIdLayout
     }
 
     /// <summary>
-    /// Whether a value read from an index row carries <paramref name="needle"/>: a string through any of
-    /// <see cref="Spellings"/>, a byte array by containing the bytes, an array element by element.
-    /// Ordinal throughout - the hex spellings are listed in both cases rather than compared loosely.
+    /// Whether a value from a row of the index holds <paramref name="needle"/>: a text in one of its
+    /// <see cref="Spellings"/>, a byte array as the bytes themselves, an array element by element.
     /// </summary>
     public static bool ValueCarries(object? value, byte[] needle)
     {
@@ -190,7 +181,7 @@ public sealed class FolderEntryIdLayout
         return ValueCarries(Convert.ToString(value, CultureInfo.InvariantCulture), needle);
     }
 
-    /// <summary>Two hex entry ids as the same bytes - case does not matter, length does.</summary>
+    /// <summary>Whether two hex entry ids are the same bytes, whatever their letter case.</summary>
     public static bool SameBytes(string? a, string? b)
     {
         return OutlookAI.Core.AddIn.Hex.TryDecode(a, out byte[] x)
@@ -198,7 +189,7 @@ public sealed class FolderEntryIdLayout
             && x.AsSpan().SequenceEqual(y);
     }
 
-    /// <summary>One line naming the parts, for a test's output.</summary>
+    /// <summary>One line that names the parts, for a test's output.</summary>
     public string Describe()
     {
         StringBuilder sb = new StringBuilder();
@@ -216,7 +207,7 @@ public sealed class FolderEntryIdLayout
         return sb.ToString();
     }
 
-    /// <summary>The layout, as the product's folder IDs read it (<see cref="OutlookIds.Classify"/>): one rule, not two.</summary>
+    /// <summary>The form, by the rule the product uses for folder ids (<see cref="OutlookIds.Classify"/>).</summary>
     private static FolderEntryIdKind Classify(byte[] bytes)
     {
         return (FolderEntryIdKind)(int)OutlookIds.Classify(bytes);

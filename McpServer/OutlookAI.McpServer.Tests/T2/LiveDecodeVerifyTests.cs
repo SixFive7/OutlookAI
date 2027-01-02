@@ -8,22 +8,19 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 hit-mapping verification: 25 hits sampled across the
-/// indexed stores; every hit must become an openable COM item whose Subject and
-/// ReceivedTime match the index row, with at least 24 mapped by the module's primary
-/// path and the remainder by the ItemPathDisplay fallback.
-///
-/// PHASE-1 REALITY: the object model of a cached Exchange mailbox exposes 70-byte
-/// Exchange EntryIDs - GetItemFromID rejects the 24-byte OST-internal id decoded from
-/// the index URL there (0x80040107). In a data file that id opens its mail
-/// (McpServer/README.md, load-bearing fact 1). The decode still yields the correct 16-byte store UID
-/// (asserted below against the real EntryID bytes 4..19), and mapping goes through
-/// <see cref="HitLocator"/>: the id itself on a data file, URL folder segments -> narrow folder probe on
-/// Exchange (both primary), ItemPathDisplay derivation (fallback). Every located item is then re-opened by its
-/// REAL EntryID via GetItemFromID as the verify-on-open step.
-///
-/// May start Outlook (S7/D17); never stops it. Logging is content-free (S4): counts,
-/// hex ids, hresults, timings - no subjects/bodies.
+/// A hit of the index leads to its mail. Hits from every indexed store have to open as an item whose subject and time are
+/// those of the index row, and nearly all by the first way to it (<see cref="HitLocator"/>), not by the fallback on
+/// ItemPathDisplay.
+/// <para>
+/// The id in the address of an index row has 24 bytes. In a data file it is the mail's own EntryID and opens it. In a cached
+/// Exchange mailbox it is an id of the .ost file, which Outlook refuses (0x80040107); there the folders in the address lead
+/// to the mail, whose EntryID has 70 bytes. In both it holds the id of the store. McpServer/README.md, load-bearing fact 1,
+/// has the whole of it.
+/// </para>
+/// <para>
+/// These tests may start Outlook and never stop it. They write nothing, and give counts, ids, error codes and times, never a
+/// subject or a text.
+/// </para>
 /// </summary>
 [Collection(LiveCollections.Phase1)]
 [Trait("Category", "Live")]
@@ -41,8 +38,8 @@ public sealed class LiveDecodeVerifyTests
     }
 
     /// <summary>
-    /// The stores the index tier measures - the settings' INDEXED list, never the watched one, and
-    /// refused rather than empty (see <see cref="LiveTestSettings.RequireIndexedStores"/>).
+    /// The stores that Windows Search indexes on this machine, from the settings. An empty list is refused
+    /// (<see cref="LiveTestSettings.RequireIndexedStores"/>).
     /// </summary>
     private List<string> Indexed => _fixture.Settings.RequireIndexedStores().ToList();
 
@@ -89,8 +86,7 @@ public sealed class LiveDecodeVerifyTests
                 fallback++;
             }
 
-            // The store-UID claim: the real EntryID carries the decoded
-            // 16-byte store UID at bytes 4..19 (hex chars 8..39).
+            // The EntryID has the store's id in its bytes 4 to 19, and the address of the index row names the same store.
             string realId = location.EntryId;
             if (hit.StoreUidHex != null && realId.Length >= 40
                 && string.Equals(realId.Substring(8, 32), hit.StoreUidHex, StringComparison.OrdinalIgnoreCase))
@@ -99,11 +95,9 @@ public sealed class LiveDecodeVerifyTests
             }
             else
             {
-                // Phase-1 finding: items indexed under the OWNER account's /1/ delegate
-                // subtree carry the OWNER store's UID in the URL short id, while the item
-                // physically lives in the delegate's own store (different UID in the real
-                // EntryID). Routing must therefore use the folder-segment delegate rule,
-                // never the UID, for store-type-1 hits.
+                // The index holds a shared mailbox under the account that opens it, with the id of that account's store in
+                // the address, while the mail is in a store of its own. So such a hit (store type 1) is led by the folders
+                // in its address and never by that id.
                 if (hit.StoreType != 1)
                 {
                     uidMismatchNonDelegate++;
@@ -113,7 +107,7 @@ public sealed class LiveDecodeVerifyTests
                     + $"shortUid={hit.StoreUidHex} realUid={(realId.Length >= 40 ? realId.Substring(8, 32) : realId)}");
             }
 
-            // Verify-on-open: re-open by the REAL EntryID and compare against the index row.
+            // By its EntryID it has to open as the mail of the index row.
             string storeId = location.StoreId ?? _fixture.GetComStoreId(hit.StoreDisplayName!);
             ComOpenResult? opened = _fixture.Session.TryOpenItem(realId, storeId, out string? openError);
             if (opened == null)
@@ -143,8 +137,7 @@ public sealed class LiveDecodeVerifyTests
             $"only {primary}/{SampleTarget} hits mapped by their id or via the primary URL-segment path");
         Assert.Equal(SampleTarget, primary + fallback);
         Assert.Equal(SampleTarget, verifiedOpens);
-        // Store-UID correspondence must hold for every NON-delegate hit; delegate-subtree
-        // hits legitimately carry the owner store's UID (logged).
+        // Only a hit in a shared mailbox may name another store.
         Assert.Equal(0, uidMismatchNonDelegate);
 
         foreach (string store in Indexed)
@@ -160,16 +153,14 @@ public sealed class LiveDecodeVerifyTests
     [Trait("Writes", "Nothing")]
     public void ShortDecodedId_IsRejectedByGetItemFromID_DiscoveryRecorded()
     {
-        // Pins the Phase-1 platform finding so a future behavior change is noticed:
-        // the 24-byte decoded id is NOT openable on cached Exchange stores. The CACHED EXCHANGE
-        // half of the check (Q74 C1) - on a PST the same id opens, and the PST half below says so.
+        // The address of an index row gives an id of 24 bytes, and a cached Exchange mailbox does not open it, so the
+        // product goes by the folders there. The next test has the data file, which does open it.
         Assert.Equal(
             DecodedIdOutcome.RejectedAsAnInvalidEntryId,
             ShortDecodedIdExpectation.ExpectedOutcome(DecodedIdStoreFormat.CachedExchange));
 
-        // The first cached-Exchange indexed store that HOLDS indexed mail (2026-10-08: on the Exchange VM the
-        // first one is the test account, empty between runs; the read-only bystander beside it holds mail,
-        // and this check only reads).
+        // On the Exchange machine the first of these stores is the test account, which is empty between runs. So this takes
+        // the first one that holds mail; it only reads.
         _ = FirstIndexedStoreOf(DecodedIdStoreFormat.CachedExchange);
         IndexHit? hit = null;
         foreach (ComStoreDetail candidate in IndexedStoresOf(DecodedIdStoreFormat.CachedExchange))
@@ -203,11 +194,8 @@ public sealed class LiveDecodeVerifyTests
     [Trait("Requires", "PstStore")]
     public void ShortDecodedId_OpensAsTheItemItself_OnAPstStore()
     {
-        // The PST half (Q74 C3), the one a test guest can pass: on a PST the
-        // 24-byte id decoded from the index URL - zero flags, the store's record key, the node id -
-        // is the message's own entry id (Mapi/EntryIdCodec.cs; the record key is what the URL
-        // carries, measured on a guest in Q92), so GetItemFromID opens it, and opens THAT
-        // item (McpServer/README.md, load-bearing fact 1).
+        // In a data file the same 24 bytes, which are zero flags, the store's record key and the number of the item, are the
+        // mail's own EntryID (<c>Mapi/EntryIdCodec.cs</c>), and open that mail.
         ComStoreDetail store = FirstIndexedStoreOf(DecodedIdStoreFormat.Pst);
         Assert.Equal(
             DecodedIdOutcome.OpensAsTheItemItself,
@@ -223,7 +211,7 @@ public sealed class LiveDecodeVerifyTests
 
         ComOpenResult? opened = _fixture.Session.TryOpenItem(hit!.EntryIdHex!, store.StoreId, out string? error);
 
-        // Content-free (S4): an outcome, an hresult and two hex ids - never the subject itself.
+        // An outcome, an error code and two ids, and never the subject.
         _output.WriteLine($"short-id open on a PST: result={(opened == null ? "REJECTED" : "opened")} error={error} "
             + $"decoded={hit.EntryIdHex} opened={opened?.EntryId}");
         Assert.True(
@@ -238,11 +226,7 @@ public sealed class LiveDecodeVerifyTests
             "the item the decoded id opened is not the item the index row describes (subjects differ)");
     }
 
-    /// <summary>
-    /// The first store in the INDEXED list whose kind is <paramref name="format"/>, or a refusal naming
-    /// what this half needs - a machine without such a store cannot prove this half anything, and the
-    /// Requires trait is what keeps the test off it.
-    /// </summary>
+    /// <summary>The indexed stores of one kind.</summary>
     private IEnumerable<ComStoreDetail> IndexedStoresOf(DecodedIdStoreFormat format)
     {
         IReadOnlyList<ComStoreDetail> details = _fixture.Session.GetStoreDetails();
@@ -285,7 +269,7 @@ public sealed class LiveDecodeVerifyTests
     [Trait("Requires", "GeneratedPopulation")]
     public void AttachmentHit_ParentMapping_OpensParentWithMatchingAttachment()
     {
-        // Real attachment-content entries (kind=document under a mapi store scope).
+        // The index entries of attachments.
         List<IndexHit> attachmentHits = new();
         foreach (string storeName in Indexed)
         {
@@ -342,18 +326,14 @@ public sealed class LiveDecodeVerifyTests
         Assert.True(verified > 0, "no attachment hit could be mapped to a parent message carrying that file name");
     }
 
-    /// <summary>
-    /// Index rows of transient Phase-2 test artifacts (self-sent, tag-matched, deleted
-    /// after assert per S3) can outlive the item; sampling them would fail the locate.
-    /// </summary>
+    /// <summary>A mail of an earlier test can be in the index after it was deleted, and then leads nowhere.</summary>
     private static bool IsTransientTestArtifact(IndexHit hit)
         => LiveOutlookTestMailer.CarriesSubjectTag(hit.Subject);
 
     private List<IndexHit> SampleHitsAcrossStores()
     {
-        // Recent mail per store (non-empty subjects keep the folder probe narrow); the
-        // small test-hub store contributes what it has and the remainder is topped up
-        // from the other stores.
+        // Recent mail of each store, with a subject, because the search of a folder goes by it. The test mailbox is small
+        // and gives what it has; the largest store fills up the rest.
         var samples = new List<IndexHit>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         const int perStore = 9;

@@ -6,40 +6,37 @@ using OutlookAI.RemediationTools;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Coordinates of the synthetic measurement corpus this machine holds, so the live tier can
-/// prove it is still usable before it measures anything against it. Every field is needed to
-/// make the check at all: without the seed and the anchor there is no plan to compare the
-/// store against, and without the manifest there is nothing recording what the store was
-/// last set to.
+/// The made-up mail of a fixed plan (the corpus) that this machine holds, from the settings, so that the live tests can
+/// prove that it still answers before they measure on it. Every field is needed: the seed and the anchor give the plan, and
+/// the manifest says what was put in the store.
 /// </summary>
 public sealed class CorpusSettings
 {
     /// <summary>Display name of the store the corpus lives in.</summary>
     public string StoreDisplayName { get; set; } = string.Empty;
 
-    /// <summary>Path to the corpus manifest, as handed to <c>corpus-build --manifest</c>.</summary>
+    /// <summary>The corpus's manifest, as given to <c>corpus-build --manifest</c>.</summary>
     public string ManifestPath { get; set; } = string.Empty;
 
-    /// <summary>The corpus id embedded in every subject.</summary>
+    /// <summary>The corpus's id, which every subject carries.</summary>
     public string CorpusId { get; set; } = string.Empty;
 
     /// <summary>The generator seed.</summary>
     public long Seed { get; set; }
 
-    /// <summary>The anchor the corpus was generated against, ISO-8601 UTC. Never the clock.</summary>
+    /// <summary>The moment the corpus was generated against, ISO-8601 UTC; never the clock.</summary>
     public string AnchorUtc { get; set; } = string.Empty;
 
     /// <summary>How many ordinals the corpus holds.</summary>
     public int ItemCount { get; set; }
 
     /// <summary>
-    /// The measurement windows this machine's tests actually ask about, in days. Empty means
-    /// the plan's own marks. A machine that never asks about a one-day window should not be
-    /// stopped by a one-day window having emptied, and saying so here is how it declares that.
+    /// The windows, in days, that this machine's tests ask about; empty means those of the plan. Only these have to hold
+    /// mail: a machine whose tests never ask for one day is not refused because that day is empty.
     /// </summary>
     public List<int> WindowDays { get; set; } = new();
 
-    /// <summary>Whether every field needed to make the check is present.</summary>
+    /// <summary>Whether everything that the check needs is there.</summary>
     public bool IsComplete
         => !string.IsNullOrWhiteSpace(StoreDisplayName)
             && !string.IsNullOrWhiteSpace(ManifestPath)
@@ -49,27 +46,19 @@ public sealed class CorpusSettings
 }
 
 /// <summary>
-/// Refuses to run the live tier against a corpus that has aged out of its own measurement
-/// windows.
+/// Refuses to run the live tests on a corpus that is too old for the windows they ask about.
 /// <para>
-/// <b>The failure this removes.</b> The corpus is generated against a FIXED anchor. Every
-/// test asking about "the last N days" selects against the CLOCK. Six weeks after generation
-/// a seven-day window selects nothing at all - and every one of those tests still PASSES,
-/// because selecting nothing is a valid answer about an empty window. Nothing goes red.
-/// Nothing is logged. The suite simply stops measuring and keeps saying it measured.
+/// A corpus is generated against a fixed moment, and a test that asks for "the last N days" goes by the clock. Weeks later
+/// its window is empty, and the test still passes, because nothing is a right answer about an empty window: it would measure
+/// nothing and say that it did.
 /// </para>
 /// <para>
-/// <b>Why it is a fixture-time refusal and not a per-test assertion.</b> The staleness is a
-/// property of the machine, not of any one test, and by the time a test is running it is
-/// already too late to tell "this window is empty" from "this window is empty on purpose".
-/// So it sits beside the count tripwire, is checked once, and fails the whole tier - which is
-/// what the remedy needs anyway, because re-anchoring is an operator action against the store
-/// and not something a test may do to itself.
+/// The age belongs to the machine and not to one test, and a test cannot tell a window that ran empty from one that is meant
+/// to be empty. So this is asked once, before the first test, and refuses them all. Building a corpus again is up to a
+/// person, never to a test.
 /// </para>
 /// <para>
-/// It reads the MANIFEST, never the mailbox: no COM, no Outlook, no store. That is deliberate
-/// - the check has to be able to run before anything has started Outlook, and a check that
-/// needed the thing it is guarding could not be the first thing to run.
+/// It reads only the manifest, not the mailbox, because it has to run before anything starts Outlook.
 /// </para>
 /// </summary>
 public static class LiveCorpusFreshness
@@ -78,8 +67,8 @@ public static class LiveCorpusFreshness
     private static bool _checked;
 
     /// <summary>
-    /// Proves the corpus can still answer its windows, or throws naming the repair. A no-op
-    /// on a machine whose settings declare no corpus, and computed once per process.
+    /// Proves that the corpus can answer its windows, or throws and says how to repair it. Once per process; nothing happens
+    /// on a machine whose settings name no corpus.
     /// </summary>
     public static void EnsureFresh(LiveTestSettings settings)
     {
@@ -117,10 +106,7 @@ public static class LiveCorpusFreshness
         }
     }
 
-    /// <summary>
-    /// The check itself, taking its clock as an argument so it can be exercised at any
-    /// instant rather than only at the one the test host happens to run at.
-    /// </summary>
+    /// <summary>The check itself, with its clock as an argument, so that a test can ask it for any moment.</summary>
     public static CorpusFreshnessReport Evaluate(CorpusSettings corpus, DateTime asOfUtc)
     {
         ArgumentNullException.ThrowIfNull(corpus);

@@ -10,37 +10,23 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// T2 live acceptance for soak fix 15, the delegate half - READ-ONLY. Delegate mailboxes are
-/// indexed FLAT, so the nested delegate URL the product used to build addressed a folder that
-/// does not exist and every delegate SUBFOLDER search returned zero rows, silently. Proven here
-/// against COM ground truth: the old shape still returns 0, the shipped shape returns the folder's
-/// real population, for every delegate mailbox.
+/// The folders of a mailbox that is not one of the user's own accounts. Windows Search holds them flat, as
+/// <c>mailbox/folder</c>, while Outlook has them inside one another. A search by the path that Outlook gives would find
+/// nothing in a folder inside another, and say nothing about it. These tests hold the product's search against what Outlook
+/// has in the folder.
 /// <para>
-/// <b>Why it is its own class, in <see cref="LiveCollections.Phase2"/> (Q74 B1, 2026-10-03).</b>
-/// These two tests lived in <see cref="LiveFolderScopeTests"/>, in the
-/// <see cref="LiveCollections.MoveArchive"/> collection - whose fixture creates and deletes test
-/// folders in the hub (<c>LiveOutlookTestMailer.DeleteTestFolders</c>, in its constructor and its
-/// teardown). They need a delegate mailbox, so they can only ever run on the maintainer's
-/// workstation, and that machine is read-only: under its profile the MoveArchive fixture throws at
-/// its first folder write, before either test starts. They use nothing of that fixture but the
-/// settings and the <see cref="MailService"/>, which <see cref="LivePhase2Fixture"/> holds too, and
-/// that collection's fixture writes nothing.
-/// </para>
-/// <para>
-/// SAFETY: the delegate mailboxes are READ-ONLY here - counts, booleans and folder paths only,
-/// never a subject, sender or body (S4). Nothing is written anywhere.
+/// They only read these mailboxes, and write down counts and folder paths, never a subject, a sender or a text. The
+/// collection is <see cref="LiveCollections.Phase2"/> because its fixture writes nothing.
 /// </para>
 /// </summary>
 [Collection(LiveCollections.Phase2)]
 [Trait("Category", "Live")]
 public sealed class LiveDelegateFolderScopeTests
 {
-    /// <summary>
-    /// The population BOTH delegate tests iterate, named as the Production refusal will wrap it.
-    /// </summary>
+    /// <summary>What these tests need, as a refusal names it.</summary>
     private const string DelegatePopulation = "a delegate or shared mailbox to resolve folders in";
 
-    /// <summary>What a reader of a PROVED NOTHING line here is to do about it.</summary>
+    /// <summary>What to do when a line of the output says that a test here proved nothing.</summary>
     private const string DelegateRemedy =
         "To exercise it, run on a profile that opens a delegate or shared mailbox and name that "
         + "mailbox in 'expectedDelegateStoreDisplayNames'. A local PST cannot stand in for one: the "
@@ -59,18 +45,9 @@ public sealed class LiveDelegateFolderScopeTests
     private MailService Service => _fixture.Service;
 
     /// <summary>
-    /// The delegate mailboxes this machine has - and the ONLY way this file obtains them.
-    /// <para>
-    /// <b>Why it is a method with a sink rather than a read of the settings.</b>
-    /// <see cref="DelegateFirstLevelFolders_StillResolve_AndTheWholeMailboxIsUnfiltered"/> was a
-    /// bare <c>foreach</c> over that list with no non-empty guard, so on any machine whose settings
-    /// name no delegate mailbox it iterated nothing, asserted nothing and reported GREEN - while
-    /// its sibling had asserted the list was non-empty since the day it was written.
-    /// The omission was an oversight rather than a decision (<c>Requires=DelegateStore</c> should
-    /// keep both unselected on such a machine, but selection is a filter string somebody types, not
-    /// a guarantee). Routing both through one call means the two can no longer answer the same
-    /// question differently. See <see cref="LivePopulationCoverage"/>.
-    /// </para>
+    /// The mailboxes of others that this machine has. Every test here gets them from this method, which says so when there
+    /// are none, and refuses on a machine with real mail: a loop over an empty list would pass and prove nothing
+    /// (<see cref="LivePopulationCoverage"/>).
     /// </summary>
     private IReadOnlyList<string> DelegateStores(string whatWouldNotRun)
     {
@@ -112,7 +89,8 @@ public sealed class LiveDelegateFolderScopeTests
             Assert.Equal(tree, listed);
             if (table.NotReadBecause == null)
             {
-                // Outlook does not list every folder below "Sync Issues", which a search leaves out: three were in the table alone (2026-12-31).
+                // Outlook does not list every folder below "Sync Issues", so some are in the table alone; a search leaves
+                // them all out.
                 ComFolderCounts counted = OutlookComSession.CountsOf(table, MailService.FolderWalkAbsoluteCap)!;
                 string[] inTheTable = InOrder(counted.Folders.Select(f => f.Path));
                 Assert.Empty(tree.Except(inTheTable, StringComparer.OrdinalIgnoreCase));
@@ -129,10 +107,8 @@ public sealed class LiveDelegateFolderScopeTests
     [Trait("Writes", "Nothing")]
     public void DelegateSubfolders_AreReachableAgain_AndTheOldNestedShapeStillReturnsZero()
     {
-        // This one has always asserted the list is non-empty, and it keeps doing so: the guard
-        // announces and (on Production) refuses, and the assertion below still fails a Portable
-        // machine that selected this test anyway. Deliberately NOT weakened to an announcement -
-        // the defect being fixed here is a test that passes proving nothing, and this one never did.
+        // On a test machine without such a mailbox the method above only writes that down, so the test itself fails when it
+        // was selected there.
         IReadOnlyList<string> delegates = DelegateStores("the delegate nested-subfolder probe");
         Assert.True(delegates.Count > 0, "the live settings must name at least one delegate store");
 
@@ -149,18 +125,15 @@ public sealed class LiveDelegateFolderScopeTests
                 continue;
             }
 
-            // COM ground truth: a NESTED folder (depth >= 2) of this delegate mailbox
-            // that actually holds mail. Discovered at runtime - no mailbox identifier
-            // is ever committed to this public repo (S6).
+            // A folder inside another that holds mail, by what Outlook says. It is found while the test runs, because no
+            // name of a real mailbox may stand in this repository.
             string delegateRoot = LiveFolderProbe.ResolveDelegateRootScope(index, delegateStore);
             Assert.True(
                 MapiItemUrl.TryBuildFolderPathDisplay(delegateRoot, out string? rootPath) && rootPath != null,
                 "the delegate root scope must yield a folder display path");
 
-            // Candidates are NESTED folders holding mail. Item counts alone are not
-            // enough: a delegate mailbox's biggest subfolder can be a CALENDAR subtree,
-            // whose items are not email rows at all - so a candidate is accepted only
-            // once the shipped shape actually returns email for it.
+            // The number of items is not enough: the largest folder can be a calendar, which has no mail in the index. So a
+            // folder counts once the product's search finds mail in it.
             FolderView? nested = null;
             long comCount = 0;
             int newRows = 0;
@@ -190,7 +163,7 @@ public sealed class LiveDelegateFolderScopeTests
             Assert.True(nested != null, $"no reachable nested MAIL folder found in delegate store '{delegateStore}'");
             _output.WriteLine($"[{delegateStore}] nested folder '{nested!.Path}' COM items={comCount}");
 
-            // --- (a) THE DEFECT, still reproducible: the pre-fix nested delegate URL.
+            // Windows Search has nothing at the path that Outlook gives.
             string oldShape = delegateRoot + "/" + nested.Path;
             int oldRows = LiveFolderProbe.DrainCount(index, new IndexQuery
             {
@@ -201,17 +174,16 @@ public sealed class LiveDelegateFolderScopeTests
             Assert.Equal(0, oldRows);
             _output.WriteLine($"[{delegateStore}] pre-fix nested URL -> {oldRows} rows (the silent zero)");
 
-            // --- (b) THE FIX: delegate store root + flat folder-name equality.
+            // The mailbox's root and the folder's own name: what the product asks.
             _output.WriteLine($"[{delegateStore}] shipped shape -> {newRows} email rows (COM {comCount})");
             Assert.True(newRows > 0, $"the delegate subfolder is still unreachable ({delegateStore}/{nested.Path})");
 
-            // The index census and COM disagree only by index lag (and, on a colliding
-            // leaf name, by the merged folder's extra rows); a predicate error would be
-            // an order-of-magnitude miss, not a few percent.
+            // The index can be a little behind, and a second folder with the same name counts along; a wrong condition would
+            // be off by far more.
             double ratio = comCount == 0 ? 1 : newRows / (double)comCount;
             Assert.InRange(ratio, 0.70, 2.00);
 
-            // --- (c) end to end through the product, with the flag both ways.
+            // The whole way, through the product's own search.
             foreach (bool includeSubfolders in new[] { false, true })
             {
                 SearchOutcome outcome = Service.SearchWhenReady(new SearchRequest
@@ -270,9 +242,8 @@ public sealed class LiveDelegateFolderScopeTests
             });
             Assert.NotEmpty(folderScoped.Hits);
 
-            // The whole delegate mailbox needs no folder filter at all - its root scope
-            // already covers every flat folder. What of it is on its server alone, the search says. With the
-            // check of new mail: a mail that came in just now can be missing from the index, and the index alone refuses for it.
+            // The whole mailbox needs no condition on folders. The search includes the check of new mail, because a mail
+            // that came in just now can be missing from the index, and a search of the index alone refuses for it.
             SearchOutcome wholeStore = LiveSharedMailboxArrival.Search(_output, Service, delegateStore, new SearchRequest
             {
                 StoreId = LiveIds.StoreId(Service, delegateStore),

@@ -12,38 +12,35 @@ using OutlookAI.Core.Services;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The live half of the Q149 (d) measurement: the COM client each trial runs in, the window-less staging,
-/// the process and window watches, and every write the measurement makes to the test mailbox.
+/// What the tests that write draft text drive Outlook with: a COM client, the stops and starts of Outlook, and the watches
+/// of its process, its windows and the foreground.
 /// <para>
-/// <b>Mailbox safety (AGENTS.md rules 1-8).</b> Every item written here is a draft in the TEST HUB's own
-/// folders (<see cref="LiveStoreWriteGuard"/> refuses any other store before Outlook is asked), carries
-/// <see cref="LiveOutlookTestMailer.SubjectTag"/> and the run's marker in its subject from the moment it is
-/// first saved (<see cref="Q149ProbeGuards.RefuseSubject"/>), and is recorded in the run's EntryID
-/// allowlist. A change to an existing item checks the tag, the marker AND the allowlist first; a delete
-/// goes through <see cref="LiveOutlookTestMailer.DeleteItemByEntryId"/> (EntryID plus ordinal tag and
-/// marker), and the collection's fixture ends with the tested sweep and the count tripwire. Nothing is sent
-/// to anyone but the hub itself (<see cref="Q149ProbeGuards.RefuseRecipients"/>), and only through the
-/// product's own two-step send.
+/// What keeps the mailbox safe: every item written is a draft in the test hub (<see cref="LiveStoreWriteGuard"/> refuses any
+/// other store before Outlook is asked). It carries <see cref="LiveOutlookTestMailer.SubjectTag"/> and the run's marker in
+/// its subject from its first save on (<see cref="Q149ProbeGuards.RefuseSubject"/>), and its EntryID is in the run's list. A
+/// change checks the tag, the marker and that list first. A delete goes through
+/// <see cref="LiveOutlookTestMailer.DeleteItemByEntryId"/>, which asks for the EntryID, the tag and the marker. The fixture
+/// ends with the sweep and the count tripwire. Nothing is addressed to anyone but the hub
+/// (<see cref="Q149ProbeGuards.RefuseRecipients"/>), and it is sent only by the product's own send.
 /// </para>
 /// <para>
-/// <b>Outlook's lifecycle (rule 7).</b> OUTLOOK.EXE is never killed. It is ended and started through
-/// <see cref="LiveOutlookRestart"/>, the one stop the live tests share: closing its windows (WM_CLOSE, what a
-/// user's close sends), closing its Explorers once no window is visible, or <c>Application.Quit()</c> from a
-/// client that holds nothing else - each only after the S7 counts say no Inspector is open and every Outbox
-/// is empty - and a stop that does not end it fails the cell instead of escalating. No inspector is ever opened on an object <c>Items.Add</c>, <c>Reply</c> or
-/// <c>Forward</c> returned: that close crashed Outlook about once in 40 (runbook 4.6), so every draft is
-/// saved, released and re-opened by EntryID first.
+/// OUTLOOK.EXE is never killed. <see cref="LiveOutlookRestart"/>, the one stop that the live tests share, ends it as a
+/// person would, and only when no inspector is open and every Outbox is empty. When that does not end it, the test fails.
+/// </para>
+/// <para>
+/// No inspector is ever opened on an object that <c>Items.Add</c>, <c>Reply</c> or <c>Forward</c> returned: closing one
+/// crashes Outlook about once in 40. Every draft is saved, released and opened again by its EntryID first.
 /// </para>
 /// </summary>
 public static class LiveComposeProbe
 {
-    /// <summary>What the measurement's stops name as what did not run (<see cref="LiveOutlookRestart.Stop"/>).</summary>
+    /// <summary>How a stop of Outlook names what did not run (<see cref="LiveOutlookRestart.Stop"/>).</summary>
     internal const string Scenario = "the Q149 measurement, which ends and restarts Outlook";
 
-    /// <summary>How long one probe STA step may block before the trial fails naming it.</summary>
+    /// <summary>How long one step on the client's thread may take before the test fails and names it.</summary>
     internal static readonly TimeSpan StepBudget = TimeSpan.FromMinutes(3);
 
-    /// <summary>olFolderDrafts, olFolderInbox.</summary>
+    /// <summary>olFolderDrafts; <see cref="Inbox"/> is olFolderInbox.</summary>
     internal const int Drafts = 16;
 
     internal const int Inbox = 6;
@@ -53,22 +50,22 @@ public static class LiveComposeProbe
 
     internal const int OlDiscard = 1;
 
-    /// <summary>The attachment properties the HTML-only draft sets (probe row 12; PR_ATTACH_FLAGS is not writable and not needed).</summary>
+    /// <summary>The properties that make an attachment an inline picture. PR_ATTACH_FLAGS cannot be written, and is not needed.</summary>
     internal const string PrAttachContentId = "http://schemas.microsoft.com/mapi/proptag/0x3712001F";
 
     internal const string PrAttachmentHidden = "http://schemas.microsoft.com/mapi/proptag/0x7FFE000B";
 
     internal const string PrAttachMimeTag = "http://schemas.microsoft.com/mapi/proptag/0x370E001F";
 
-    /// <summary>Runs <paramref name="work"/> on its own thread and gives up after <paramref name="budget"/>, naming the step.</summary>
+    /// <summary>Runs <paramref name="work"/> on a thread of its own and fails after <paramref name="budget"/>, naming the step.</summary>
     internal static T Bounded<T>(string step, TimeSpan budget, Func<T> work)
     {
         return LiveOutlookRestart.Bounded("Q149: '" + step + "'", budget, work);
     }
 
     /// <summary>
-    /// Ends Outlook for the measurement through <see cref="LiveOutlookRestart.Stop"/>, the one graceful stop the live
-    /// tests share (rule 7); the measurement does not run on past a stop that stood aside for a person at the keyboard.
+    /// Ends Outlook through <see cref="LiveOutlookRestart.Stop"/>, and throws when that left Outlook alone because a person
+    /// is at the keyboard.
     /// </summary>
     internal static void StopOutlook(LiveTestSettings settings, Action<string> log)
     {
@@ -79,9 +76,8 @@ public static class LiveComposeProbe
     }
 
     /// <summary>
-    /// Starts Outlook the way a user does - OUTLOOK.EXE on the default profile, so with its main window -
-    /// and waits until that window is up and the object model answers. Stops a running window-less Outlook
-    /// first, so the measurement's "windowed" state is a normally started Outlook and not a promoted one.
+    /// Starts OUTLOOK.EXE as a person does, with its main window, and waits until that window is there and the object model
+    /// answers. An Outlook that runs without a window is ended first, so that the test has one that was started normally.
     /// </summary>
     internal static void EnsureWindowedOutlook(LiveTestSettings settings, Action<string> log)
     {
@@ -89,8 +85,8 @@ public static class LiveComposeProbe
     }
 
     /// <summary>
-    /// <see cref="EnsureWindowedOutlook(LiveTestSettings, Action{string})"/>, telling <paramref name="coldStart"/> - when
-    /// given - when OUTLOOK.EXE was started, when its window showed and when its object model first answered (Q180 (b)).
+    /// As <see cref="EnsureWindowedOutlook(LiveTestSettings, Action{string})"/>, and tells <paramref name="coldStart"/> when
+    /// OUTLOOK.EXE was started, when its window came and when its object model first answered.
     /// </summary>
     internal static void EnsureWindowedOutlook(LiveTestSettings settings, Action<string> log, Q180ColdStartWatch? coldStart)
     {
@@ -100,7 +96,7 @@ public static class LiveComposeProbe
         }
     }
 
-    /// <summary>Top-level windows of OUTLOOK.EXE with class OpusApp - Word's frame, inside Outlook when Word is its editor.</summary>
+    /// <summary>Outlook's top-level windows of class OpusApp: the frame of Word, which is Outlook's editor.</summary>
     internal static int CountOpusAppWindows()
     {
         int count = 0;
@@ -115,7 +111,7 @@ public static class LiveComposeProbe
         return count;
     }
 
-    /// <summary>The frames (class rctrl_renwnd32) of every OUTLOOK.EXE now - taken before an Inspector or Explorer is made.</summary>
+    /// <summary>The frames of every OUTLOOK.EXE now (class rctrl_renwnd32); taken before an inspector or an Explorer is made.</summary>
     internal static HashSet<IntPtr> FrameSnapshot()
     {
         return Q149Native.OutlookTopWindows()
@@ -125,8 +121,8 @@ public static class LiveComposeProbe
     }
 
     /// <summary>
-    /// The frame of an Inspector or Explorer just made: through IOleWindow when Outlook answers it, else the
-    /// one frame that was not there before. Says which way it was found.
+    /// The frame of an inspector or Explorer that was just made, and how it was found: Outlook named it (IOleWindow), or it
+    /// is the one frame that was not there before.
     /// </summary>
     internal static (IntPtr Handle, string FoundBy) FrameOf(object outlookWindowObject, HashSet<IntPtr> framesBefore)
     {
@@ -142,11 +138,10 @@ public static class LiveComposeProbe
 }
 
 /// <summary>
-/// Q180 (b), decided 2026-11-18: one cold start of Outlook, logged - the time until it is ready, every liveness verdict
-/// Windows gives on the way (<see cref="OutlookLiveness"/>, sampled every 100 ms from the start request until two
-/// seconds after ready), the milestones the caller reports, and any hang: a step that did not return within its
-/// budget, or verdicts of "not responding". Written as one <see cref="Q149Cells.Q180"/> attempt line by
-/// <see cref="Finish"/>. It only watches: nothing here touches COM or Outlook's windows.
+/// Watches one cold start of Outlook: how long until it is ready, what Windows says of it every 100 ms until two seconds
+/// after that (<see cref="OutlookLiveness"/>), the moments that the caller names, and every hang, which is a step that did
+/// not return in time or the answer "not responding". <see cref="Finish"/> writes it as one line. It touches neither COM nor
+/// Outlook's windows.
 /// </summary>
 internal sealed class Q180ColdStartWatch : IDisposable
 {
@@ -169,7 +164,7 @@ internal sealed class Q180ColdStartWatch : IDisposable
     private bool _finished;
 
     /// <param name="kind">"com" for a start through Outlook.Application, "windowed" for OUTLOOK.EXE started with its window.</param>
-    /// <param name="during">The cell whose start this is.</param>
+    /// <param name="during">The test whose start this is.</param>
     /// <param name="iteration">Which of its starts.</param>
     public Q180ColdStartWatch(string kind, string during, int iteration)
     {
@@ -183,7 +178,7 @@ internal sealed class Q180ColdStartWatch : IDisposable
     /// <summary>Milliseconds since the start was requested.</summary>
     public long ElapsedMs => _clock.ElapsedMilliseconds;
 
-    /// <summary>Records a named moment of the start (the first one of each name counts).</summary>
+    /// <summary>Records a moment of the start; of each name the first one counts.</summary>
     public void Milestone(string name)
     {
         lock (_gate)
@@ -195,14 +190,14 @@ internal sealed class Q180ColdStartWatch : IDisposable
         }
     }
 
-    /// <summary>Outlook answers: the object model gave its first answer. Sampling goes on for two seconds more.</summary>
+    /// <summary>The object model gave its first answer. The samples go on for two seconds more.</summary>
     public void Ready()
     {
         Interlocked.CompareExchange(ref _readyMs, _clock.ElapsedMilliseconds, -1);
         Milestone("ready");
     }
 
-    /// <summary>Records a hang: a step of the start that did not return within its budget.</summary>
+    /// <summary>Records a step of the start that did not return in time.</summary>
     public void Hang(string step)
     {
         lock (_gate)
@@ -211,7 +206,7 @@ internal sealed class Q180ColdStartWatch : IDisposable
         }
     }
 
-    /// <summary>Stops sampling (after the grace past ready) and writes the line. Safe to call once; later calls do nothing.</summary>
+    /// <summary>Stops the samples, two seconds after ready, and writes the line; once, however often it is called.</summary>
     public void Finish(Q149Run run)
     {
         ArgumentNullException.ThrowIfNull(run);
@@ -293,13 +288,9 @@ internal sealed class Q180ColdStartWatch : IDisposable
 }
 
 /// <summary>
-/// Q180 (b): EVERY start of OUTLOOK.EXE while the measurement runs, whoever caused it - a cell's cold start, the
-/// client that re-reads the drafts, the fixture's teardown - watched from outside as it comes up: from the moment it
-/// is first seen until two seconds after Windows first calls it responsive, until it exits, or for three minutes, with
-/// <see cref="OutlookLiveness"/> sampled every 100 ms. One <see cref="Q149Cells.Q180"/> line per start, kind
-/// "observed", written to the console capture only - it runs on its own thread, past the end of any one test. A start
-/// a cell makes itself is also logged by that cell's <see cref="Q180ColdStartWatch"/>, with the moment the object
-/// model first answered.
+/// Watches every start of OUTLOOK.EXE during the run, whoever caused it, also one that no test makes itself. Each is
+/// followed from when it is first seen until two seconds after Windows calls it responsive, until it ends, or for three
+/// minutes. It writes one line for each, to the console only, because it runs past the end of any one test.
 /// </summary>
 internal sealed class Q180StartObserver : IDisposable
 {
@@ -348,7 +339,7 @@ internal sealed class Q180StartObserver : IDisposable
             }
             catch (Exception ex)
             {
-                // An observer must never take the run down; the gap is logged instead.
+                // This watch must not fail the run; the line says what it missed.
                 Console.WriteLine(new Q149Attempt(Q149Cells.Q180, 999).Set("kind", "observed").Set("observerFailure", ex.GetType().Name).ToLine());
             }
 
@@ -360,7 +351,7 @@ internal sealed class Q180StartObserver : IDisposable
     {
         Q149Attempt attempt = new(Q149Cells.Q180, 1000 + start);
         attempt.Set("kind", "observed").Set("pid", pid);
-        // The kernel's creation time, as UTC: no machine time zone is read (Q144).
+        // In UTC from the kernel, so that the machine's time zone plays no part.
         long? createdTicks = ProcessStamp.CreationUtcTicks(pid);
         DateTime? startedUtc = createdTicks == null ? null : new DateTime(createdTicks.Value, DateTimeKind.Utc);
         using (Process? process = TryOpen(pid))
@@ -460,12 +451,13 @@ internal sealed class Q180StartObserver : IDisposable
 }
 
 /// <summary>
-/// A small visible window of the test's own that holds the foreground, standing in for the program a person is typing
-/// in while an agent drafts: before each draft it is brought to the foreground, and after it the cells record whether
-/// it still is. Whether a draft TAKES THE FOCUS is that question - a window shown off-screen or hidden that took the
-/// foreground would take the person's keystrokes with it. It shows nothing but its own empty window, and sends input
-/// only when a cell has it type (<see cref="StartTyping"/>): one character no draft holds, into its own window or an
-/// Outlook window that took the foreground from it, never into any other program.
+/// A small window of the test's own that holds the foreground, in place of the program in which a person types while an
+/// agent drafts. A window of Outlook that takes the foreground takes that person's keystrokes, also when nobody can see it;
+/// so the tests record whether this window still has the foreground after a draft.
+/// <para>
+/// It sends keys only when a test has it type (<see cref="StartTyping(int)"/>), and then one character that no draft holds,
+/// into its own window or into one of Outlook's, never into another program.
+/// </para>
 /// </summary>
 internal sealed class Q149ForegroundHolder : IDisposable
 {
@@ -511,7 +503,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private readonly List<(long Ms, string What)> _told = new();
     private Q149Native.WinEventProc? _onTold;
 
-    /// <param name="alsoWatch">A window whose program is watched as well: <see cref="ToldSince"/>. None when left out.</param>
+    /// <param name="alsoWatch">A window whose program is watched as well (<see cref="ToldSince"/>); none when left out.</param>
     public Q149ForegroundHolder(IntPtr alsoWatch = default)
     {
         _ = NativeWindows.GetWindowThreadProcessId(alsoWatch, out _watched);
@@ -529,8 +521,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private delegate IntPtr WndProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>
-    /// The character the typist sends: the currency sign, which no token, old body, signature or quoted original of the
-    /// cells holds - so one found in a stored draft came from the typist.
+    /// The character that is typed: the currency sign, which nothing in the drafts of the tests holds, so that one found in
+    /// a draft was typed here.
     /// </summary>
     public const char TypedKey = '\u00A4';
 
@@ -541,9 +533,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     public IntPtr Window => _hwnd;
 
     /// <summary>
-    /// How long since <paramref name="mark"/> the 10 ms poll found another window than <paramref name="window"/> in the
-    /// foreground - the person's window when it is not the holder's but a program of its own (P9c). The window is taken to
-    /// have had the foreground at the mark when the poll's last answer before it named it.
+    /// How long since <paramref name="mark"/> another window than <paramref name="window"/> was in the foreground, by asking
+    /// Windows every 10 ms; for when the person's window is not this one but that of another program.
     /// </summary>
     public long SampledAwayFrom(IntPtr window, long mark)
     {
@@ -590,18 +581,17 @@ internal sealed class Q149ForegroundHolder : IDisposable
     /// <summary>True when the holder's window is the foreground window now.</summary>
     public bool HasForeground => _hwnd != IntPtr.Zero && TestWin32.GetForegroundWindow() == _hwnd;
 
-    /// <summary>Where the foreground timelines stand now, in their milliseconds - pass it to <see cref="AwaySince"/> after a draft.</summary>
+    /// <summary>The time now on the clock of the foreground records; pass it to <see cref="AwaySince"/> after a draft.</summary>
     public long Mark()
     {
         return _since.ElapsedMilliseconds;
     }
 
     /// <summary>
-    /// The foreground since <paramref name="mark"/>, two ways. As Windows announced it: every EVENT_SYSTEM_FOREGROUND of
-    /// the desktop, for every process, and how long in all from one that left the holder to the next that came back to
-    /// it (to now, when none came back). And as Windows answered when asked: GetForegroundWindow every 10 ms, its
-    /// changes, and how long in all it named another window than the holder's - the time a person's keystrokes would
-    /// have gone elsewhere. Process names, window classes and places only.
+    /// The foreground since <paramref name="mark"/>, in two ways: as Windows announced it (EVENT_SYSTEM_FOREGROUND, of every
+    /// process), and as it answered when asked every 10 ms. Each gives the changes, and how long in all another window than
+    /// this one had the foreground, the time in which a person's keys would have gone elsewhere. Only names of processes,
+    /// classes and places of windows.
     /// </summary>
     public (long AwayMs, string[] Changes, long SampledAwayMs, string[] Samples) AwaySince(long mark)
     {
@@ -655,16 +645,16 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// Brings the holder to the foreground the way a program a person clicked would have it - attached to the input of
-    /// whatever has the foreground, so Windows' foreground lock lets it - and says whether it has it now.
+    /// Brings this window to the foreground as if a person had clicked it, and says whether it has it. It attaches to the
+    /// input of the window that has the foreground, because Windows' foreground lock refuses it otherwise.
     /// </summary>
     public bool TakeForeground() => BringForward(_hwnd);
 
     /// <summary>
-    /// <see cref="TakeForeground"/>, and no program may take it from this window by itself until it closes, or a person
-    /// clicks elsewhere. Windows lets the program that had the last click or key come to the front, and after a test that
-    /// clicks in Outlook that is Outlook. Asked again it lets go first: a second lock on top of the first was refused
-    /// (Office LTSC 2024's guest, 2026-12-31).
+    /// As <see cref="TakeForeground"/>, and no program may take the foreground by itself until this window closes or a
+    /// person clicks elsewhere. Windows lets the program that had the last click or key come to the front, and after a test
+    /// that clicks in Outlook that is Outlook. When it is asked again it lets go first, because Windows refuses a second
+    /// lock on top of the first.
     /// </summary>
     public bool KeepForeground()
     {
@@ -681,10 +671,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
         }
     }
 
-    /// <summary>
-    /// Brings <paramref name="window"/> to the foreground as <see cref="TakeForeground"/> brings the holder's own: another
-    /// program's window that the person clicks. True when it has it now.
-    /// </summary>
+    /// <summary>Brings another program's window to the foreground, as <see cref="TakeForeground"/> does this one. True when it has it.</summary>
     public static bool BringForward(IntPtr window)
     {
         if (window == IntPtr.Zero)
@@ -704,11 +691,10 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// Starts typing as a person typing in the holder would: one <see cref="TypedKey"/> through SendInput every
-    /// <paramref name="intervalMs"/> ms, which also keeps Windows' foreground lock engaged as a person's input does - an
-    /// idle desktop lets any program take the foreground once the lock's time-out has passed. A key goes out only while
-    /// the holder or an OUTLOOK.EXE window has the foreground, so none reaches another program on the guest.
-    /// <see cref="StopTyping"/> ends it and says where the keys went.
+    /// Types as a person would: one <see cref="TypedKey"/> through SendInput every <paramref name="intervalMs"/> ms. That
+    /// also keeps Windows' foreground lock in effect, which runs out on a desktop where nobody types. A key goes out only
+    /// while this window or one of Outlook's has the foreground, so that none reaches another program.
+    /// <see cref="StopTyping"/> ends it.
     /// </summary>
     public void StartTyping(int intervalMs)
     {
@@ -716,8 +702,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// <see cref="StartTyping(int)"/>, typing also into <paramref name="alsoInto"/> while it has the foreground - the window
-    /// of a program of its own standing in for the person's (P9f), so that program receives the person's last input.
+    /// As <see cref="StartTyping(int)"/>, and also into <paramref name="alsoInto"/> while that has the foreground: the
+    /// window of another program in the place of the person's, which then has the last input.
     /// </summary>
     public void StartTyping(int intervalMs, IntPtr alsoInto)
     {
@@ -736,9 +722,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// Ends the typing <see cref="StartTyping"/> began: the keys sent, how many reached the holder's own window (the
-    /// rest went to whatever had the foreground when they arrived), how many were held back because some other program
-    /// had the foreground and what it was, and how many SendInput refused. Null when no typing ran.
+    /// Ends the typing. Gives the keys sent, how many of them came to this window, how many were held back because another
+    /// program had the foreground and which one, and how many SendInput refused. Null when nothing was typed.
     /// </summary>
     public (int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo)? StopTyping()
     {
@@ -746,8 +731,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// <see cref="StopTyping"/>, and of the keys sent, how many went out while GetForegroundWindow named an Outlook window,
-    /// and while the foreground thread's keyboard focus (GetGUIThreadInfo) was in one - where Windows would deliver them.
+    /// As <see cref="StopTyping"/>, and how many keys went out while a window of Outlook had the foreground, and while one
+    /// had the keyboard focus (GetGUIThreadInfo), which is where Windows delivers them.
     /// </summary>
     public ((int Sent, int ToHolder, int Skipped, int Failed, string? SkippedTo) Keys, int WhileOutlookForeground, int WhileOutlookFocus)? StopTypingCounted()
     {
@@ -760,7 +745,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
         _typist.Join(TimeSpan.FromSeconds(5));
         _typist = null;
 
-        // The last keys reach the holder's message loop a moment after SendInput returns.
+        // The last keys arrive a moment after SendInput returns.
         Thread.Sleep(200);
         return ((_sent, Volatile.Read(ref _received), _skipped, _failed, _skippedTo), _sentWhileOutlookForeground, _sentWhileOutlookFocus);
     }
@@ -799,7 +784,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
             _hwnd = CreateWindowEx(0, _className, "Q149 foreground holder", WsOverlapped | WsCaption | WsVisible, 40, 40, 320, 120, IntPtr.Zero, IntPtr.Zero, windowClass.Instance, IntPtr.Zero);
         }
 
-        // Every foreground change on the desktop, whichever process it goes to - out of context, on this thread's loop.
+        // Every change of the foreground, to whichever process it goes.
         _onForeground = OnForeground;
         IntPtr hook = _hwnd == IntPtr.Zero
             ? IntPtr.Zero
@@ -828,9 +813,8 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// What Windows told of the watched program since <paramref name="mark"/>, in the milliseconds of <see cref="AwaySince"/>:
-    /// which window took the mouse and let it go again, which got the keyboard, which of the add-in's controls moved or said
-    /// something else.
+    /// What Windows told of the watched program since <paramref name="mark"/>: which window took the mouse or let it go,
+    /// which got the keyboard, and which of the add-in's controls moved or changed its text.
     /// </summary>
     public string[] ToldSince(long mark)
     {
@@ -911,21 +895,21 @@ internal sealed class Q149ForegroundHolder : IDisposable
         }
     }
 
-    /// <summary>Whether the foreground thread's keyboard focus is in a window of an OUTLOOK.EXE - where a key would go.</summary>
+    /// <summary>Whether the keyboard focus is in a window of Outlook, where a key would go.</summary>
     private static bool FocusIsOutlooks()
     {
         IntPtr focus = KeyboardIsAt();
         return focus != IntPtr.Zero && Q149Native.OutlookClassOf(focus) != null;
     }
 
-    /// <summary>The window of the foreground thread that has the keyboard; zero for none.</summary>
+    /// <summary>The window that has the keyboard focus; zero for none.</summary>
     internal static IntPtr KeyboardIsAt()
     {
         GUITHREADINFO info = new() { Size = (uint)Marshal.SizeOf<GUITHREADINFO>() };
         return GetGUIThreadInfo(0, ref info) ? info.Focus : IntPtr.Zero;
     }
 
-    /// <summary>GetForegroundWindow every 10 ms, its changes kept - what Windows answers, beside what it announces.</summary>
+    /// <summary>Asks Windows every 10 ms which window has the foreground, and keeps the changes.</summary>
     private void SampleForeground()
     {
         IntPtr last = new(-1);
@@ -952,9 +936,9 @@ internal sealed class Q149ForegroundHolder : IDisposable
     }
 
     /// <summary>
-    /// The holder's own view of losing the foreground (Q223 (b)), counted since it was made: Windows deactivated its window
-    /// (WM_ACTIVATE, WA_INACTIVE), took the keyboard focus from it (WM_KILLFOCUS), and told it another program became the
-    /// active one (WM_ACTIVATEAPP, FALSE). What decides between Windows announcing a foreground change and making it.
+    /// How often this window lost the foreground by its own messages: it was deactivated (WM_ACTIVATE), lost the keyboard
+    /// focus (WM_KILLFOCUS), or another program became the active one (WM_ACTIVATEAPP). That tells a change that Windows
+    /// made from one that it only announced.
     /// </summary>
     public (int Deactivated, int LostFocus, int AppDeactivated) Deactivations =>
         (Volatile.Read(ref _deactivated), Volatile.Read(ref _lostFocus), Volatile.Read(ref _appDeactivated));
@@ -1053,7 +1037,7 @@ internal sealed class Q149ForegroundHolder : IDisposable
     private static extern IntPtr GetModuleHandle(string? moduleName);
 }
 
-/// <summary>Release, and the failure description every attempt line uses.</summary>
+/// <summary>The release of a COM object, and how a failure stands in the result lines.</summary>
 internal static class Q149Com
 {
     internal static void Release(object? comObject)
@@ -1070,7 +1054,7 @@ internal static class Q149Com
         }
     }
 
-    /// <summary>Type, HRESULT and Outlook's own message - generic texts, never item content.</summary>
+    /// <summary>The type, the HRESULT and Outlook's own message, which is a general text and never holds anything of an item.</summary>
     internal static Dictionary<string, object> Failure(Exception ex)
     {
         Exception inner = ex is System.Reflection.TargetInvocationException { InnerException: not null } tie ? tie.InnerException! : ex;
@@ -1084,8 +1068,8 @@ internal static class Q149Com
 }
 
 /// <summary>
-/// One COM client on its own pumped STA - the measurement's equivalent of an agent session, with nothing of
-/// the product's around it: no pin, no retry, no fallback. It hears Outlook's Quit event and says when.
+/// A COM client on a pumped STA thread of its own, as any program has one: none of the product's pins, retries or other
+/// routes. It hears Outlook's Quit event and says when it came.
 /// </summary>
 internal sealed class Q149OutlookClient : IDisposable
 {
@@ -1103,14 +1087,14 @@ internal sealed class Q149OutlookClient : IDisposable
         _runner = new PumpedStaRunner("Q149.Probe.Sta");
     }
 
-    /// <summary>When Outlook raised Quit, on the trial's clock; null if it has not.</summary>
+    /// <summary>When Outlook raised Quit, on the clock of the test; null when it did not.</summary>
     public long? QuitEventAtMs => Interlocked.Read(ref _quitAtMs) < 0 ? null : Interlocked.Read(ref _quitAtMs);
 
     public bool QuitSinkActive { get; private set; }
 
     /// <summary>
-    /// Creates <c>Outlook.Application</c> - which starts OUTLOOK.EXE with -Embedding when none runs - and
-    /// logs on to the default profile. <paramref name="allowStart"/> false refuses to start one.
+    /// Creates <c>Outlook.Application</c>, which starts OUTLOOK.EXE with -Embedding when none runs, and logs on to the
+    /// default profile. With <paramref name="allowStart"/> false it throws when none runs.
     /// </summary>
     public static Q149OutlookClient Connect(Stopwatch clock, bool allowStart)
     {
@@ -1161,7 +1145,7 @@ internal sealed class Q149OutlookClient : IDisposable
         }
     }
 
-    /// <summary>Runs <paramref name="work"/> on this client's STA with its Application and NameSpace, bounded.</summary>
+    /// <summary>Runs <paramref name="work"/> on this client's thread with its Application and NameSpace, within a time limit.</summary>
     public T Run<T>(Func<dynamic, dynamic, T> work, TimeSpan? budget = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -1202,7 +1186,7 @@ internal sealed class Q149OutlookClient : IDisposable
     }
 }
 
-/// <summary>Watches one OUTLOOK.EXE: its start, its command line, and the exact moment it exits and with what code.</summary>
+/// <summary>Watches one OUTLOOK.EXE: its start, its command line, when it ended and with what exit code.</summary>
 internal sealed class Q149ProcessWatch : IDisposable
 {
     private readonly Process _process;
@@ -1236,7 +1220,7 @@ internal sealed class Q149ProcessWatch : IDisposable
 
     public string? CommandLine { get; }
 
-    /// <summary>True when OUTLOOK.EXE was started by COM (an automation start), which is what -Embedding says.</summary>
+    /// <summary>True when COM started OUTLOOK.EXE, which -Embedding says.</summary>
     public bool Embedding => CommandLine?.Contains("-Embedding", StringComparison.OrdinalIgnoreCase) == true
         || CommandLine?.Contains("/Embedding", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -1274,7 +1258,7 @@ internal sealed class Q149ProcessWatch : IDisposable
 
     public double MsSinceStart => (DateTime.UtcNow - StartTimeUtc).TotalMilliseconds;
 
-    /// <summary>Attaches to the one OUTLOOK.EXE that runs; null when there is not exactly one.</summary>
+    /// <summary>The one OUTLOOK.EXE that runs; null when there is not exactly one.</summary>
     public static Q149ProcessWatch? AttachToTheOnlyOutlook(Stopwatch clock)
     {
         Process[] processes = Process.GetProcessesByName("OUTLOOK");
@@ -1310,10 +1294,9 @@ internal sealed class Q149ProcessWatch : IDisposable
 }
 
 /// <summary>
-/// Every top-level window of one OUTLOOK.EXE that Windows shows while it watches (EVENT_OBJECT_SHOW, out of
-/// context, on its own message loop), whether each was where a person could see it, and every time the
-/// foreground moved to one of them. A flash of one frame is a show like any other, which is what a poll
-/// cannot promise.
+/// Every top-level window of one OUTLOOK.EXE that Windows shows while this watches, whether a person could see it there, and
+/// every time the foreground went to one. It hears Windows' own events (EVENT_OBJECT_SHOW), so that a window shown for one
+/// frame counts too; asking now and then would miss it.
 /// </summary>
 internal sealed class Q149WindowWatch : IDisposable
 {
@@ -1350,7 +1333,7 @@ internal sealed class Q149WindowWatch : IDisposable
         }
     }
 
-    /// <summary>Shows of a window that, at that moment, was visible, unparked and of real size - one a person could see.</summary>
+    /// <summary>Shows of a window where a person could see it: visible, of real size and not moved off the screen.</summary>
     public int OnScreenShows
     {
         get
@@ -1374,9 +1357,9 @@ internal sealed class Q149WindowWatch : IDisposable
     }
 
     /// <summary>
-    /// Every show, hide and move of an Outlook top-level window, in order, at most 60: milliseconds since the
-    /// watch began, the event, the class, and where the window was - "+120 show rctrl_renwnd32 on 140,90 1200x800".
-    /// Enough to say how long a window was where a person could see it, and nothing about what it showed.
+    /// Every show, hide and move of a top-level window of Outlook, at most 400, as "+120 show rctrl_renwnd32 on 140,90
+    /// 1200x800": the milliseconds since the watch began, the event, the class and the place. It says how long a person
+    /// could see a window, and nothing of what it showed.
     /// </summary>
     public IReadOnlyList<string> Events
     {
@@ -1390,9 +1373,9 @@ internal sealed class Q149WindowWatch : IDisposable
     }
 
     /// <summary>
-    /// Each show or move that left one of Outlook's frames shown on no monitor (<see cref="OutlookWindowReadings.ShownOnNoMonitor"/>),
-    /// at most 60, as <see cref="Events"/> writes them: a window a person sees in the taskbar and nowhere else, if only for a
-    /// moment - which the maintainer's rule of 2026-12-21 forbids.
+    /// As <see cref="Events"/>, at most 60: each show or move that left a frame of Outlook shown on no monitor
+    /// (<see cref="OutlookWindowReadings.ShownOnNoMonitor"/>). Such a window stands in the taskbar and nowhere else, and the
+    /// product may not leave one there, not even for a moment.
     /// </summary>
     public IReadOnlyList<string> ShownOnNoMonitor
     {
@@ -1471,7 +1454,7 @@ internal sealed class Q149WindowWatch : IDisposable
 
             if (what == "move" && !NativeWindows.IsWindowVisible(hwnd))
             {
-                // A hidden window moving - the product's own parking - is nothing anyone could see.
+                // Nobody can see a hidden window move.
                 return;
             }
 
@@ -1522,12 +1505,10 @@ internal sealed class Q149WindowWatch : IDisposable
 }
 
 /// <summary>
-/// Q223 (b), decided on the maintainer's behalf on 2026-11-30: Windows' default foreground lock time-out, 200 s, in effect
-/// for one cell, where the test machines have one that never runs out (2147483647 ms). Set for this session only
-/// (<see cref="Q149Native.SetForegroundLockTimeoutMs"/>), once the holder has the foreground - Windows refuses the call
-/// to a process that may not set it - read back, and put back as it was when the cell ends, or earlier through
-/// <see cref="Restore"/>. Its facts go on the cell's lock line: the profile's value, the value in effect before, what was
-/// asked, what Windows read back, and what was put back.
+/// Gives Windows its default foreground lock time-out, 200 s, for one test; the test machines have one that never runs out
+/// (2147483647 ms). It is set for this session only (<see cref="Q149Native.SetForegroundLockTimeoutMs"/>), read back, and
+/// put back when the test ends or on <see cref="Restore"/>. Windows takes the call only from the process that has the
+/// foreground, so the window of the test takes it first. The values go on one line of the output.
 /// </summary>
 internal sealed class Q149ForegroundLock : IDisposable
 {
@@ -1547,8 +1528,8 @@ internal sealed class Q149ForegroundLock : IDisposable
     }
 
     /// <summary>
-    /// Puts <paramref name="milliseconds"/> in effect, or throws - after putting the old value back - when Windows does not
-    /// read it back: the cell would otherwise measure the test machine's own lock and call it Windows' default.
+    /// Sets the time-out. When Windows does not read it back, the old value is put back and this throws, because the test
+    /// would otherwise measure the test machine's own lock.
     /// </summary>
     public static Q149ForegroundLock Set(Q149ForegroundHolder holder, uint milliseconds, Q149Attempt record, Action<Q149Attempt> write)
     {
@@ -1578,7 +1559,7 @@ internal sealed class Q149ForegroundLock : IDisposable
         return scope;
     }
 
-    /// <summary>Puts the test machine's own lock back now; the line is written when the cell ends.</summary>
+    /// <summary>Puts the test machine's own time-out back; the line is written when the test ends.</summary>
     public void Restore()
     {
         if (_restored)
@@ -1606,11 +1587,10 @@ internal sealed class Q149ForegroundLock : IDisposable
 }
 
 /// <summary>
-/// Q223 (b)'s positive control: a program of its own - Windows PowerShell showing a small window - that asks Windows to
-/// put its window in the foreground (<c>SetForegroundWindow</c>) each time it is signalled, and says what Windows
-/// answered and whether its window then had the foreground. Started before the foreground holder exists, so it holds no
-/// right a program started by the foreground one gets. It sends no input and touches no mail; its script, signals and
-/// answers are in a folder of its own under the guest's temporary folder, and the guest's checkpoint takes them back.
+/// The check that the foreground watch works: another program, Windows PowerShell with a small window, asks Windows for the
+/// foreground (<c>SetForegroundWindow</c>) when it is told to, and says what Windows answered and whether it got it. It has
+/// to start before the window that holds the foreground exists, because a program that the foreground one starts may take
+/// it. It sends no input and touches no mail. Its files are in a folder of their own in the guest's temporary folder.
 /// </summary>
 internal sealed class Q149ForegroundRequester : IDisposable
 {
@@ -1669,13 +1649,13 @@ $form.Add_Shown({
         Window = window;
     }
 
-    /// <summary>The requester's window.</summary>
+    /// <summary>The window of this program.</summary>
     public IntPtr Window { get; }
 
-    /// <summary>The requester's process, which the test host hands the foreground to (<c>AllowSetForegroundWindow</c>).</summary>
+    /// <summary>The process of this program, to which the test host hands the foreground (<c>AllowSetForegroundWindow</c>).</summary>
     public int ProcessId => _process.Id;
 
-    /// <summary>Starts the requester and waits until its window shows; throws when it does not within <paramref name="timeout"/>.</summary>
+    /// <summary>Starts the program and waits for its window; throws when none comes within <paramref name="timeout"/>.</summary>
     public static Q149ForegroundRequester Start(TimeSpan timeout)
     {
         string dir = Path.Combine(Path.GetTempPath(), "OutlookAI-Q223-" + Guid.NewGuid().ToString("N"));
@@ -1709,8 +1689,8 @@ $form.Add_Shown({
     }
 
     /// <summary>
-    /// Signals the requester to ask for the foreground and waits for its answer: what SetForegroundWindow returned and
-    /// whether its window had the foreground 300 ms later. Null fields and a failure when no answer came in time.
+    /// Has the program ask for the foreground: what SetForegroundWindow returned, and whether its window had the foreground
+    /// 300 ms later. Null and a failure when no answer came in time.
     /// </summary>
     public (bool? Returned, bool? Got, string? Failure) Request(int id, TimeSpan timeout)
     {
@@ -1723,8 +1703,8 @@ $form.Add_Shown({
     }
 
     /// <summary>
-    /// The requester's own view, read without changing anything: how often its window was deactivated and activated since
-    /// it started, and whether it has the foreground now. Null when it did not answer in time.
+    /// How often the program's window was deactivated and activated since it started, and whether it has the foreground now;
+    /// it changes nothing. Null when no answer came in time.
     /// </summary>
     public (int Deactivated, int Activated, bool Mine)? Stats(int id, TimeSpan timeout)
     {
@@ -1762,7 +1742,7 @@ $form.Add_Shown({
             File.WriteAllText(Path.Combine(_dir, "quit.txt"), "quit");
             if (!_process.WaitForExit(10_000))
             {
-                // The test's own helper, never Outlook: ended so it does not outlive the cell.
+                // The test's own helper, never Outlook.
                 _process.Kill();
             }
         }
@@ -1776,7 +1756,7 @@ $form.Add_Shown({
     }
 }
 
-/// <summary>The Windows calls the measurement makes.</summary>
+/// <summary>The Windows calls of these tests.</summary>
 internal static class Q149Native
 {
     internal const uint EventObjectShow = 0x8002;
@@ -1855,8 +1835,8 @@ internal static class Q149Native
     }
 
     /// <summary>
-    /// Every visible top-level window of every OUTLOOK.EXE, one line each: its class and place, and for a dialog the
-    /// labels of its buttons, which name it without quoting its text. What a blocked step finds Outlook showing.
+    /// Every visible top-level window of Outlook, one line each: its class and place, and of a dialog the labels of its
+    /// buttons, which name it without giving its text. For a step that hangs.
     /// </summary>
     internal static string[] DescribeVisibleOutlookWindows()
     {
@@ -1868,8 +1848,8 @@ internal static class Q149Native
     }
 
     /// <summary>
-    /// Asks every visible dialog of every OUTLOOK.EXE to close (WM_CLOSE: a dialog's Cancel, never its OK) and returns
-    /// how many it asked - for a step blocked on a window meant for a person, on a test guest.
+    /// Asks every visible dialog of Outlook to close, and gives how many it asked. WM_CLOSE is a dialog's Cancel, never its
+    /// OK. For a step on a test guest that waits for a dialog meant for a person.
     /// </summary>
     internal static int CloseVisibleOutlookDialogs()
     {
@@ -1886,7 +1866,7 @@ internal static class Q149Native
         return asked;
     }
 
-    /// <summary>Windows' own dialog class, Office's (NUIDialog) and Word's (bosa_sdm_...).</summary>
+    /// <summary>The dialog classes of Windows, of Office (NUIDialog) and of Word (bosa_sdm_...).</summary>
     internal static bool IsDialogClass(string className)
     {
         return className == "#32770" || className == "NUIDialog" || className.StartsWith("bosa_sdm_", StringComparison.Ordinal);
@@ -1916,7 +1896,7 @@ internal static class Q149Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wParam, StringBuilder lParam, uint flags, uint timeoutMs, out IntPtr result);
 
-    /// <summary>Visible, of real size, and not parked far off the screen - where a person could see it.</summary>
+    /// <summary>Whether a person could see the window: visible, of real size and not moved far off the screen.</summary>
     internal static bool IsOnScreen(IntPtr hwnd)
     {
         if (!NativeWindows.IsWindowVisible(hwnd) || !NativeWindows.GetWindowRect(hwnd, out NativeWindows.RECT r))
@@ -1932,7 +1912,7 @@ internal static class Q149Native
         return !(r.Left <= ParkX / 2 && r.Top <= ParkY / 2);
     }
 
-    /// <summary>"on|off|hidden left,top widthxheight" - where a window is, and whether a person could see it there.</summary>
+    /// <summary>Where a window is, and whether a person could see it there: "on|off|hidden left,top widthxheight".</summary>
     internal static string DescribePlace(IntPtr hwnd)
     {
         if (!NativeWindows.GetWindowRect(hwnd, out NativeWindows.RECT r))
@@ -1944,17 +1924,14 @@ internal static class Q149Native
         return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1},{2} {3}x{4}", state, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
     }
 
-    /// <summary>
-    /// The foreground window as one line: the name of the process that owns it, its class and its place ("hidden", "on"
-    /// or "off" the screen) - window classes and process names only, never a title.
-    /// </summary>
+    /// <summary>The foreground window as one line: the process that owns it, its class and its place, never its title.</summary>
     internal static string DescribeForeground()
     {
         IntPtr foreground = TestWin32.GetForegroundWindow();
         return foreground == IntPtr.Zero ? "none" : Describe(foreground);
     }
 
-    /// <summary><paramref name="window"/> as one line, as <see cref="DescribeForeground"/> gives the foreground window.</summary>
+    /// <summary><paramref name="window"/> as one line, as <see cref="DescribeForeground"/> gives it.</summary>
     internal static string Describe(IntPtr window)
     {
         _ = NativeWindows.GetWindowThreadProcessId(window, out uint pid);
@@ -1966,21 +1943,21 @@ internal static class Q149Native
         }
         catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
         {
-            // No process with that id any more, or one that has just exited.
+            // That process has ended.
             owner = "?";
         }
 
         return owner + " " + ClassOf(window) + " " + DescribePlace(window);
     }
 
-    /// <summary>Whether the foreground window belongs to an OUTLOOK.EXE, and its class - null when there is none.</summary>
+    /// <summary>The class of the foreground window when it is one of Outlook's; null when it is not.</summary>
     internal static string? ForegroundOutlookClass()
     {
         IntPtr foreground = TestWin32.GetForegroundWindow();
         return foreground == IntPtr.Zero ? null : OutlookClassOf(foreground);
     }
 
-    /// <summary>The class of <paramref name="window"/> when an OUTLOOK.EXE owns it; null when another process does.</summary>
+    /// <summary>The class of <paramref name="window"/> when it is one of Outlook's; null when it is not.</summary>
     internal static string? OutlookClassOf(IntPtr window)
     {
         _ = NativeWindows.GetWindowThreadProcessId(window, out uint pid);
@@ -1996,8 +1973,8 @@ internal static class Q149Native
     }
 
     /// <summary>
-    /// How long after a person's input Windows keeps other programs from taking the foreground
-    /// (SPI_GETFOREGROUNDLOCKTIMEOUT), in milliseconds; null when it cannot be read.
+    /// How long after a person's input Windows keeps other programs from taking the foreground, in milliseconds
+    /// (SPI_GETFOREGROUNDLOCKTIMEOUT); null when it cannot be read.
     /// </summary>
     internal static long? ForegroundLockTimeoutMs()
     {
@@ -2007,9 +1984,8 @@ internal static class Q149Native
     }
 
     /// <summary>
-    /// Sets the foreground lock time-out for this session only (SPI_SETFOREGROUNDLOCKTIMEOUT, nothing written to the
-    /// user's profile). Windows refuses it to a process that may not set the foreground window, so it is asked while the
-    /// holder has it. True when Windows took the call; <paramref name="error"/> is its last error otherwise.
+    /// Sets the foreground lock time-out for this session only; nothing goes to the user's profile. Windows refuses it to a
+    /// process that may not set the foreground window. <paramref name="error"/> is Windows' error when it refused.
     /// </summary>
     internal static bool SetForegroundLockTimeoutMs(uint milliseconds, out int error)
     {
@@ -2019,7 +1995,7 @@ internal static class Q149Native
         return ok;
     }
 
-    /// <summary>The foreground lock time-out the user's profile holds (HKCU\Control Panel\Desktop), which need not be the one in effect.</summary>
+    /// <summary>The foreground lock time-out in the user's profile (HKCU\Control Panel\Desktop), which need not be the one in effect.</summary>
     internal static object? ForegroundLockTimeoutInTheProfile()
     {
         using Microsoft.Win32.RegistryKey? desktop = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
@@ -2037,25 +2013,24 @@ internal static class Q149Native
     internal const uint LsfwLock = 1;
     internal const uint LsfwUnlock = 2;
 
-    /// <summary>Keeps every other program from taking the foreground, or lets them again - only the foreground process may ask it.</summary>
+    /// <summary>Keeps every other program from taking the foreground, or lets them again; only the foreground process may ask it.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool LockSetForegroundWindow(uint lockCode);
 
-    /// <summary>Lets <paramref name="processId"/> take the foreground once - only the foreground process may grant it.</summary>
+    /// <summary>Lets <paramref name="processId"/> take the foreground once; only the foreground process may allow it.</summary>
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool AllowSetForegroundWindow(int processId);
 
     /// <summary>
-    /// Where a parked window is moved, far outside any monitor. The product's promotion moved every hidden window of
-    /// Outlook there until 2026-12-21, and release 3.1.0.325 does; it moves none any more, because Outlook opens the next
-    /// mail in such a window, where it stands. The cells that measure a parked window, and the tests of what brings one
-    /// back, put it there themselves.
+    /// Far outside any monitor. OutlookAI release 3.1.0.325 moves Outlook's hidden windows there, and Outlook opens the next
+    /// mail in such a window where it stands. The product moves none there; the tests that need such a window put it there
+    /// themselves.
     /// </summary>
     internal const int ParkX = -32000;
 
-    /// <summary>Where a parked window is moved; see <see cref="ParkX"/>.</summary>
+    /// <summary>See <see cref="ParkX"/>.</summary>
     internal const int ParkY = -32000;
 
     internal static void Park(IntPtr hwnd)
@@ -2063,10 +2038,7 @@ internal static class Q149Native
         _ = NativeWindows.SetWindowPos(hwnd, IntPtr.Zero, ParkX, ParkY, 0, 0, NativeWindows.SWP_NOSIZE | NativeWindows.SWP_NOZORDER | NativeWindows.SWP_NOACTIVATE);
     }
 
-    /// <summary>
-    /// A process's command line, read the way Task Manager reads it (ProcessCommandLineInformation), or null.
-    /// Needed to tell an automation start (-Embedding) from a user's.
-    /// </summary>
+    /// <summary>A process's command line, or null; it tells an Outlook that COM started (-Embedding) from one that a person started.</summary>
     internal static string? TryReadCommandLine(int pid)
     {
         const uint QueryLimitedInformation = 0x1000;

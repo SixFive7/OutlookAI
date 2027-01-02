@@ -6,112 +6,64 @@ using System.Globalization;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// How much of a store the tripwire census may walk item by item.
+/// How much of a store the tripwire's census lists item by item.
 /// <para>
-/// Identity is what lets the guard say WHICH items left rather than only how many, and it
-/// is the only way it can tell a filing from a deletion. It is optional because it is not
-/// free: a real profile holds a 110,000-item Archive, a 10,000-item Sent Items and a 20,000
-/// item Deleted Items, and walking all of that twice per run would cost more than the run.
-/// So the census counts everything and walks what it can afford.
+/// Only a list says which items left, and only it can tell a mail that was filed in another folder from one that was
+/// deleted. It costs time and memory, though: a real mailbox can hold an Archive of 100,000 items. So every folder is
+/// counted, and the folders that fit in the budget are listed too.
 /// </para>
 /// <para>
-/// Since 2026-08-20 the walk is a BULK TABLE READ rather than an item-by-item one, so what
-/// this budget bounds has changed: it used to bound round trips (five per item, which is
-/// what exceeded the STA timeout on an Exchange store), and now it bounds bytes on the wire
-/// and rows held in memory. The numbers were left at 500 and 3,000 then, on purpose - moving
-/// them changes what the guard proves, so it was a decision rather than a side effect of
-/// making the census affordable. QUESTIONS.md's Q9 asked it, and on 2026-12-21 the root chat
-/// decided it on the maintainer's behalf: option (b), 5,000 per folder and 25,000 per store,
-/// once the live runs of 2026-12-16 had measured each store's census at 0.2 to 0.8 s
-/// (QUESTIONS.md decision log).
+/// There are two budgets. The number of items bounds how much is read and held in memory;
+/// <see cref="DefaultIdentityTimeBudgetMs"/> bounds how long the listing may take, so that a slow mailbox makes the census
+/// stop listing and go on counting, and not run into the time limit of the thread it runs on.
 /// </para>
 /// <para>
-/// <b>Two budgets, because the item counts were always a proxy for the thing that actually
-/// matters.</b> The item counts bound the SIZE of the reading and therefore what the guard proves;
-/// <see cref="DefaultIdentityTimeBudgetMs"/> bounds how long taking it may go on, which is
-/// what 2026-08-20 actually ran out of. Before it existed the identity walk had no clock of
-/// its own at all and simply shared the 3-minute STA join with the folder-tree walk, so the
-/// only thing that could stop a slow walk was the join killing the whole store's census and
-/// refusing the tier. Now the walk stops itself, says so, and the store is still counted.
+/// There are two plans. The one before the run spends its budget and records which folders it listed. The one after the run
+/// lists those same folders without looking at the store's budget, because a folder that is listed at one end and counted at
+/// the other cannot be compared item by item. Only a folder that grew past <see cref="RepeatGrowthHeadroom"/> times the
+/// limit is counted then.
 /// </para>
 /// <para>
-/// Two shapes, and the difference matters. A BASELINE plan spends a budget and records what
-/// it bought; the matching POST-RUN plan spends nothing and simply repeats the baseline's
-/// choices, because a folder identified at one end and merely counted at the other cannot
-/// be compared item by item at all. That is also why the repeat pass ignores the budget: a
-/// folder that grew during the run must still be walked, up to
-/// <see cref="RepeatGrowthHeadroom"/> times the per-folder limit, after which it degrades
-/// to a count rather than stalling the teardown.
-/// </para>
-/// <para>
-/// Used from one census at a time (each store's walk is a blocking STA call), so the
-/// remaining budget is plain mutable state and needs no locking. It doubles as the census's
-/// PROGRESS record, which is the one thing the caller can still read when that STA call
-/// times out: the counters are plain <c>int</c> writes on the census thread and plain reads
-/// on the caller's, so a reading taken after a timeout may be a moment stale but can never
-/// be torn. Diagnostics only - nothing decides anything from these.
+/// One census uses a plan at a time, so its state needs no lock. Its counters also say how far a census came when its thread
+/// ran out of time. They are then read from another thread, so they may be a moment old; nothing is decided from them.
 /// </para>
 /// </summary>
 public sealed class CensusIdentityPlan
 {
     /// <summary>
-    /// Largest folder the baseline will walk. 5,000 since 2026-12-21 (QUESTIONS.md Q9 (b),
-    /// decided on the maintainer's behalf by the root chat), 500 before: large enough for a
-    /// Sent Items of the size a real profile holds (about 4,900 items when Q9 was asked) and for most
-    /// working folders, while a 100,000-item Archive stays counted. The folders a person works
-    /// in were covered at 500 already - the 2026-08-18 false alarm was an Inbox under 200, a
-    /// Postvak IN near 50 and a junk folder of 1 - and above the limit a folder is still
-    /// guarded by its count, which cannot say which items left, cannot tell a filing from a
-    /// deletion and does not see a deletion that an arrival hides. Raising it buys precision
-    /// in bigger folders and costs census time on every run.
+    /// The largest folder that is listed: large enough for most working folders and for a Sent Items of some thousands,
+    /// while an Archive of 100,000 items is counted. A count guards such a folder too, but it cannot say which items left,
+    /// cannot tell a filed mail from a deleted one, and misses a deletion that an arrival hides.
     /// </summary>
     public const int DefaultPerFolderLimit = 5_000;
 
     /// <summary>
-    /// Items one store may spend on identity per census. Bounds the whole profile at
-    /// stores x this, which is the number that decides what the guard costs. 25,000 since
-    /// 2026-12-21 (Q9 (b)), 3,000 before: about 125 table reads of
-    /// <c>LiveOutlookTestMailer.CensusTableRowBatch</c> rows per store and census pass.
+    /// How many items of one store are listed per census: about 125 table reads of
+    /// <c>LiveOutlookTestMailer.CensusTableRowBatch</c> rows. Times the number of stores, this is what the guard costs.
     /// </summary>
     public const int DefaultPerStoreItemBudget = 25_000;
 
     /// <summary>
-    /// How much a folder may grow between the two censuses and still be walked the second
-    /// time: four times the per-folder limit, 20,000 items. Four times is far past ordinary
-    /// arrival rates; past it the folder is counted, which is a weaker reading but never a
-    /// wrong one.
+    /// How much a folder may grow during the run and still be listed after it: to four times the limit, 20,000 items. That
+    /// is far past what normally arrives. Above it the folder is counted, which is a weaker reading and not a wrong one.
     /// </summary>
     public const int RepeatGrowthHeadroom = 4;
 
     /// <summary>
-    /// How long ONE STORE's census may go on identifying items before it stops walking and
-    /// counts the rest. A CEILING, not a target: it is set at roughly seven times the only
-    /// measurement that exists, and on that profile it never fires.
+    /// How long the census of one store may go on listing items before it only counts the rest.
     /// <para>
-    /// <b>What it governs, and what it does not.</b> It bounds the WALK only. Every folder is
-    /// still counted, so the count rule still guards the whole store when this expires - the
-    /// reading degrades exactly the way it already degrades when the per-store item budget
-    /// runs out or a table comes back unusable, and the plan says so in
-    /// <see cref="Describe"/>. It is not a deadline on the census as a whole and it must
-    /// never be used as one: an unmeasured mailbox cannot be proven untouched, so a census
-    /// that cannot COUNT still refuses the tier.
+    /// It bounds the listing alone. Every folder is still counted, so the count rule still guards the whole store, and
+    /// <see cref="Describe"/> says that the time ran out. It is no limit on the census: a mailbox that was not counted
+    /// cannot be proven untouched, so a census that cannot count refuses the run.
     /// </para>
     /// <para>
-    /// <b>Why 120 s, and why the number is weak evidence.</b> The only trial ever taken is one
-    /// run of the table-read census on the maintainer's real profile: 5 stores, about 160 folders and
-    /// 2,000 items, 16.9 s for the whole pass. One run is not a distribution, and the risk is
-    /// asymmetric - a budget set too low kills an operation that was working, while one set
-    /// too high costs nothing at all when the work finishes early. So this is deliberately
-    /// generous and is to be NARROWED later from VM measurements rather than defended now.
-    /// The test machines' runs so far do not narrow it: on 2026-12-16 each store's census took
-    /// 0.2 to 0.8 s, but none of them identified more than 300 items in a store.
+    /// 120 s is about seven times the longest census seen: 16.9 s for 5 stores with about 160 folders and 2,000 items. On
+    /// the test machines a store takes under a second. Too low a limit would stop a listing that works; too high a one costs
+    /// nothing when the listing ends early.
     /// </para>
     /// <para>
-    /// <b>It is one rung of a ladder.</b> The rung above it is the STA join the census runs
-    /// under (<c>LiveOutlookTestMailer.CensusStaBudget</c>), which must stay strictly larger:
-    /// this project has already shipped the failure where the outer timer killed an operation
-    /// that was working fine inside its own budget, and a budget that can never expire because
-    /// something above it fires first is not a budget. T1 pins the ordering.
+    /// The time limit of the thread the census runs on (<c>LiveOutlookTestMailer.CensusStaBudget</c>) has to stay larger, or
+    /// it ends the census before this budget can run out. <c>T1/CensusIdentityBudgetTests</c> holds that.
     /// </para>
     /// </summary>
     public const int DefaultIdentityTimeBudgetMs = 120_000;
@@ -134,28 +86,24 @@ public sealed class CensusIdentityPlan
         _remaining = budget;
         _identityTimeBudget = TimeSpan.FromMilliseconds(identityTimeBudgetMs);
 
-        // Stopwatch, not the wall clock: this measures how long something has been going, and
-        // a wall clock jumps (NTP, a VM resuming, a person setting the time). The same rule
-        // LiveWaitBudget states for every live-tier wait.
+        // A Stopwatch, because the wall clock can jump.
         Stopwatch clock = Stopwatch.StartNew();
         _elapsed = elapsed ?? (() => clock.Elapsed);
     }
 
-    /// <summary>Folders walked so far under this plan.</summary>
+    /// <summary>Folders listed so far.</summary>
     public int IdentifiedFolders { get; private set; }
 
-    /// <summary>Items walked so far under this plan - the number that costs census time.</summary>
+    /// <summary>Items listed so far.</summary>
     public int IdentifiedItems { get; private set; }
 
     /// <summary>
-    /// Folders this census has reached at all, walked or merely counted. Exists so a
-    /// census that RUNS OUT OF TIME can say where it was: on 2026-08-20 the live tier
-    /// refused to start because one store's census exceeded the STA budget, and the refusal
-    /// could not distinguish a slow folder tree from a slow item walk.
+    /// Folders reached at all, listed or only counted. When a census runs out of time, this tells a slow folder tree from a
+    /// slow listing.
     /// </summary>
     public int MeasuredFolders { get; private set; }
 
-    /// <summary>Contacts folders and calendars listed item by item, which no budget above bounds.</summary>
+    /// <summary>Contacts folders and calendars listed item by item; no budget bounds these.</summary>
     public int ListedFolders { get; private set; }
 
     /// <summary>Contacts and appointments listed in them.</summary>
@@ -165,35 +113,31 @@ public sealed class CensusIdentityPlan
     public bool CountsOnly => _repeatFolders == null && _perFolderLimit <= 0;
 
     /// <summary>
-    /// Folders this plan chose to walk and could not, so they were recorded as counts. A
-    /// non-zero value is not a failure, but it IS the number that says how much of the
-    /// identity reading a run actually got: a table missing its columns on every folder
-    /// would disable the identity half of the guard, and it must not do that silently.
+    /// Folders this plan chose to list and could not, so they were counted. It shows how much of the listing a run really
+    /// got: with a column missing on every folder's table, that half of the guard would be off.
     /// </summary>
     public int FoldersDegradedToCount { get; private set; }
 
     /// <summary>
-    /// Folders this plan wanted to walk and refused to, because
-    /// <see cref="DefaultIdentityTimeBudgetMs"/> had run out. Separate from
-    /// <see cref="FoldersDegradedToCount"/> on purpose: that one says the folder could not be
-    /// read, this one says the census could not afford to. They point at different remedies.
+    /// Folders this plan would have listed if <see cref="DefaultIdentityTimeBudgetMs"/> had not run out. Apart from
+    /// <see cref="FoldersDegradedToCount"/>, because a folder that could not be read needs another remedy than a census that
+    /// took too long.
     /// </summary>
     public int FoldersDeniedByClock { get; private set; }
 
-    /// <summary>True when the identity time budget expired during this census.</summary>
+    /// <summary>True when the time for listing ran out during this census.</summary>
     public bool IdentityClockExpired => FoldersDeniedByClock > 0;
 
     /// <summary>
-    /// Counts only. Used for the designated test mailbox, which this guard exempts anyway
-    /// (its churn is tagged and the zero-artifact sweep polices it), so walking it would buy
-    /// nothing and it is the busiest store in the run.
+    /// Counts only. For the test mailbox: the tripwire lets its items change, the sweep of test items guards it, and it is
+    /// the busiest store of the run.
     /// </summary>
     public static CensusIdentityPlan CountOnly()
     {
         return new CensusIdentityPlan(null, 0, 0, DefaultIdentityTimeBudgetMs, null);
     }
 
-    /// <summary>A first census: walk what fits, in folder-tree order, until the budget runs out.</summary>
+    /// <summary>The census before the run: list what fits, in the order of the folder tree, until the budget is spent.</summary>
     public static CensusIdentityPlan Baseline(
         int perFolderLimit = DefaultPerFolderLimit,
         int perStoreItemBudget = DefaultPerStoreItemBudget,
@@ -202,10 +146,7 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(null, perFolderLimit, perStoreItemBudget, identityTimeBudgetMs, null);
     }
 
-    /// <summary>
-    /// The matching second census: walk exactly the folders <paramref name="baseline"/>
-    /// identified, and nothing else. Comparability outranks cost here.
-    /// </summary>
+    /// <summary>The census after the run: list exactly the folders that <paramref name="baseline"/> listed.</summary>
     public static CensusIdentityPlan Repeating(
         IReadOnlyDictionary<string, FolderCensus> baseline,
         int perFolderLimit = DefaultPerFolderLimit,
@@ -224,10 +165,7 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(folders, perFolderLimit, 0, identityTimeBudgetMs, null);
     }
 
-    /// <summary>
-    /// A plan whose clock is supplied rather than started, so CI can pin what the time budget
-    /// does without spending the budget. Same assembly only - this is a test seam, not an API.
-    /// </summary>
+    /// <summary>A plan with a clock handed in, so that a test can let the time run out without waiting.</summary>
     internal static CensusIdentityPlan WithClock(
         Func<TimeSpan> elapsed,
         int perFolderLimit = DefaultPerFolderLimit,
@@ -238,11 +176,7 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(null, perFolderLimit, perStoreItemBudget, identityTimeBudgetMs, elapsed);
     }
 
-    /// <summary>
-    /// A REPEAT plan on a supplied clock, for the same reason. The repeat pass is the one that
-    /// runs at the end of a 27-minute tier run, so it is also the one most likely to meet a
-    /// profile that has gone slow.
-    /// </summary>
+    /// <summary>The plan for after the run, with a clock handed in.</summary>
     internal static CensusIdentityPlan RepeatingWithClock(
         IReadOnlyDictionary<string, FolderCensus> baseline,
         Func<TimeSpan> elapsed,
@@ -263,32 +197,23 @@ public sealed class CensusIdentityPlan
         return new CensusIdentityPlan(folders, perFolderLimit, 0, identityTimeBudgetMs, elapsed);
     }
 
-    /// <summary>Whether this folder should be walked as well as counted.</summary>
-    /// <param name="folderKey">Census key, volatile prefix included.</param>
-    /// <param name="isVolatile">True for folders the system prunes on its own.</param>
-    /// <param name="itemCount">What the folder holds right now.</param>
+    /// <summary>Whether this folder is listed as well as counted.</summary>
+    /// <param name="folderKey">The folder's key in the census, with its prefix for a folder that empties by itself.</param>
+    /// <param name="isVolatile">True for a folder that Outlook empties by itself.</param>
+    /// <param name="itemCount">What the folder holds now.</param>
     public bool ShouldIdentify(string folderKey, bool isVolatile, int itemCount)
     {
         return TryIdentify(folderKey, isVolatile, itemCount, out _);
     }
 
     /// <summary>
-    /// Whether this folder should be walked, and - when it should not - WHY, in the terms the
-    /// census records on the folder and the tripwire's verdict reads back out.
-    /// <para>
-    /// The reason exists because the verdict used to invent one. <c>EvaluateByCount</c> said
-    /// "folder above the identity budget" whatever the cause, so a folder counted because the
-    /// clock expired, because the table would not read, or because the baseline never identified
-    /// it was reported with a sentence naming the wrong remedy. See
-    /// <see cref="CensusReadingStrength"/>.
-    /// </para>
+    /// Whether this folder is listed, and if not, why. The census keeps the reason with the folder, and the tripwire's
+    /// message names it, so that a reader looks for the right remedy (<see cref="CensusReadingStrength"/>).
     /// </summary>
-    /// <param name="folderKey">Census key, volatile prefix included.</param>
-    /// <param name="isVolatile">True for folders the system prunes on its own.</param>
-    /// <param name="itemCount">What the folder holds right now.</param>
-    /// <param name="reason">
-    /// Why the walk was refused, or <see cref="CensusCountReason.Walked"/> when it was not.
-    /// </param>
+    /// <param name="folderKey">The folder's key in the census, with its prefix for a folder that empties by itself.</param>
+    /// <param name="isVolatile">True for a folder that Outlook empties by itself.</param>
+    /// <param name="itemCount">What the folder holds now.</param>
+    /// <param name="reason">Why it is not listed, or <see cref="CensusCountReason.Walked"/> when it is.</param>
     public bool TryIdentify(string folderKey, bool isVolatile, int itemCount, out CensusCountReason reason)
     {
         if (!WantsToIdentify(folderKey, isVolatile, itemCount, out reason))
@@ -296,10 +221,7 @@ public sealed class CensusIdentityPlan
             return false;
         }
 
-        // The clock is asked LAST, so the counter below means what it says: folders this plan
-        // wanted to walk and could not because the census had gone on too long. Asking first
-        // would count every folder the plan was never going to walk anyway and turn a
-        // diagnostic into noise.
+        // The clock is asked last, so that the counter holds only folders this plan would have listed.
         if (_elapsed() >= _identityTimeBudget)
         {
             FoldersDeniedByClock++;
@@ -311,7 +233,7 @@ public sealed class CensusIdentityPlan
         return true;
     }
 
-    /// <summary>The size and comparability rules, with no clock in them.</summary>
+    /// <summary>The rules of size and of comparison, without the clock.</summary>
     private bool WantsToIdentify(string folderKey, bool isVolatile, int itemCount, out CensusCountReason reason)
     {
         if (_repeatFolders != null)
@@ -332,18 +254,15 @@ public sealed class CensusIdentityPlan
             return true;
         }
 
-        // The limit is checked against zero as well: without that, a count-only plan (limit
-        // and budget both zero) would still claim EMPTY folders, which walks nothing but
-        // marks them as compared item by item - a reading the plan was told not to take.
+        // Without this, a plan that only counts would still claim the empty folders as listed.
         if (_perFolderLimit <= 0)
         {
             reason = CensusCountReason.PlanIsCountOnly;
             return false;
         }
 
-        // A self-pruning folder can shrink without anyone doing anything, so a departure
-        // there is never a failure and identity would only cost time. Deleted Items is also
-        // the largest folder in most stores, which is the other half of the reason.
+        // Such a folder gets smaller by itself, so an item that leaves it is never a failure and the list would be wasted.
+        // Deleted Items is also the largest folder of most stores.
         if (isVolatile)
         {
             reason = CensusCountReason.SelfPruningFolder;
@@ -356,9 +275,8 @@ public sealed class CensusIdentityPlan
             return false;
         }
 
-        // Ordered AFTER the per-folder limit deliberately: a folder that is too big on its own is
-        // too big whatever the store has left, and reporting the store budget for it would send
-        // the reader to the wrong number.
+        // After the limit per folder: for a folder that is too large by itself, the store's budget would be the wrong
+        // reason.
         if (itemCount > _remaining)
         {
             reason = CensusCountReason.StoreItemBudgetSpent;
@@ -369,7 +287,7 @@ public sealed class CensusIdentityPlan
         return true;
     }
 
-    /// <summary>Records a completed walk. Never called for a walk that had to be abandoned.</summary>
+    /// <summary>Records a folder that was listed to the end.</summary>
     public void Spend(int items)
     {
         IdentifiedFolders++;
@@ -381,26 +299,26 @@ public sealed class CensusIdentityPlan
         }
     }
 
-    /// <summary>Records one contacts folder or calendar listed; it takes nothing from the mail's budget.</summary>
+    /// <summary>Records one contacts folder or calendar that was listed; it takes nothing from the budget for mail.</summary>
     public void NoteListed(int items)
     {
         ListedFolders++;
         ListedItems += items;
     }
 
-    /// <summary>Records that one more folder was reached, before deciding what to do with it.</summary>
+    /// <summary>Records that one more folder was reached, before it is decided whether to list it.</summary>
     public void NoteFolderMeasured()
     {
         MeasuredFolders++;
     }
 
-    /// <summary>Records a folder this plan wanted to walk and had to record as a count instead.</summary>
+    /// <summary>Records a folder this plan chose to list and had to count.</summary>
     public void NoteDegradedToCount()
     {
         FoldersDegradedToCount++;
     }
 
-    /// <summary>One line for the console, so the first live run reports what this actually cost.</summary>
+    /// <summary>One line for the run's log: what the census read.</summary>
     public string Describe()
     {
         string line = MeasuredFolders.ToString(CultureInfo.InvariantCulture) + " folder(s) measured, "
@@ -418,8 +336,7 @@ public sealed class CensusIdentityPlan
                 + " folder(s) fell back to counting";
         }
 
-        // Loud, and only when it happened: a census that quietly stopped identifying would
-        // leave the guard weaker than the log says it is.
+        // In capitals, because the guard is then weaker than the log would otherwise suggest.
         if (FoldersDeniedByClock > 0)
         {
             line += ", IDENTITY TIME BUDGET EXPIRED ("

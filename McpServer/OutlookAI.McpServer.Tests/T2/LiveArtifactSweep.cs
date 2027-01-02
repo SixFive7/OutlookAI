@@ -7,37 +7,37 @@ using OutlookAI.Core.Com;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The live half of the artifact sweep - what <see cref="ArtifactSweepPolicy"/> is handed to count and
-/// purge with - and, on the Exchange VM's test account, the two things a real mailbox adds to it
-/// (2026-10-08, the Phase 2 write-safety design; the server's copy since 2026-12-28):
+/// The live half of the sweep of test items: what <see cref="ArtifactSweepPolicy"/> counts and purges with.
+/// <para>
+/// Test folders go first, deepest first, and only when every item in them carries the tag
+/// (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>): their items land in Deleted Items, which the sweep of the items
+/// empties of them.
+/// </para>
+/// <para>
+/// On the Exchange VM's test account, which is a real mailbox, three things are added:
+/// </para>
 /// <list type="bullet">
-/// <item><b>The purge takes only items of a RECORDED run</b>: the tag AND this run's marker, then the tag
-/// AND each earlier run's marker the host recorded and handed in (<see cref="LiveRunMarker.Prior"/>) - an
-/// aborted run's leftovers are taken back by the next run, by marker, never by a subject pattern. Every
-/// delete is the mailer's tested one: an item is found by its subject, deleted by its EntryID, and only
-/// when its subject carries both strings; Deleted Items is swept last, so a deleted test item is purged
-/// from there too.</item>
-/// <item><b>Then the mailbox as the server holds it</b> (<see cref="SweepThroughMapi"/>), by the same
-/// rule: Outlook shows that machine's own copy, which can miss what the server holds.</item>
-/// <item><b>Before the run, the hub is read</b>, the copy and the server's (<see cref="CheckHubBeforeTheRun"/>):
-/// leftovers of recorded runs are reported and left for this run's sweep; a tagged item that carries no recorded
-/// marker REFUSES the run - nothing will delete it, so the run's own zero-artifact proof could never pass.</item>
+/// <item><b>The purge takes only items of a recorded run</b>: those with the tag and this run's marker, then those with the
+/// tag and the marker of an earlier run that the host recorded and handed in (<see cref="LiveRunMarker.Prior"/>). So the
+/// leftovers of a run that broke off are taken back by the next one, by marker and never by a pattern of subjects. An item
+/// is found by its subject, deleted by its EntryID, and only when its subject carries both texts. Deleted Items is swept
+/// last, so that a deleted test item goes from there too.</item>
+/// <item><b>Then the mailbox as the server holds it</b> (<see cref="SweepThroughMapi"/>), by the same rule: Outlook shows
+/// that machine's own copy, which can miss what the server holds.</item>
+/// <item><b>Before the run the hub is read</b>, the copy and the server's (<see cref="CheckHubBeforeTheRun"/>). Leftovers of
+/// recorded runs are reported and left for this run's sweep. A tagged item without a recorded marker refuses the run:
+/// nothing will delete it, so the run could never end clean.</item>
 /// </list>
-/// Test folders go first, deepest first and only when every item in them carries the tag
-/// (<see cref="LiveOutlookTestMailer.DeleteTestFolders"/>), on every machine: their items land in Deleted Items, which the
-/// items' sweep empties of them.
-/// Everywhere else the sweep is what it always was: tag-matched, over the default folders.
 /// </summary>
 public static class LiveArtifactSweep
 {
     /// <summary>
-    /// What a count matches: the live-tier tag without its brackets (the DASL restriction matches a plain
-    /// fragment). The same text the two sweeps always spelled out; <c>T1/CorpusTagSeparationTests</c> pins
-    /// the corpus apart from it.
+    /// What a count looks for: the live-tier tag without its brackets, because the search filter matches plain text.
+    /// <c>T1/CorpusTagSeparationTests</c> holds that the tag of the measurement corpus stays apart from it.
     /// </summary>
     public const string TagText = LiveOutlookTestMailer.TagText;
 
-    /// <summary>True on the machine whose hub is a real Exchange account (the Exchange VM's test account).</summary>
+    /// <summary>True on the machine whose hub is a real Exchange account: the Exchange VM's test account.</summary>
     public static bool SweepsByRecordedMarkers(LiveTestSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -45,8 +45,8 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// The folders counted and swept: there, the hub's set WITH its archive folder (a test account's
-    /// archive is small, and archive_mail writes to it); elsewhere the mailer's default set.
+    /// The folders that are counted and swept: on the Exchange VM's test account the hub's folders with its archive, which
+    /// is small there and which archive_mail writes to; elsewhere the mailer's default folders.
     /// </summary>
     public static int[]? FoldersFor(LiveTestSettings settings)
     {
@@ -54,34 +54,29 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// The post-suite proof (S3) both sweeping suites run - LiveDraftTests and LiveSendTests, also run explicitly
-    /// after the full suite: NO item tagged as a test artifact, from this or any earlier run, remains in
-    /// Drafts/Inbox/Sent/Outbox/Deleted or the SYNC ISSUES subtree (Sync Issues, Conflicts, Local Failures, Server
-    /// Failures - widened in soak fix 15 after a tagged item was found stranded in the hub's Local Failures folder,
-    /// where nothing had ever swept) of ANY store. Self-send copies of earlier collections can MATERIALIZE with lag
-    /// (Phase-2/Phase-4 documented race; worst on a store mid-resync), outliving their test's stable-zero window -
-    /// such stragglers are purged here first (S3-legal: tag-matched), then stable zero is asserted. Counts only (S4).
+    /// The proof after a run: no item with the test tag, of this run or an earlier one, remains in any store's Drafts,
+    /// Inbox, Sent Items, Outbox, Deleted Items, Junk Email, the Sync Issues folders, contacts or calendars. LiveDraftTests,
+    /// LiveSendTests and the run's last collection run it. It reports counts, never a subject.
     /// <para>
-    /// WHICH stores are visited, and which of them may be purged, is <see cref="ArtifactSweepPolicy"/>'s decision and
-    /// not this one's. It walks the COUNT TRIPWIRE'S OWN watched set - the primaries, the delegate/shared mailboxes
-    /// and the declared bystanders - so the two guards cover one set rather than two overlapping ones. Everything the
-    /// allowlist refuses a delete on is COUNTED and left alone, and a non-zero count in one of those FAILS the run
-    /// rather than being tidied away: nothing else would report it, because the count tripwire fires on a decrease and
-    /// an artifact arriving is an increase. On the Exchange VM's test account (2026-10-08) the purge takes the tag AND
-    /// a recorded run's marker only, and a store nothing may write to may keep the tagged items it held before the run
-    /// (<see cref="LiveArtifactBaseline"/>). The one copy of the two suites' test bodies (Q154).
+    /// The copies of a mail sent to itself can arrive after the test that sent it has cleaned up, most of all while a
+    /// mailbox synchronizes. So they are purged here first, by their tag, and the count has to stay at zero after that.
     /// </para>
     /// <para>
-    /// <b>Then the ledger</b> (stream K2, question 9 (a), decided by the coordinator on 2026-12-16): every item this
-    /// process recorded by its EntryID (<see cref="LiveArtifactLedger"/>) is looked up in each store the plan may delete
-    /// from, and removed when it still opens (<see cref="SweepLedger"/>). The folders' sweep reads tables, and after the
-    /// crash of 2026-12-16 a tagged item opened by its EntryID while no table listed it. Every refusal of either half is
-    /// thrown together, once both have run.
+    /// Which stores are visited and which may be purged is <see cref="ArtifactSweepPolicy"/>'s decision. A store nothing may
+    /// write to is only counted, and may keep the tagged items it held before the run (<see cref="LiveArtifactBaseline"/>).
+    /// </para>
+    /// <para>
+    /// Then every item that this process recorded by its EntryID (<see cref="LiveArtifactLedger"/>) is looked up, and
+    /// removed when it still opens (<see cref="SweepLedger"/>): after a crash of Outlook a tagged item can open by its
+    /// EntryID while no folder's table lists it. Every refusal is thrown together, after all parts have run.
     /// </para>
     /// </summary>
     /// <param name="settings">The run's settings.</param>
     /// <param name="output">Where every line goes.</param>
-    /// <param name="stage">When the ledger's half runs, for its lines: <see cref="LedgerSweepTally.AfterTheFolders"/> unless the run's end says otherwise.</param>
+    /// <param name="stage">
+    /// When the ledger's part runs, for its lines: <see cref="LedgerSweepTally.AfterTheFolders"/> unless the end of the run
+    /// says otherwise.
+    /// </param>
     public static void ProveNoTaggedArtifactRemains(LiveTestSettings settings, Action<string> output, string stage = LedgerSweepTally.AfterTheFolders)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -117,9 +112,9 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// The hub's mailbox as the server holds it, on the Exchange VM: read, given <paramref name="catchUp"/> to follow what the
-    /// run deleted in Outlook a moment ago, then swept of what a recorded run left there (<see cref="ServerCopySweep"/>).
-    /// Returns the refusal, or null. A test guest, which has no server, tries the same deletes on its mail file
+    /// Sweeps the hub's mailbox as the server holds it, on the Exchange VM (<see cref="ServerCopySweep"/>). The server gets
+    /// <paramref name="catchUp"/> to follow what the run has just deleted in Outlook; then what a recorded run left there is
+    /// deleted. Returns the refusal, or null. A test guest has no server and tries the same deletes on its mail file
     /// (<see cref="LiveServerCopySweepTests"/>).
     /// </summary>
     internal static string? SweepThroughMapi(
@@ -147,19 +142,21 @@ public static class LiveArtifactSweep
             output));
     }
 
-    /// <summary>The words a line starts with when an OUTLOOK.EXE ended unexpectedly; the guest runner reads them.</summary>
+    /// <summary>The words a line starts with when an OUTLOOK.EXE ended unexpectedly. The guest runner reads them.</summary>
     public const string OutlookEndedUnexpectedly = "OUTLOOK ENDED UNEXPECTEDLY";
 
-    /// <summary>The words a line starts with when Outlook could not be restarted for the second sweep; the guest runner fails the run on them.</summary>
+    /// <summary>
+    /// The words a line starts with when Outlook could not be restarted for the second sweep. The guest runner fails the run
+    /// on them.
+    /// </summary>
     public const string OutlookNotRestarted = "OUTLOOK NOT RESTARTED";
 
     /// <summary>
-    /// THE LEDGER'S HALF OF THE SWEEP (stream K2, question 9 (a)): for each store the plan may delete from, the items the
-    /// ledger recorded there are looked up by their EntryIDs and removed when they still open
-    /// (<see cref="LiveOutlookTestMailer.SweepLedgerEntries"/>), one line a store. A store no test may delete from is never
-    /// opened - the write guard stands before every record of a write, so it should hold none, and a line counts any it
-    /// does. Items recorded in a store the plan does not visit at all are a refusal: nothing would look them up. Returns
-    /// the refusals; throws nothing of its own.
+    /// Looks up the items the ledger recorded, by their EntryIDs, in each store the plan may delete from, and removes the
+    /// ones that still open (<see cref="LiveOutlookTestMailer.SweepLedgerEntries"/>); one line per store. A store that no
+    /// test may delete from is never opened: the write guard stands before every record of a write, so it should hold none,
+    /// and a line counts any it does. Items recorded in a store that the plan does not visit are a refusal, because nothing
+    /// would look them up. Returns the refusals and throws nothing of its own.
     /// </summary>
     public static IReadOnlyList<string> SweepLedger(LiveTestSettings settings, string stage, Action<string> output)
     {
@@ -228,20 +225,24 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// THE END OF A COLLECTION (stream K2, question 9 (a)), from <see cref="LiveStoreCountTripwire.CollectionFinished"/>,
-    /// after the fixture let go of what it held. When an OUTLOOK.EXE ended unexpectedly
-    /// (<see cref="LiveOutlookCrashWatch"/>) - in any collection, the last or not - the run's items are swept in whatever
-    /// Outlook answers now, Outlook is restarted through the tested helper (<see cref="LiveOutlookRestart.Restart"/>:
-    /// AGENTS.md's rule 7, nothing killed) and swept again: after the crashes of 2026-12-16 only a new Outlook listed
-    /// every item again, and an item nobody had an EntryID for is found by the folders' sweep alone. With no such end the
-    /// sweep runs only when <paramref name="sweepRegardless"/> - at the run's last collection, so that every run, a
-    /// narrowed one too, ends with both halves of the proof - but for the one run that puts mails there for the next to
-    /// read (<see cref="LiveKeptItems"/>). Throws every refusal together at the end.
+    /// The end of a collection, called by <see cref="LiveStoreCountTripwire.CollectionFinished"/> after the fixture let go
+    /// of what it held.
+    /// <para>
+    /// When an OUTLOOK.EXE ended unexpectedly (<see cref="LiveOutlookCrashWatch"/>), the run's items are swept in the
+    /// Outlook that answers now, Outlook is restarted through the tested helper (<see cref="LiveOutlookRestart.Restart"/>,
+    /// which ends no process), and they are swept again: after a crash only a new Outlook lists every item, and an item
+    /// whose EntryID nobody had is found by the sweep of the folders alone.
+    /// </para>
+    /// <para>
+    /// Otherwise it sweeps only when <paramref name="sweepRegardless"/> says so, which is at the run's last collection, so
+    /// that every run ends with the proof. The one exception is a run that puts mails there for the next run to read
+    /// (<see cref="LiveKeptItems"/>). Throws every refusal together at the end.
+    /// </para>
     /// </summary>
     /// <param name="settings">The run's settings.</param>
     /// <param name="collectionName">The collection that ended, for the lines.</param>
     /// <param name="sweepRegardless">Whether to sweep when no Outlook ended unexpectedly: true at the run's last collection.</param>
-    /// <param name="output">Where every line goes; the guest runner reads them from the console.</param>
+    /// <param name="output">Where the lines go. The guest runner reads them from the console.</param>
     public static void AtCollectionEnd(LiveTestSettings settings, string collectionName, bool sweepRegardless, Action<string> output)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -249,10 +250,10 @@ public static class LiveArtifactSweep
         ArgumentNullException.ThrowIfNull(output);
         if (LiveWriteAccess.RefusesEveryWrite(settings.MachineProfile))
         {
-            // The machine a Writes=Nothing test is for: no test may write there, so nothing of the run is in a store to
-            // sweep, and its Outlook is not restarted. On this return alone the static walk of the Writes=Nothing tests
-            // does not follow this method from the tripwire (T1 ReadOnlyProductApi.GatedTestCalls, pinned in
-            // ReadOnlyLiveTestTests): nothing may come before it but the argument checks.
+            // No test may write on this machine, so there is nothing to sweep, and its Outlook is not restarted. This return
+            // also keeps this method out of T1's walk of the tests that may write nothing
+            // (ReadOnlyProductApi.GatedTestCalls, held by ReadOnlyLiveTestTests): only the argument checks may come before
+            // it.
             return;
         }
 
@@ -264,7 +265,7 @@ public static class LiveArtifactSweep
 
         if (ends.Count == 0 && LiveKeptItems.Why is string why)
         {
-            // A run that puts mails there for the next one to read; an unexpected end of Outlook sweeps them all the same.
+            // An unexpected end of Outlook sweeps them all the same.
             output(LiveKeptItems.Line(LiveRunMarker.Current, why));
             return;
         }
@@ -286,7 +287,7 @@ public static class LiveArtifactSweep
             }
             else
             {
-                // One that ended on the way: the sweep below runs in the Outlook started after it.
+                // One may have ended on the way. The sweep below runs in the Outlook that was started after it.
                 ends = LiveOutlookCrashWatch.TakeUnexpectedEnds();
                 if (ends.Count > 0)
                 {
@@ -316,9 +317,9 @@ public static class LiveArtifactSweep
     public const string ContactOutsideTheHub = "TAGGED CONTACT OR APPOINTMENT OUTSIDE THE HUB";
 
     /// <summary>
-    /// No store but the hub holds a tagged contact, contact group or appointment: Outlook may put the birthday of a
-    /// contact in another store's calendar than the contact's own. Read-only. One that is found fails the run and is left
-    /// where it is; a store besides the hub that a test may write contacts in was swept before this.
+    /// No store but the hub may hold a tagged contact, contact group or appointment: Outlook can put the birthday of a
+    /// contact in the calendar of another store than the contact's own. This only reads. One that is found fails the run and
+    /// stays where it is. Another store in which a test may write contacts was swept before this.
     /// </summary>
     private static void ProveNoContactOutsideTheHub(LiveTestSettings settings, Action<string> output)
     {
@@ -331,9 +332,9 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// One line a store, in the form the guest runner reads, and the refusals: a tagged item, or a store or folder that
-    /// did not read, which is not proven and never zero. A store <paramref name="allowlist"/> grants contacts was swept, and
-    /// one still there is what the sweep did not take. Pure.
+    /// One line per store, in the form the guest runner reads, and the refusals: a tagged item, or a store or folder that
+    /// could not be read, which is not proven empty. A store that <paramref name="allowlist"/> grants contacts was swept, so
+    /// one that is still there is one the sweep did not take.
     /// </summary>
     internal static IReadOnlyList<string> JudgeContactsOutsideTheHub(
         IReadOnlyList<ContactsElsewhere> stores, StoreWriteAllowlist allowlist, Action<string> output)
@@ -379,7 +380,7 @@ public static class LiveArtifactSweep
         return refusals;
     }
 
-    /// <summary>"OUTLOOK ENDED UNEXPECTEDLY in the collection 'X': pid 6068 with exit code 0xC0000005 - ...", for the run's log. Pure.</summary>
+    /// <summary>"OUTLOOK ENDED UNEXPECTEDLY in the collection 'X': pid 6068 with exit code 0xC0000005 - ...", for the run's log.</summary>
     internal static string EndedLine(string collectionName, IReadOnlyList<OutlookEnd> ends)
     {
         ArgumentNullException.ThrowIfNull(ends);
@@ -387,7 +388,7 @@ public static class LiveArtifactSweep
             + " - the run's items are swept now, and again once Outlook has been restarted";
     }
 
-    /// <summary>Restarts Outlook for the second sweep; null when a new Outlook runs, else the line that says why not.</summary>
+    /// <summary>Restarts Outlook for the second sweep. Null when a new Outlook runs, otherwise the line that says why not.</summary>
     private static string? Restart(LiveTestSettings settings, string collectionName, Action<string> output)
     {
         string scenario = "the sweep at the end of the collection '" + collectionName + "', which sweeps again in a new Outlook after one ended unexpectedly";
@@ -414,7 +415,7 @@ public static class LiveArtifactSweep
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException || OutlookComSession.IsComCallFailure(ex))
         {
-            // The mailer's thread wraps what it threw in "Test mailer operation failed."; the reason is underneath.
+            // The mailer's thread wraps what it threw in "Test mailer operation failed."; the reason is inside.
             refusals.Add(ex.GetBaseException().Message);
         }
     }
@@ -425,7 +426,7 @@ public static class LiveArtifactSweep
         return LiveOutlookTestMailer.CountTaggedArtifacts(store, TagText, FoldersFor(settings));
     }
 
-    /// <summary>Purges one store the plan says may be purged, until its count holds at zero.</summary>
+    /// <summary>Purges one store that the plan says may be purged, until its count stays at zero.</summary>
     public static void PurgeUntilStableZero(LiveTestSettings settings, string store)
     {
         if (!SweepsByRecordedMarkers(settings))
@@ -446,9 +447,9 @@ public static class LiveArtifactSweep
     }
 
     /// <summary>
-    /// Before any test writes, on the Exchange VM's test account only: the hub's tagged items, by recorded
-    /// marker, in that machine's copy and in the server's. Read-only. Throws - refusing the run - when a tagged
-    /// item in either carries no marker of this run or of a recorded earlier one.
+    /// On the Exchange VM's test account only, before any test writes: reads the hub's tagged items by recorded marker, in
+    /// that machine's copy and in the server's. This only reads. It throws, which refuses the run, when a tagged item in
+    /// either carries no marker of this run or of a recorded earlier one.
     /// </summary>
     public static void CheckHubBeforeTheRun(LiveTestSettings settings, Action<string> report)
     {
@@ -487,26 +488,23 @@ public static class LiveArtifactSweep
     }
 }
 
-/// <summary>
-/// What the hub held before a run, by recorded marker - the decision <see cref="LiveArtifactSweep.CheckHubBeforeTheRun"/>
-/// takes, pure so that T1 pins it.
-/// </summary>
+/// <summary>What the hub held before a run, by recorded marker: what <see cref="LiveArtifactSweep.CheckHubBeforeTheRun"/> decides on.</summary>
 /// <param name="Total">Tagged items in the hub's sweep folders.</param>
-/// <param name="FromRecordedRuns">Of those, the ones carrying an earlier recorded run's marker, by marker.</param>
-/// <param name="FromThisRun">Of those, the ones carrying this run's marker (none, before the run).</param>
+/// <param name="FromRecordedRuns">Of those, the ones with the marker of an earlier recorded run, by marker.</param>
+/// <param name="FromThisRun">Of those, the ones with this run's marker; none, before the run.</param>
 /// <param name="TestFolders">Test folders in the hub.</param>
 public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> FromRecordedRuns, int FromThisRun, int TestFolders)
 {
     /// <summary>The phrase the refusal carries.</summary>
     public const string Unrecorded = "TAGGED ITEM OF NO RECORDED RUN IN THE HUB";
 
-    /// <summary>Whether anything of our tests stands there.</summary>
+    /// <summary>Whether any test item or test folder is there.</summary>
     public bool Any => Total > 0 || TestFolders > 0;
 
-    /// <summary>Tagged items whose marker no record names.</summary>
+    /// <summary>Tagged items whose marker is not recorded anywhere.</summary>
     public int OfNoRecordedRun => Math.Max(0, Total - FromThisRun - FromRecordedRuns.Values.Sum());
 
-    /// <summary>Builds the reading from per-marker counts; <paramref name="current"/> is this run's marker.</summary>
+    /// <summary>Makes the reading from the counts per marker; <paramref name="current"/> is this run's marker.</summary>
     public static HubLeftovers From(int total, IReadOnlyDictionary<string, int> byMarker, int testFolders, string current)
     {
         ArgumentNullException.ThrowIfNull(byMarker);
@@ -534,7 +532,7 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
             + TestFolders.ToString(CultureInfo.InvariantCulture) + " test folder(s), which the sweep removes.";
     }
 
-    /// <summary>The refusal, or null: only a tagged item of no recorded run refuses.</summary>
+    /// <summary>The refusal, or null. Only a tagged item of no recorded run refuses.</summary>
     public string? Refusal(string hub)
     {
         if (OfNoRecordedRun == 0)
@@ -551,11 +549,9 @@ public sealed record HubLeftovers(int Total, IReadOnlyDictionary<string, int> Fr
 }
 
 /// <summary>
-/// The tagged items each store the sweep may NOT delete from held before the run - so that a tagged item
-/// that was already in a read-only bystander (on the Exchange VM: one in the real mailbox's Sent Items, from the
-/// workstation years) is reported and left alone, while one that ARRIVES during the run still fails it.
-/// Captured once per process, before any test writes, on the Exchange VM's test account only; empty
-/// everywhere else, where every such store must hold none, as before.
+/// The tagged items that each store the sweep may not delete from held before the run, so that one that was there already is
+/// reported and left alone, while one that arrives during the run still fails it. Counted once per process, before any test
+/// writes, on the Exchange VM's test account only. Everywhere else it is empty, and such a store must hold none.
 /// </summary>
 public static class LiveArtifactBaseline
 {
@@ -563,8 +559,8 @@ public static class LiveArtifactBaseline
     private static IReadOnlyDictionary<string, int> _current = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The counts captured, by store, less the confirmed removals made since (<see cref="ConfirmedRemovals"/>,
-    /// Q138); empty until <see cref="Capture"/> ran.
+    /// The counts by store, less the confirmed removals made after them (<see cref="ConfirmedRemovals"/>). Empty until
+    /// <see cref="Capture"/> ran.
     /// </summary>
     public static IReadOnlyDictionary<string, int> Current
     {
@@ -578,8 +574,8 @@ public static class LiveArtifactBaseline
     }
 
     /// <summary>
-    /// <paramref name="counts"/> with one taken off a store's count for each confirmed removal made in it - never
-    /// below zero, and a store the counts do not name is left out. Pure, so T1 pins it.
+    /// <paramref name="counts"/> with one less for each confirmed removal in a store, never below zero. A removal in a store
+    /// that the counts do not name changes nothing.
     /// </summary>
     public static IReadOnlyDictionary<string, int> AdjustedFor(IReadOnlyDictionary<string, int> counts, IEnumerable<ConfirmedRemoval> removals)
     {
@@ -597,7 +593,7 @@ public static class LiveArtifactBaseline
         return adjusted;
     }
 
-    /// <summary>Counts the tagged items of every store the sweep may not delete from. Read-only.</summary>
+    /// <summary>Counts the tagged items of every store the sweep may not delete from. This only reads.</summary>
     public static void Capture(LiveTestSettings settings, Action<string> report)
     {
         ArgumentNullException.ThrowIfNull(settings);

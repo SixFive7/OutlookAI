@@ -8,23 +8,23 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// A stand-in for the Claude Code CLI, put where the add-in runs it, for the live tests that drive the
-/// task pane (Q168 (b), decided 2026-11-18): the pane's AI requests reach it instead of Claude, it answers
-/// what the test told it to - a signature's name to a signature request, the body to any other, or it says
-/// nothing, waits for the test's word or fails (<see cref="Behave"/>) - and it keeps every message, with the pictures
-/// and files in it byte for byte, and every argument it was given, for the test to read. The product has no automation entry point; this
-/// is the one thing the tests put on the machine.
+/// A stand-in for the Claude Code CLI, put where the add-in runs it, so that the live tests of the task pane need no Claude.
+/// It gives a signature's name to a signature request and the body to any other, or says nothing, waits or fails
+/// (<see cref="Behave"/>). It keeps every message, with the pictures and files in it byte for byte, and every argument it
+/// was given.
 /// <para>
-/// Only on a test machine, and only for the test that installs it: <see cref="LiveTestSettings.Load"/>
-/// refuses a Production profile and a run without the per-run opt-in before anything is written, a
-/// claude.exe that this class did not make refuses the install - a real CLI is never replaced - and
-/// <see cref="Dispose"/> ends the stand-in's processes and removes every file it wrote. It is compiled on
-/// the machine, from <see cref="Source"/>, by the .NET Framework's own C# compiler, which needs no SDK.
+/// Only on a test machine, and only while the test that installed it runs. <see cref="LiveTestSettings.Load"/> refuses a
+/// real machine and a run without the live opt-in before anything is written. A claude.exe that this class did not make
+/// stops the install, so a real CLI is never replaced. <see cref="Dispose"/> ends its processes and removes every file it
+/// wrote.
+/// </para>
+/// <para>
+/// It is compiled on the machine, from <see cref="Source"/>, by the .NET Framework's own C# compiler, which needs no SDK.
 /// </para>
 /// </summary>
 internal sealed class ClaudeCliStandIn : IDisposable
 {
-    /// <summary>The file beside the stand-in that says this class made it.</summary>
+    /// <summary>The file beside the stand-in that says that this class made it.</summary>
     private const string MarkerFileName = "outlookai-claude-standin.marker";
 
     private const string SignatureAnswerFileName = "outlookai-claude-standin-signature.txt";
@@ -32,21 +32,21 @@ internal sealed class ClaudeCliStandIn : IDisposable
     private const string CallLogFileName = "outlookai-claude-standin-calls.log";
     private const string BehaviourFileName = "outlookai-claude-standin-behaviour.txt";
 
-    /// <summary>With the number of a message behind it: the process that was given it, and the message as it came.</summary>
+    /// <summary>With the number of a message behind it: the process that got it, and the message as it came.</summary>
     private const string MessageFilePrefix = "outlookai-claude-standin-message-";
 
-    /// <summary>A message on its way into such a file.</summary>
+    /// <summary>A message that is still being written.</summary>
     private const string WritingFileName = "outlookai-claude-standin-writing.tmp";
 
-    /// <summary>With the number of a held message behind it: the file that lets its answer come.</summary>
+    /// <summary>With the number of a held message behind it: the file that lets its answer go.</summary>
     private const string ReleaseFilePrefix = "outlookai-claude-standin-release-";
 
-    /// <summary>What Claude Code itself says of a request the API was too busy for, and what the pane has to show of it.</summary>
+    /// <summary>What Claude Code says when the API was too busy for a request; the pane has to show it.</summary>
     public const string FailureText = "API Error: Repeated 529 Overloaded errors.";
 
     /// <summary>
     /// The stand-in, in C# 5 for the .NET Framework's compiler: one message after another from stdin, the answer from the
-    /// file the test wrote, and Claude Code's JSON on stdout. As Claude Code does, it stays until its stdin is closed, also
+    /// file the test wrote, and Claude Code's JSON on stdout. Like Claude Code it stays until its stdin is closed, also
     /// after a request that failed or was stopped.
     /// </summary>
     private const string Source = """
@@ -172,13 +172,13 @@ internal sealed class ClaudeCliStandIn : IDisposable
         _createdDirectory = createdDirectory;
     }
 
-    /// <summary>Where the add-in runs the CLI from: <c>ClaudeService.ClaudePath</c>.</summary>
+    /// <summary>Where the add-in runs the CLI from.</summary>
     public static string CliPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude.exe");
 
     /// <summary>
-    /// Compiles the stand-in to <see cref="CliPath"/> and tells it its answers. Throws, having written
-    /// nothing, on a machine that is not a test machine or where a real CLI is installed.
+    /// Compiles the stand-in to <see cref="CliPath"/> and gives it its answers. On a machine that is no test machine, or
+    /// that has a real CLI, it throws before it writes anything.
     /// </summary>
     public static ClaudeCliStandIn Install(string signatureAnswer, string bodyAnswer)
     {
@@ -230,19 +230,19 @@ internal sealed class ClaudeCliStandIn : IDisposable
     }
 
     /// <summary>
-    /// What the stand-in answers a signature request with from now on. It reads the answer as each request
-    /// comes, so a stand-in process that is already running answers it too.
+    /// What the stand-in answers to a signature request from now on. It reads the answer at each request, so a process that
+    /// already runs gives it too.
     /// </summary>
     public void AnswerSignaturesWith(string signatureName) =>
         File.WriteAllText(Path.Combine(_directory, SignatureAnswerFileName), signatureName, new UTF8Encoding(false));
 
-    /// <summary>What the stand-in answers any other request with from now on.</summary>
+    /// <summary>What the stand-in answers to any other request from now on.</summary>
     public void AnswerBodiesWith(string body) =>
         File.WriteAllText(Path.Combine(_directory, BodyAnswerFileName), body, new UTF8Encoding(false));
 
     /// <summary>
-    /// Lets the answer to the last message come, which is held now (<see cref="StandInBehaviour.Holding"/>):
-    /// <paramref name="body"/>. Asked for once that message is in <see cref="Messages"/>: by then it has its number.
+    /// Lets the answer to the last message go, which is held now (<see cref="StandInBehaviour.Holding"/>):
+    /// <paramref name="body"/>. Call it once that message is in <see cref="Messages"/>, because then it has its number.
     /// </summary>
     public void Release(string body)
     {
@@ -251,7 +251,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
             Path.Combine(_directory, ReleaseFilePrefix + Messages().Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), "", new UTF8Encoding(false));
     }
 
-    /// <summary>Forgets what it was given and told by a test, or by its own check, but for its answers.</summary>
+    /// <summary>Removes what it noted and was told, except its answers.</summary>
     private void Forget()
     {
         foreach (string file in new[] { CallLogFileName + "*", BehaviourFileName + "*", WritingFileName + "*", MessageFilePrefix + "*", ReleaseFilePrefix + "*" }
@@ -263,11 +263,11 @@ internal sealed class ClaudeCliStandIn : IDisposable
         _messages.Clear();
     }
 
-    /// <summary>What the stand-in does with every request from now on but one for a signature.</summary>
+    /// <summary>What the stand-in does from now on with every request that is not for a signature.</summary>
     public void Behave(StandInBehaviour behaviour) =>
         File.WriteAllText(Path.Combine(_directory, BehaviourFileName), behaviour.ToString(), new UTF8Encoding(false));
 
-    /// <summary>The folder and the arguments of every Claude Code the pane started, oldest first, as the stand-in itself was given them.</summary>
+    /// <summary>The folder and the arguments of every Claude Code the pane started, oldest first, as the stand-in got them.</summary>
     public IReadOnlyList<(string Folder, IReadOnlyList<string> Arguments)> Calls()
     {
         string log = Path.Combine(_directory, CallLogFileName);
@@ -282,10 +282,10 @@ internal sealed class ClaudeCliStandIn : IDisposable
             .ToList();
     }
 
-    /// <summary>Every message the stand-in was sent, oldest first, those to another process of it included.</summary>
+    /// <summary>Every message the stand-in was sent, oldest first, whichever of its processes got it.</summary>
     public IReadOnlyList<StandInMessage> Messages()
     {
-        // A message is under its name once it is whole, and never changes after that.
+        // A message gets this name once it is whole, and never changes after that.
         while (Path.Combine(_directory, MessageFilePrefix + (_messages.Count + 1).ToString("D4", System.Globalization.CultureInfo.InvariantCulture)) is string next
             && File.Exists(next))
         {
@@ -300,9 +300,8 @@ internal sealed class ClaudeCliStandIn : IDisposable
     public IReadOnlyList<string> Prompts() => Messages().Select(message => message.Sent.Words).ToList();
 
     /// <summary>
-    /// How many stand-in processes are running now - each a Claude Code process the add-in started. One stays for each
-    /// open draft that had an answer (2026-12-28), and ends with it; the one that is asked for a signature ends once it has
-    /// answered. No process waits ahead of a request, as one did until 2026-11-30 (224 (a)).
+    /// How many stand-in processes run now, each one a Claude Code that the add-in started. One stays for each open draft
+    /// that had an answer and ends with it. One that was asked for a signature ends once it has answered.
     /// </summary>
     public int RunningCount()
     {
@@ -311,10 +310,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
         return count;
     }
 
-    /// <summary>
-    /// Ends every stand-in process still running and removes what <see cref="Install"/> wrote, the folder too
-    /// when it made it.
-    /// </summary>
+    /// <summary>Ends every stand-in process that still runs and removes what <see cref="Install"/> wrote, and the folder when it made it.</summary>
     public void Dispose()
     {
         for (int attempt = 0; attempt < 10; attempt++)
@@ -351,9 +347,8 @@ internal sealed class ClaudeCliStandIn : IDisposable
     }
 
     /// <summary>
-    /// Runs the stand-in once, the way the add-in does - a message on stdin, the CLI's JSON on stdout - and
-    /// throws unless it answered: a stand-in that does not start, or that something on the machine removed,
-    /// would otherwise show only as the pane's "not found" two minutes later.
+    /// Runs the stand-in once as the add-in does, and throws unless it answered. Without this, a stand-in that does not
+    /// start, or that something on the machine removed, would only show two minutes later as the pane's "not found".
     /// </summary>
     private static void SelfCheck()
     {
@@ -388,7 +383,7 @@ internal sealed class ClaudeCliStandIn : IDisposable
     /// <summary>Whether the stand-in is still where the add-in runs it.</summary>
     public static bool IsInPlace => File.Exists(CliPath);
 
-    /// <summary>Runs <paramref name="act"/> on each running process of the stand-in; one that is gone or unreadable is passed over.</summary>
+    /// <summary>Runs <paramref name="act"/> on each process of the stand-in; one that is gone or cannot be read is passed over.</summary>
     private static void ForEachRunning(Action<Process> act)
     {
         foreach (Process process in Process.GetProcessesByName("claude"))
@@ -449,14 +444,12 @@ internal enum StandInBehaviour
     /// <summary>Answers it.</summary>
     Answering,
 
-    /// <summary>
-    /// Says once that it is thinking, starts a second process and then does nothing more for 20 minutes, whatever it is sent.
-    /// </summary>
+    /// <summary>Says once that it is thinking, starts a second process and does nothing more for 20 minutes, whatever it is sent.</summary>
     Silent,
 
     /// <summary>Says that it failed, as Claude Code does.</summary>
     Failing,
 
-    /// <summary>Answers it when the test says so (<see cref="ClaudeCliStandIn.Release"/>), or after 20 minutes. An interrupt stops it.</summary>
+    /// <summary>Answers when the test says so (<see cref="ClaudeCliStandIn.Release"/>), or after 20 minutes. An interrupt stops it.</summary>
     Holding,
 }

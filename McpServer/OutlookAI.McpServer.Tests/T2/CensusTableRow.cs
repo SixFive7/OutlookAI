@@ -5,21 +5,15 @@ using System.Globalization;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// Where the four census columns sit in a folder table's row, or -1 when the column is not
-/// on the table at all, and how the table spells the received-time column.
-/// <para>
-/// Resolved ONCE per folder rather than per row: <c>Table.Columns</c> is a COM collection,
-/// so naming a column costs a round trip per column per lookup, and the census's whole
-/// reason for existing after 2026-08-20 is that round trips against an Exchange store are
-/// the expensive thing.
-/// </para>
+/// Where the four columns of the census sit in a row of a folder's table, -1 for a column that the table does not have, and
+/// the name the table gives its received-time column. Worked out once per folder: <c>Table.Columns</c> is a COM collection,
+/// and each look at it costs a call to Outlook, which is slow for an Exchange mailbox.
 /// </summary>
 public readonly struct CensusColumnMap
 {
     /// <summary>
-    /// Builds a map. Every index is a zero-based position in a row's values, or -1;
-    /// <paramref name="receivedSpelling"/> is the received-time column's name as the table
-    /// reports it, or null when the table has no such column.
+    /// Every index is a zero-based position in a row's values, or -1. <paramref name="receivedSpelling"/> is the
+    /// received-time column's name as the table reports it, or null when the table has none.
     /// </summary>
     public CensusColumnMap(int id, int subject, int received, int size, int columnCount, string? receivedSpelling)
     {
@@ -31,44 +25,37 @@ public readonly struct CensusColumnMap
         ReceivedSpelling = receivedSpelling;
     }
 
-    /// <summary>Position of the EntryID column. A row without one identifies nothing.</summary>
+    /// <summary>Position of the EntryID. A row without one names no item.</summary>
     public int Id { get; }
 
     /// <summary>
-    /// Position of the subject column. Read to set one boolean and never kept, but the
-    /// column must be PRESENT: without it every item would silently read as untagged, and
-    /// the attribution line would then say "undecidable" over a removal the suite itself
-    /// caused. That is the one wrong answer this guard must not give quietly.
+    /// Position of the subject, which is read to set one boolean and is never kept. The column has to be there: without it
+    /// every item would read as untagged, and the message about an item that the tests removed themselves would say that
+    /// nobody can tell who did.
     /// </summary>
     public int Subject { get; }
 
-    /// <summary>Position of the received-time column, half of the move-stable fingerprint.</summary>
+    /// <summary>Position of the received time: half of the fingerprint that survives a move.</summary>
     public int Received { get; }
 
     /// <summary>
-    /// The received-time column's name as the table reports it - one of
-    /// <see cref="CensusTableRow.ReceivedColumnNames"/> - or null when the table has none. It
-    /// decides the zone the column's dates are in: a table reports LOCAL wall time under the
-    /// explicit name <c>ReceivedTime</c> and UTC under the namespace reference
-    /// <c>urn:schemas:httpmail:datereceived</c> (QUESTIONS.md Q11, measured 2026-10-03).
+    /// The received-time column's name as the table reports it, one of <see cref="CensusTableRow.ReceivedColumnNames"/>, or
+    /// null when the table has none. It decides the zone of the dates: a table gives local time under the name
+    /// <c>ReceivedTime</c> and UTC under <c>urn:schemas:httpmail:datereceived</c>.
     /// </summary>
     public string? ReceivedSpelling { get; }
 
-    /// <summary>Position of the message-size column, the other half.</summary>
+    /// <summary>Position of the size: the other half.</summary>
     public int Size { get; }
 
-    /// <summary>How many columns the table carries. Used to check a bulk read's shape.</summary>
+    /// <summary>How many columns the table has, to check the shape of a block of rows.</summary>
     public int ColumnCount { get; }
 
     /// <summary>
-    /// True when this table can answer everything the census needs. A table missing any of
-    /// the four degrades the FOLDER to a count rather than producing a weaker identity
-    /// reading: identity without a fingerprint cannot prove a filing, so it would turn a
-    /// person filing mail during a run into a suite failure, and identity without a subject
-    /// cannot attribute one. A received-time column whose spelling is not known degrades it
-    /// too: its dates could be in either of two zones, so the same item read in two folders
-    /// could carry two fingerprints. <see cref="CensusTableRow.MapColumns"/> always knows the
-    /// spelling of a column it found; only a map built by hand can lack it.
+    /// True when the table has all that the census needs; without one of the four the folder is counted. Without a
+    /// fingerprint a mail that somebody files during a run would look removed and fail the run, and without a subject nobody
+    /// could tell whose item it was. Without the name of the received-time column its dates could be in either of two zones,
+    /// so one item could get two fingerprints. Only a map made by hand can lack that name.
     /// </summary>
     public bool IsUsable => Id >= 0 && Subject >= 0 && Received >= 0 && Size >= 0 && ReceivedSpelling != null;
 }
@@ -76,50 +63,39 @@ public readonly struct CensusColumnMap
 /// <summary>
 /// Turns one row of a folder's <c>Table</c> into a <see cref="CensusItem"/>.
 /// <para>
-/// Pure by design, and separate from the COM walk for that reason: the projection decides
-/// what the tripwire compares (an opaque id, a move-stable fingerprint, a tag flag) and
-/// what it discards (the subject), and neither of those may be settled by a rule that only
-/// a live mailbox can execute.
+/// A subject comes in, sets one boolean and is dropped. Nothing made here holds a subject, a sender or a body, so nothing of
+/// another mailbox can reach a log or a message.
 /// </para>
 /// <para>
-/// S3/S4: a subject arrives here, sets a boolean and is dropped. Nothing built here carries
-/// a subject, a sender or a body, so nothing another store's owner would recognise can
-/// reach a census, a log or a failure message.
+/// Apart from the COM calls, so that T1 holds what the tripwire compares and what is dropped.
 /// </para>
 /// </summary>
 public static class CensusTableRow
 {
     /// <summary>
-    /// Spellings tried for the received-time column, in order. Two of them because
-    /// Microsoft documents the namespace form as valid for <c>Columns.Add</c> while the
-    /// explicit name is what the object model calls the property, and this repository has
-    /// already been bitten once by assuming a single spelling works everywhere
-    /// (<c>OutlookComSession.DateSortProperties</c> carries the same pair for the same
-    /// reason).
+    /// The names tried for the received-time column, in order. Microsoft documents the second for <c>Columns.Add</c>; the
+    /// first is what the object model calls the property.
     /// </summary>
     public static IReadOnlyList<string> ReceivedColumnNames { get; } =
         new[] { "ReceivedTime", "urn:schemas:httpmail:datereceived" };
 
     /// <summary>
-    /// Spellings tried for the message size. The proptag form is the fallback because
-    /// <c>Size</c> is a computed property on the object model and a table may expose only
-    /// the underlying MAPI property (PR_MESSAGE_SIZE, 0x0E08, type 3 = long).
+    /// The names tried for the size. The second is the MAPI property behind it (PR_MESSAGE_SIZE, 0x0E08, a long), for a
+    /// table that does not know <c>Size</c>, which Outlook computes.
     /// </summary>
     public static IReadOnlyList<string> SizeColumnNames { get; } =
         new[] { "Size", "http://schemas.microsoft.com/mapi/proptag/0x0E080003" };
 
-    /// <summary>Spellings tried for the EntryID column. It is on every table by default.</summary>
+    /// <summary>The name of the EntryID column, which every table has.</summary>
     public static IReadOnlyList<string> IdColumnNames { get; } = new[] { "EntryID" };
 
-    /// <summary>Spellings tried for the subject column. Also a default column.</summary>
+    /// <summary>The names tried for the subject column, which every table has too.</summary>
     public static IReadOnlyList<string> SubjectColumnNames { get; } =
         new[] { "Subject", "urn:schemas:httpmail:subject" };
 
     /// <summary>
-    /// Works out where the census columns sit from the table's own column NAMES, read back
-    /// after the additions rather than assumed from them: <c>Columns.Add</c> can accept a
-    /// spelling the rows then do not carry, and the names are the only account of the table
-    /// that cannot disagree with the rows.
+    /// Finds the columns by the names the table reports after they were added: <c>Columns.Add</c> can accept a name that the
+    /// rows then do not have.
     /// </summary>
     public static CensusColumnMap MapColumns(IReadOnlyList<string> names)
     {
@@ -135,19 +111,14 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// Accepts one bulk-read block only when its shape is EXACTLY the rows-by-columns block
-    /// that was asked for.
+    /// Accepts a block of rows only when it has exactly the rows that were asked for and the table's number of columns.
     /// <para>
-    /// A two-dimensional variant array carries no labels, so nothing in it distinguishes it
-    /// from its own transpose, and reading it the wrong way round would invent items rather
-    /// than fail. Requiring both dimensions to equal known numbers - the rows requested and
-    /// the columns the table reported - leaves a transpose acceptable only when a folder
-    /// happens to have exactly as many rows left as the table has columns, and the EntryID
-    /// and duplicate checks in <see cref="ProjectRows"/> then reject that.
+    /// The array has no labels, so rows and columns the wrong way round would not fail: they would read as items that do not
+    /// exist. Only a block with as many rows as columns passes this check when it is turned round, and the checks on the
+    /// EntryID in <see cref="ProjectRows(Array, CensusColumnMap, List{CensusItem}, HashSet{string})"/> refuse that one.
     /// </para>
     /// <para>
-    /// A short block is a rejection too, not a partial answer: the folder promised a count
-    /// and delivered fewer rows, so the reading spans two moments.
+    /// A block with fewer rows than asked for is refused too: the folder changed while it was read.
     /// </para>
     /// </summary>
     public static bool TryReadBlock(object? batch, int wantedRows, int columnCount, out Array? rows)
@@ -166,18 +137,14 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// Copies one bulk-read block into <paramref name="walked"/>, or returns false when any
-    /// row fails to identify an item. A row the census cannot name is indistinguishable from
-    /// an item that was deleted, so one bad row abandons the whole folder.
+    /// Adds the items of one block to <paramref name="walked"/>, or returns false when a row names no item. An item that the
+    /// census did not record looks exactly like one that was deleted, so one bad row gives up the list of the whole folder.
     /// <para>
-    /// The lower bounds are read from the array rather than assumed to be zero, because a
-    /// SAFEARRAY may declare any origin and an off-by-one origin would shift every row.
+    /// The first index comes from the array: a COM array may start at any number.
     /// </para>
     /// <para>
-    /// The dates of an explicit-name received column are read in THIS machine's zone, the
-    /// zone the Outlook beside this process reports them in. This overload is the one the live
-    /// census calls; the zone is a parameter of the other only so that a test can hold it
-    /// still.
+    /// Dates under the name <c>ReceivedTime</c> are read in this machine's zone, which is the zone Outlook gives them in.
+    /// The other overload takes the zone, so that a test can set its own.
     /// </para>
     /// </summary>
     public static bool ProjectRows(Array rows, CensusColumnMap columns, List<CensusItem> walked, HashSet<string> seen)
@@ -185,11 +152,7 @@ public static class CensusTableRow
         return ProjectRows(rows, columns, walked, seen, TimeZoneInfo.Local);
     }
 
-    /// <summary>
-    /// <see cref="ProjectRows(Array, CensusColumnMap, List{CensusItem}, HashSet{string})"/> with
-    /// the zone an explicit-name received column's wall time is in passed in rather than taken
-    /// from the machine.
-    /// </summary>
+    /// <summary>The same, with the zone in which a <c>ReceivedTime</c> column gives its dates.</summary>
     public static bool ProjectRows(
         Array rows, CensusColumnMap columns, List<CensusItem> walked, HashSet<string> seen, TimeZoneInfo localZone)
     {
@@ -207,7 +170,7 @@ public static class CensusTableRow
             CensusItem? item = Project(values, columns, localZone);
             if (item == null || !seen.Add(item.Value.Id))
             {
-                // A row with no id, or the same item twice: the reading shifted under us.
+                // A row without an id, or the same item twice: the folder changed while it was read.
                 return false;
             }
 
@@ -217,7 +180,7 @@ public static class CensusTableRow
         return true;
     }
 
-    /// <summary>The rows of a two-dimensional block, each an array of its own.</summary>
+    /// <summary>The rows of a two-dimensional block, each as an array.</summary>
     internal static IEnumerable<object?[]> Rows(Array block)
     {
         int rowBase = block.GetLowerBound(0);
@@ -236,9 +199,9 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// One row of a contacts folder's or a calendar's table - EntryID, subject, last change, size - or null when it names
-    /// no item, or when a contact's row (<paramref name="withState"/>) has no last change or no size: without them a
-    /// change would go unseen. The last change is compared with itself only, so its zone does not matter.
+    /// One row of a contacts folder's or a calendar's table (EntryID, subject, last change, size), or null when it names no
+    /// item. A contact's row (<paramref name="withState"/>) without a last change or a size gives null too: a change would
+    /// go unseen. The last change is only compared with itself, so its zone does not matter.
     /// </summary>
     internal static CensusItem? ProjectContactOrAppointment(object?[] values, bool withState)
     {
@@ -262,21 +225,12 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// Projects one row, or returns null when the row names no item.
-    /// <para>
-    /// Null is a hard signal, not a skip: a row inside a folder the census is walking that
-    /// cannot say WHICH item it is makes the whole walk unusable, because an item the
-    /// census failed to record reads exactly like an item that was deleted. The caller
-    /// degrades the folder to a count.
-    /// </para>
+    /// The item of one row, or null when the row names none. Null is no row to pass over: the caller gives up the folder's
+    /// list and counts it, because an item that is not recorded looks like one that was deleted.
     /// </summary>
-    /// <param name="values">One row's values, in table column order.</param>
-    /// <param name="columns">Where the census columns sit. Must be <see cref="CensusColumnMap.IsUsable"/>.</param>
-    /// <param name="localZone">
-    /// The zone an explicit-name received column's wall time is in: the machine's, which
-    /// <see cref="ProjectRows(Array, CensusColumnMap, List{CensusItem}, HashSet{string})"/> passes,
-    /// or a test's own.
-    /// </param>
+    /// <param name="values">One row's values, in the order of the table's columns.</param>
+    /// <param name="columns">Where the columns sit. Has to be <see cref="CensusColumnMap.IsUsable"/>.</param>
+    /// <param name="localZone">The zone in which a <c>ReceivedTime</c> column gives its dates: the machine's, or a test's own.</param>
     public static CensusItem? Project(object?[] values, CensusColumnMap columns, TimeZoneInfo localZone)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -301,14 +255,13 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// The move-stable key: a received instant and a byte size, both metadata. Null when
-    /// either is missing, which is the ordinary reading for a draft or a report item (no
-    /// received time) and means only that the item cannot be traced across a move.
+    /// The key that survives a move: the moment an item was received and its size. Null when one is missing, which is normal
+    /// for a draft and for a report, and means only that the item cannot be followed to another folder.
     /// </summary>
-    /// <param name="received">The row's received-time value.</param>
-    /// <param name="size">The row's size value.</param>
+    /// <param name="received">The row's received time.</param>
+    /// <param name="size">The row's size.</param>
     /// <param name="receivedSpelling">The received-time column's name as the table reports it.</param>
-    /// <param name="localZone">The zone an explicit-name column's wall time is in.</param>
+    /// <param name="localZone">The zone in which a <c>ReceivedTime</c> column gives its dates.</param>
     public static string? Fingerprint(object? received, object? size, string receivedSpelling, TimeZoneInfo localZone)
     {
         ArgumentNullException.ThrowIfNull(receivedSpelling);
@@ -325,28 +278,10 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// A table's date value as UTC, read in the zone its column's SPELLING reports in, through
-    /// the ONE helper the shipped code uses.
-    /// <para>
-    /// It used to be a second implementation, and the two disagreed:
-    /// <c>OutlookComSession.ReadRowDate</c> called <c>ToUniversalTime</c> on an unspecified
-    /// kind (treating it as local) while this one took it as already-UTC. A COM-marshalled
-    /// date is always unspecified, so exactly one of them was wrong on any machine and
-    /// neither could see the other. Both moved to
-    /// <see cref="OutlookAI.Core.Com.ComDateValue.FromTableValue(object?)"/> on 2026-08-23, so
-    /// the reading could be corrected in one place once a live probe said how.
-    /// </para>
-    /// <para>
-    /// The probe said it on 2026-10-03 (QUESTIONS.md Q11): the zone follows the spelling the
-    /// column was added under - local wall time under <c>ReceivedTime</c>, the census's first
-    /// spelling, and UTC under <c>urn:schemas:httpmail:datereceived</c>. The product
-    /// passed its spelling from then on; the census kept the one-argument reading, which takes
-    /// every value as UTC, until 2026-12-21. Every value at both ends of every comparison came
-    /// through this one method, so two censuses still agreed with each other; what was off by
-    /// the machine's UTC offset was the instant PRINTED beside a departed item, and an item
-    /// read through one spelling in one folder and the other spelling in another would have
-    /// carried two fingerprints, so a filing between them could not be recognised.
-    /// </para>
+    /// A table's date as UTC, by the function that the product uses. The name under which the column was added decides the
+    /// zone: local time under <c>ReceivedTime</c>, UTC under <c>urn:schemas:httpmail:datereceived</c>. Without the name, an
+    /// item read under one name in one folder and under the other in the next would get two fingerprints, and a mail that
+    /// was only filed would look lost.
     /// </summary>
     private static DateTime? ReadUtc(object? value, string receivedSpelling, TimeZoneInfo localZone)
     {
@@ -354,10 +289,8 @@ public static class CensusTableRow
     }
 
     /// <summary>
-    /// A table's size value as a byte count. Written out rather than handed to
-    /// <c>Convert.ToInt64</c> because the variant a table hands back for a MAPI long is not
-    /// contractually one CLR type, and a culture-sensitive conversion has no business
-    /// deciding whether two censuses agree.
+    /// A table's size in bytes. COM may hand it over as any of these types, and a conversion that depends on the machine's
+    /// language must not decide whether two censuses agree.
     /// </summary>
     private static long? ReadSize(object? value)
     {
@@ -379,11 +312,7 @@ public static class CensusTableRow
         return index >= 0 && index < values.Length ? values[index] : null;
     }
 
-    /// <summary>
-    /// Position of the FIRST accepted spelling among the table's column names, or -1. Order
-    /// matters: the explicit name is asked for before the namespace form, so a table that
-    /// carries both is read through the spelling the object model itself uses.
-    /// </summary>
+    /// <summary>Position of the first accepted name that the table has, or -1. When it has both, the object model's own name wins.</summary>
     private static int IndexOfColumn(IReadOnlyList<string> names, IReadOnlyList<string> spellings)
     {
         foreach (string spelling in spellings)

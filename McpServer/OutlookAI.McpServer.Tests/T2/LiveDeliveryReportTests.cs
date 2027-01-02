@@ -8,11 +8,11 @@ using Xunit.Abstractions;
 namespace OutlookAI.McpServer.Tests.T2;
 
 /// <summary>
-/// The text of a report that a mail was not delivered. One from an Exchange server is an item of its own kind (<c>REPORT.*</c>),
-/// whose <c>Body</c> is said to give other text than it holds. One that comes in over POP3 is an ordinary mail, measured on both
-/// kinds of guest on 2026-12-29, so each is read twice here: as it came, and with the class of a report. The two that come in
-/// are handed to the mail server of the test guests. On the Exchange VM, which has none, only the report made there is read:
-/// a real one would take a mail to an address that is not the test account's.
+/// The text of a report that a mail was not delivered. One from an Exchange server is an item of its own kind
+/// (<c>REPORT.*</c>), whose <c>Body</c> is said to give other text than it holds. One that comes in over POP3 is an ordinary
+/// mail, so each is read twice here: as it came, and with the class of a report. The two that come in are handed to the mail
+/// server of the test guests. On the Exchange machine, which has none, only the report made there is read: a real one would
+/// take a mail to an address that is not the test account's.
 /// </summary>
 [Collection(LiveCollections.Phase4)]
 [Trait("Category", "Live")]
