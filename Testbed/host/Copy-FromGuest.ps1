@@ -67,7 +67,7 @@
 param(
     [Parameter(Mandatory = $true)] [string] $VMName,
     [string]   $GuestPath = 'C:\OutlookAI-Q5',
-    [string[]] $Include = @('corpus-*.jsonl', 'measure.jsonl', '*.log'),
+    [string[]] $Include = @('corpus-*.jsonl', '*.log'),
     [string]   $Destination,
     [switch]   $Force,
     [string]   $RepoRoot

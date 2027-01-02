@@ -20,8 +20,7 @@ namespace OutlookAI.McpServer.Tests.T1;
 /// </summary>
 public sealed class CorpusProbeResidueCensusTests
 {
-    // The guest's own corpus parameters, from Docs/corpus-measurement-plan.md and
-    // Testbed/testbed.json: --corpus-id vm2 --seed 7777 --anchor 2026-08-19 --count 20000.
+    // A corpus of the size and shape the test guests have. Every count below follows from these values.
     private const string CorpusId = "vm2";
     private const int ItemCount = 20_000;
     private static readonly DateTime Anchor = new(2026, 8, 19, 0, 0, 0, DateTimeKind.Utc);

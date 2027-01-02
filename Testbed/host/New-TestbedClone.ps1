@@ -460,6 +460,6 @@ foreach ($plan in $plans) {
     else { Say "  pwsh -File Testbed/host/Invoke-LiveTierOnGuest.ps1 -VMName $($plan.Name)" }
 }
 foreach ($plan in $plans) {
-    Say ("  {{ `"vmName`": `"{0}`", `"fromCheckpoint`": `"{1}`", `"checkpoint`": `"{1}`", `"madeUtc`": `"{2}`", `"provenBy`": `"<the run id>`" }}" -f $plan.Name, $checkpointName, [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))
+    Say ("  {{ `"vmName`": `"{0}`", `"fromCheckpoint`": `"{1}`", `"checkpoint`": `"{1}`" }}" -f $plan.Name, $checkpointName)
 }
 exit 0

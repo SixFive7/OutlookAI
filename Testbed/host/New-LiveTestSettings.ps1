@@ -1257,7 +1257,7 @@ function Add-SettingsProblems {    param(
                     $Problems.Add("corpus.corpusId: '$corpusId' is not the id corpusIdConvention assigns to '$VMName', which is '$($entry.corpusId)'. Two guests sharing an id overwrite each other's manifest.")
                 }
                 if ($null -eq $entry.seed -or $null -eq $entry.anchor -or $null -eq $entry.itemCount) {
-                    $Problems.Add("corpus: corpusIdConvention does not record the build parameters of corpus '$($entry.corpusId)' - its seed, anchor and itemCount are null there, which means not recorded (its status says whether it is built). If it is built, record them there first, from the manifest's header line, so the testbed record and this guest's settings describe one corpus. If it is not, set this guest's corpus to null.")
+                    $Problems.Add("corpus: corpusIdConvention does not record the build parameters of corpus '$($entry.corpusId)' - not all of its seed, anchor and itemCount are there. If it is built, record them there first, from the manifest's header line, so the testbed record and this guest's settings describe one corpus. If it is not, set this guest's corpus to null.")
                 }
                 else {
                     if ((Test-IsInteger $seed) -and (Test-IsInteger $entry.seed) -and [decimal]$seed -ne [decimal]$entry.seed) {

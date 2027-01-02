@@ -116,7 +116,7 @@
 
     WHAT IT ENFORCES, so a caller cannot forget it (AGENTS.md "Mailbox Safety", "Test VMs stay
     saved unless in use"):
-      * Only the two test guests and the Exchange VM. The build VM, the retired OutlookAI-TestVM and
+      * Only the two test guests and the Exchange VM. The build VM and
         anything else are refused, and nothing runs on this workstation: the suite runs inside the guest.
       * The opt-in exists only inside the guest task of this run; it is never set here.
       * A frozen guest's clock stays where its checkpoint put it (Q130 (a), AGENTS.md): a run from a

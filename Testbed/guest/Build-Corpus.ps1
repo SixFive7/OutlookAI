@@ -9,7 +9,9 @@
     Run it on the guest, in session 1: everything but the plan drives Outlook over COM, which does
     not work in session 0.
 
-        .\Register-InteractiveTask.ps1 -Script ".\Build-Corpus.ps1 -Execute"
+        .\Register-InteractiveTask.ps1 -TimeoutSeconds 28800 -Script "& .\Build-Corpus.ps1 ... -Execute"
+
+    Testbed/README.md section 1, step 8, has the whole command for each guest.
 
     In order: the expectation sheet (corpus-plan), three preconditions, the placement and date
     probes, the build, and a census of what landed. Written for Windows PowerShell 5.1: no ternary,
@@ -107,7 +109,6 @@
 [CmdletBinding()]
 param(
     [string] $ToolsExe = 'C:\OutlookAI-Q5\tools\OutlookAI.RemediationTools.exe',
-    [string] $Store = 'Outlook Data File',
 
     # --- The recorded corpus parameters; check-testbed-references.ps1 compares them. ------------
     [string] $CorpusId = 'vm2',
@@ -116,7 +117,6 @@ param(
     [int]    $Count = 20000,
     # ----------------------------------------------------------------------------------------
 
-    [string] $Manifest = 'C:\OutlookAI-Q5\corpus-vm2.jsonl',
     [string] $LogPath = 'C:\OutlookAI-Q5\corpus-build.log',
     [int]    $ProgressEvery = 250,
     [int]    $WarmupSeconds = 180,
@@ -163,7 +163,7 @@ function Test-CorpusImportPrfGuard {
     if ($Facts.FirstRunPresent -eq $true) {
         $state = "First-Run is present, so Outlook ignores it for now - latent, not gone: whatever next removes First-Run arms it"
     }
-    return "ImportPRF is set under $($Facts.SetupKeyPath): '$($Facts.ImportPrfValue)'. $state. The profile scripts' .prf files carry OverwriteProfile=Yes, and a re-import REBUILDS the profile - a store attached or filled since stops being part of it, and this build is about to fill one with twenty thousand items. Remove it first: the -Verify of the script that wrote it does so once the import has run (.\New-OutlookProfile.ps1 -Name <profile> -Verify, or .\New-TierProfile.ps1 -Verify), and .\New-OutlookProfile.ps1 -ClearImportPrf -Execute removes it unconditionally."
+    return "ImportPRF is set under $($Facts.SetupKeyPath): '$($Facts.ImportPrfValue)'. $state. The profile scripts' .prf files carry OverwriteProfile=Yes, and a re-import REBUILDS the profile - a store attached or filled since stops being part of it, and this build is about to fill one with twenty thousand items. Remove it first: .\New-TierProfile.ps1 -Verify does so once its import has run, and .\New-OutlookProfile.ps1 -ClearImportPrf -Execute removes it unconditionally."
 }
 
 <#
@@ -264,7 +264,7 @@ when ImportPRF is one of the reasons above.
 
   0. Remove ImportPRF. Once the import it belongs to has run - Outlook started once since the
      profile script's -Execute - that script's own -Verify removes it:
-         .\New-OutlookProfile.ps1 -Name <the profile> -Verify      (or .\New-TierProfile.ps1 -Verify)
+         .\New-TierProfile.ps1 -Verify
      and this removes it unconditionally, whichever script wrote it:
          .\New-OutlookProfile.ps1 -ClearImportPrf -Execute
 
@@ -494,6 +494,11 @@ function Invoke-SelfTest {
 . (Join-Path $PSScriptRoot 'ScriptHelpers.ps1')
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
+
+$missing = @('Store', 'CorpusId', 'Seed', 'Anchor', 'Count', 'Manifest' | Where-Object { -not $PSBoundParameters.ContainsKey($_) })
+if ($missing.Count -gt 0) {
+    throw "REFUSING: not given: -$($missing -join ', -'). A corpus is what these values say it is, so none has a default. Testbed/README.md section 1, step 8, has the command line of each guest's corpus."
+}
 
 # =============================================================================================
 # Everything below touches the machine.

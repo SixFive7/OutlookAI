@@ -114,7 +114,8 @@ public sealed class CorpusPopulationTests
         // The measurement corpus is made again from the values in testbed.json. With another key the tool refuses the
         // manifest of a corpus that is already built.
         string path = Path.Combine(RepoPaths.RepoRoot(), "Testbed", "testbed.json");
-        JsonObject corpus = JsonNode.Parse(File.ReadAllText(path))!["corpus"]!.AsObject();
+        JsonObject corpus = JsonNode.Parse(File.ReadAllText(path))!["corpusIdConvention"]!["assigned"]!.AsArray()
+            .Select(n => n!.AsObject()).Single(o => o["corpusId"]!.GetValue<string>() == "vm-indexed");
         var options = new CorpusPlanOptions(
             corpus["corpusId"]!.GetValue<string>(),
             corpus["seed"]!.GetValue<long>(),

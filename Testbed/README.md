@@ -355,8 +355,8 @@ name, and sets what a clone needs. Nothing has to be done in it. One live run on
 
 **9d. The Office LTSC 2021 state**, `CP-18B-OFFICE2021` on `OutlookAI-Unindexed3`: runbook section 4.7a.
 
-**10 and 11. Measurements, and results out**: `guest/Invoke-GuestMeasure.ps1` and `guest/Measure-SweepCost.ps1`, then
-`host/Copy-FromGuest.ps1`. No live run needs them.
+**10. Manifests and logs out**: `pwsh -File Testbed/host/Copy-FromGuest.ps1 -VMName <guest>` (section 3). No live run
+needs them, but only its manifest can take a corpus out of a store again.
 
 ### Why the tier profile comes first
 
@@ -1013,227 +1013,95 @@ polls the file. Every script here does that.
 
 ## 3. The corpus parameters, and why they are committed
 
-`testbed.json` carries four values that matter more than anything else in this directory:
+Each Outlook guest has a corpus: one large made-up mailbox in a data file of its own, built by
+`guest/Build-Corpus.ps1` in section 1, step 8. Four values decide every item of it, so a rebuild with
+the same four gives the same items, on any machine. `testbed.json` records them
+(`corpusIdConvention.assigned`), `guest/Build-Corpus.ps1` has no default for any of them, and
+`Tools/Checks/check-testbed-references.ps1` holds the record and the commands of step 8 equal.
 
-```
-corpusId  vm2      seed  7777      anchor  2026-08-19      itemCount  20000
-```
+| Corpus id | Guest | Indexed | Seed | Anchor | Items | Where it is |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vm-indexed` | `OutlookAI-Indexed` | yes | 7777 | 2026-10-03 | 160,000 | the store `Corpus A`, `C:\OutlookAI-Tier\corpus-a.pst`, in both profiles |
+| `vm-unindexed` | `OutlookAI-Unindexed` | no | 7777 | 2026-09-16 | 20,000 | the corpus profile's own store, `Outlook Data File`, in that profile only |
 
-Those four, plus the generator's default shape, deterministically reproduce the corpus that
-**every published sweep and frame measurement in this repository is a statement about** - the
-~12 s-per-store sweep behind `SweepBudgetMs`, the 10,734,599-byte frame high-water behind
-`SweepBodyBytesBudget`, and the seven-day window those numbers were taken over - which this
-corpus fills with 1,612 items across four folders, enough that the 200-per-folder cap engages
-and the sweep actually reads 758 of them.
+- **The anchor** is the moment the items are dated back from: the newest within minutes of it, the
+  oldest four years before. The dates do not follow the clock, which is one reason why the guests'
+  clocks stand still ("The date the guests are built at", section 1).
+- **The indexed guest's corpus is 160,000 items on purpose.** The live tier times every index query
+  against the largest indexed store and holds it to two seconds, which an idle machine meets on 20,000
+  items whatever the code does. `host/New-LiveTestSettings.ps1` refuses a smaller one.
+- **`corpus-plan` prints what a corpus will hold**, per folder, size class and age, and how many items
+  each window selects. It opens no Outlook. `testbed.json` has that plan for `vm-indexed`, so that a
+  right rebuild can be told from a subtly different one; the census after the build has to match it
+  folder for folder. For `vm-unindexed` the census gives Inbox 10,912, Sent Items 4,964, Deleted Items
+  2,461 and Junk Email 1,663.
+- **The manifest is not committed.** It is the list of the EntryIDs a build made, megabytes of one
+  machine's mailbox state. It is also the only thing that can remove a corpus from a store again:
+  `corpus-teardown` deletes an item only when the manifest names its EntryID **and** its subject carries
+  the corpus tag. So copy it off the guest after every build, with `host/Copy-FromGuest.ps1`.
 
-They were not written down anywhere until 2026-08-24. `Docs/live-tier-on-the-vm.md` and
-`Docs/corpus-measurement-plan.md` both used `vm1 / 4242 / 2026-08-01 / 40000` as a worked
-example, and a reader had no way to know the real corpus differed in all four.
+### What gates a build
 
-**How they were established, so the claim can be checked rather than believed.** The header line
-of the recovered manifest carries them, and `corpus-plan` re-run on the host with exactly these
-four arguments reproduced the per-folder counts the docs quote (Inbox 10,912 / Sent Items 4,964 /
-Deleted Items 2,461 / Junk Email 1,663) and the seven-day window count (1,612). Those numbers
-appear in `Docs/magic-numbers.md` and `Docs/autonomous-session-log.md` as measured facts, so the
-match is between two independently recorded things rather than a tautology.
+`guest/Build-Corpus.ps1 -Execute` runs the plan, its own checks, `corpus-probe`, `corpus-build` and
+`corpus-census`, and stops at the first that fails:
 
-`testbed.json` also carries the whole expected plan output, so a rebuilder can tell a correct
-rebuild from a subtly different one without needing the old store to compare against.
+- **The profile has no mail account, and nothing overrides that.** A build makes unsent items in bulk,
+  and an item that ends in the Outbox of a profile with an account is real mail on its way out. Any
+  account refuses, not only one that delivers into this store, because every account can send an item
+  that lives anywhere.
+- **The default profile is that account-less one, Outlook is running and warm, and no `ImportPRF`
+  waits** (section 4b-i). The tool logs on with the default profile, and a cold Outlook does not answer
+  within its three-minute limit.
+- **The store is a local data file** that `-Store` names, by four separate facts read over COM.
+- **Placement, and then dates, verify on throwaway items.** The build takes the first way of each that
+  works: `PostAsNote` for a store that is not the profile's default (Corpus A),
+  `DraftsThenMoveWithSentFlag` for one that is, and `PropertyAccessorDates` for the dates.
+- **The census finds the plan**: the right count in the right folders, every item once, nothing left in
+  Drafts or the Outbox, no probe item left behind. Its answer decides the build's exit code, because a
+  build can report every item created while all of them sit in Drafts.
 
-**Its `vmName` says `OutlookAI-TestVM`, and it stays that way.** That field is *provenance* - the
-guest these numbers were taken on - not a build target, and the two are now labelled apart in the
-file itself. Repointing it at `OutlookAI-Indexed` would assert that measurements were taken on a
-machine they were not taken on, which is worse than a name that looks stale; emptying it would
-throw away the one record of where the numbers came from. It changes when the measurements
-themselves are retaken, and the whole record changes with it. The machines in use are named in
-§4a, and nothing defaults to any of them.
+### When a probe fails
 
-**That machine no longer exists: `OutlookAI-TestVM` was retired and deleted on 2026-10-03**
-(Q105 (a), `Docs/overnight-review-2026-10-03.md`), unused since the two guests and the build VM
-took over - and the store holding this corpus went with it. `testbed.json` marks its record
-retired (`vmRetired`, and `retired` on the `vm2` row of `corpusIdConvention`) rather than dropping
-it: the four parameters still reproduce the corpus, and the published measurements are still
-statements about that machine. Do not build a new VM under its name.
+Nothing builds past a failed probe, because such a corpus looks right in Outlook and proves nothing.
 
-**The manifest itself is deliberately NOT committed.** It is 2.9 MB of EntryIDs describing one
-machine's mailbox state, a build regenerates it, and it belongs in the gitignored
-`McpServer/OutlookAI.McpServer.Tests/live-fixtures/` directory - which is where the recovered
-copy now lives, as `live-fixtures/vm-corpus/corpus-vm2.jsonl`. Since 2026-10-03 the store it
-describes is gone with its guest, so there is nothing left for it to tear down; it stays as the
-record of what the corpus was.
+- **Placement not achievable.** The items would stay in Drafts, which the product's check for new mail
+  does not read, or in a place no person can see. Read `landedIn` under `placement probe` in the output:
+  it names the folder each way left its item in. `Drafts` means Outlook still takes the item for unsent. A folder of
+  another store means the target is not the profile's default store, where only `PostAsNote` stays in
+  the target. `UNPROVEN` is no failure of the store: the folder's table was not read to its end, so run
+  the probe again.
+- **Dates not achievable.** An item without a received date falls outside every window, however wide, so
+  no test that asks for a period would find one: it is not a corpus of new mail. Under `date fidelity
+  probe` the output gives for each way what it `requested`, `wrote` and read back (`readBack`), and
+  whether a filter on the date takes the item in (`daslIn`) and leaves it out (`daslOut`). A date that
+  came back one time-zone offset away has already been tried again with a corrected value. One that
+  reads back right while `daslIn` is false is a date the folder's table does not carry.
+- **Placement is settled first.** A date probed on an item in the wrong folder cannot tell "the date
+  does not select" from "the item is not there".
 
-### Every guest gets its OWN corpus id, and the manifest is named after it
+### Every guest has its own corpus id, and the manifest is named after it
 
-**Two guests, one manifest file, and the file is the only thing that can remove a corpus.** A
-manifest is named `corpus-<corpusId>.jsonl` - after the **corpus**, not after the guest - and
-`host/Copy-FromGuest.ps1` lands every guest's manifest in the same shared directory. With one
-guest that is harmless. With two it is not: the second pull replaces the first's manifest, and a
-manifest is the EntryID allowlist `corpus-teardown` requires (EntryID **and** ordinal tag, both,
-always) as well as the file `corpus-verify` reads for freshness. Lose one and that corpus becomes
-items in a real store that nothing is entitled to delete.
+A manifest is `corpus-<corpusId>.jsonl`, named after the corpus and not after the guest, and
+`host/Copy-FromGuest.ps1` puts every guest's manifest in one folder. With one id on two guests the
+second copy would replace the first, and the first corpus could never be removed again. So the ids
+differ, by the property in which the guests differ. Neither id contains the other, so that a search for
+one never selects the other, and neither has an underscore, which is a wildcard in Outlook's filters.
 
-**The fix is different ids, not different directories.** A per-guest subdirectory would let the
-two corpora keep one name and hide the collision behind a path. They are not one corpus: different
-machines, different index state, genuinely different populations - and they already have to be
-told apart in each machine's settings file and in every measurement that quotes one. The id is
-what names the population, so the id is what has to differ.
+`Copy-FromGuest.ps1` refuses to replace a file that holds something else, unless `-Force` is given. That
+is why the manifests stay in one folder: two corpora with one id collide there, where a person sees it.
+Logs are the other case. They are the same kind of file from two machines, so they go to a folder per
+guest, `<Destination>\<VMName>\`.
 
-**"Measurements and logs get a directory per guest" below gives those files exactly the directory
-this paragraph refuses the manifest, and that is not a contradiction** - the two halves of the
-pull are wrong in different ways. Read them together before changing either.
+### A stale corpus is built again
 
-| Corpus id | Guest | Indexed | State |
-| --- | --- | --- | --- |
-| `vm2` | `OutlookAI-TestVM` - **retired and deleted 2026-10-03** | **unrecorded** | **built and measured, and gone with its guest** - section 3 above is its record, and the id stays reserved |
-| `vm-indexed` | `OutlookAI-Indexed` | yes | **built, 160,000 items, census clean**, 2026-10-03: seed 7777, anchor 2026-10-03. The store `Corpus A`, in both profiles (runbook section 4.2d) |
-| `vm-unindexed` | `OutlookAI-Unindexed` | no | **built, 20,000 items, census clean**, 2026-09-16: seed 7777, anchor 2026-09-16. `Corpus B` in the store layout: the corpus profile's own store, `Outlook Data File`, and in that profile only (runbook sections 2.9 and 4.1a) |
+The items keep their dates while the clock runs, so some weeks after its anchor a corpus has nothing
+left in the narrow windows - and a test that asks for an empty window still passes. `corpus-verify`
+opens no Outlook, runs on the host and refuses once that has happened, and the live tier runs the same
+check before its first test. On the frozen guests it never happens.
 
-**Why those two names.** They name **the property that actually differs** - the index state - which
-is the only reason the two guests exist; a rebuilder reading `corpus-vm-indexed.jsonl` in a shared
-directory knows what it is without opening it, which is exactly what failed here. They map
-one-to-one onto the guest names, so there is no second mapping to remember or get wrong. They are
-hyphenated rather than underscored on purpose: `_` is DASL's single-character wildcard, and an id
-containing one turns `CorpusPlan.DaslSubjectFragment` from an exact match into a superset -
-harmless, because every caller re-checks the EntryID, but there is no reason to spend it. And
-**neither id contains the other**, the same discipline `T1/CorpusTagSeparationTests` enforces on
-the two subject tags, so a substring search for one corpus can never select the other. `vm3` and
-`vm4` would have satisfied "distinct" and told a reader nothing, which is the modelling error this
-decision exists to avoid.
-
-`vm2` keeps its name. It is provenance - the corpus every published measurement is a statement
-about - and renaming it to fit a convention invented afterwards would break the pin
-`Tools/Checks/check-testbed-references.ps1` holds across `testbed.json`,
-`guest/Build-Corpus.ps1` and `Docs/corpus-measurement-plan.md`, for no gain.
-
-`testbed.json` carries this as **`corpusIdConvention`, a separate top-level key** rather than
-extra fields on `corpus`. That separation is the point: `corpus` is a record of one corpus that
-exists and was measured, and everything in it was read off a machine. The convention block is a
-naming rule plus reserved ids, each with a status citing where its state is recorded. Its seed,
-anchor and count are read off that corpus's manifest, never typed in from a plan; `null` there means
-not recorded, and `host/New-LiveTestSettings.ps1` refuses a guest whose corpus still has one.
-
-**The two corpora share a seed and nothing else.** That is no requirement: no test compares the two
-stores item by item. Two corpora may share every generator parameter and still must not share an id,
-because the id names the population and those are two different stores either way.
-
-**The backstop, for the day somebody reuses an id anyway.** `host/Copy-FromGuest.ps1` refuses to
-replace a file that is already in the destination and holds different content, unless `-Force` is
-passed. It hashes the guest's copy before it copies anything, so the refusal happens instead of
-the overwrite rather than after it, and the message says what the file is for. **The guard now
-covers every file it pulls**, not only manifests - but the manifest is the reason the guard has to
-be able to fire at all, and that is what keeps manifests in the shared root (next section).
-
-### Measurements and logs get a directory per guest, and that is a different fix
-
-`measure.jsonl` and the `*.log` files had fixed names in a shared directory, so with two guests
-**every second pull silently overwrote the first**. That is not a tidiness problem: comparing the
-indexed and the unindexed guest is the entire reason there are two of them, and replacing guest
-one's transcript with guest two's destroys exactly the comparison the two-VM design exists to
-produce. The loss looks like nothing at all.
-
-**Decided 2026-09-15: the pull lands per guest.**
-
-| What | Where it lands | Named after |
-| --- | --- | --- |
-| `corpus-<corpusId>.jsonl` | `<Destination>\` - the shared root | the **corpus** |
-| `measure.jsonl`, `*.log` | `<Destination>\<VMName>\` | the **machine** |
-
-**Why a directory here when the section above refused one for manifests.** Because the two files
-are wrong in different ways, and the fix has to match the fault:
-
-- For the **corpora** the **identity** was wrong. Two genuinely different populations shared one
-  id, and the id is what appears in every subject, in the teardown match and in every measurement
-  that quotes one. A directory would have let them keep that one name and hidden a modelling error
-  behind a path. So the *names* had to change.
-- For **measurements and logs** the identity is correct. There is one thing called "the
-  measurement transcript" and this really is it; what differs between two copies is **which
-  machine produced them**, which is precisely what a directory expresses. Stamping the machine
-  into the file name would invent an identity these files do not have.
-
-Rename what is genuinely two different things; separate by directory what is one kind of thing
-arriving from two different places.
-
-**The manifest deliberately stays in the shared root.** Moving it down with the rest would disarm
-the backstop above: that refusal can only fire when two different contents arrive at **one path**,
-and a per-guest directory guarantees they never do. Two guests mistakenly given the same corpus id
-would quietly stop colliding and the modelling error would go back to being silent - the state the
-id decision was made to end. The cost is that one pull lands in two places; that is the price of a
-guard that can still fire.
-
-**An existing flat destination from an earlier pull is left exactly where it is.** A destination
-used before this change may hold a `measure.jsonl` or a `.log` at the root. The script does not
-move them and does not delete them, because **which guest wrote them is recorded nowhere** - that
-is the defect being fixed, and filing them under a guess would turn a stale file into a false
-attribution in the very comparison this exists to protect. It names them on every pull until they
-are gone. Move them into the right guest's directory if you know which one it was; delete them if
-you do not.
-
-### What is actually in the store on the VM
-
-Reconciling the plan against the census taken straight after the build. **Both differences this
-section used to describe are now fixed, so the expectation is that plan and store MATCH EXACTLY** -
-the middle column is history, kept because each number is what makes the fix checkable:
-
-| Folder | Plan | Store, 2026-08-19 | Expect today |
-| --- | --- | --- | --- |
-| Inbox | 10,912 | 10,912 | 10,912 |
-| Sent Items | 4,964 | 4,964 | 4,964 |
-| Junk Email | 1,663 | 1,663 | 1,663 |
-| Deleted Items | 2,461 | 2,467 (+6 probe items) | **2,461** |
-| Outbox | 0 | 2,761 (+2,761, all unread) | **0** |
-
-**The Outbox residue** is the known `MSGFLAG_SUBMIT` defect, and 2,761 is the second independent
-confirmation of its identity: it is *exactly* the plan's unread count, not approximately. The
-first confirmation was the 40,000-item build's 5,532. The build now clears `MSGFLAG_SUBMIT` on
-every item, so a rebuild today should leave the Outbox empty - **and if it does not, that is the
-signal that the fix did not take**, because the count is predictable in advance.
-
-**The Deleted Items residue was the probes' own litter, and the figure this table used to print
-was too low.** Each rung of the placement ladder (4 rungs) and the date ladder (2 rungs, plus up
-to 2 compensated re-tries) creates one throwaway item and deletes it in a `finally` - and
-`MailItem.Delete()` is a SOFT delete, so every "deleted" probe item became a permanent resident of
-Deleted Items under an EntryID no manifest records. **One `corpus-build --execute` therefore left 6
-to 8 of them, and following the committed `Testbed/guest/Build-Corpus.ps1 -Execute` left 12 to
-16** - that script runs a standalone `corpus-probe --execute` of its own and the build then probes
-again. The +6 in the table is from the 2026-08-19 hand-run, which did not run the standalone probe.
-A probe interrupted between the item's save and the capture of its EntryID additionally stranded
-one item in **Drafts** permanently, because the delete was gated on having an id.
-
-**Since 2026-09-16 the expected figure is 0.** Both probes purge their own residue - once at the
-start of each pass, which is what heals a store built before this change, and again after each
-item's soft delete - selecting by the reserved probe ordinal and deleting under the same two-key
-rule as a teardown. The census counts probe items in their own number, excludes them from every
-corpus statistic, and gives them their own sentence, so a non-zero count is reported as
-`N throwaway probe item(s) were left behind` rather than as a duplicated ordinal. **A non-zero
-count today means a store built before 2026-09-16, or a probe killed mid-run; re-running
-`corpus-probe --execute` clears it.**
-
-**"All unread" was a property of the tooling of the day, and is no longer one.** On 2026-08-19 the
-probes wrote a read state only on the two rungs that clear `MSGFLAG_UNSENT`, so four of the six
-items should have been READ and two UNREAD - which already does not match "all unread". Since
-2026-08-24 both probes write `MSGFLAG_READ` on **every** probe item and save it, so a probe item is
-created read. **What is NOT established** is whether that bit survives the soft delete into Deleted
-Items: nothing on the host can settle it, no run since has recorded it, and a mis-recorded
-observation fits the evidence just as well. It is moot while the expected count is 0.
-
-### A stale corpus is REBUILT, not re-anchored
-
-A corpus is anchored on a fixed date and every test asks its question against the clock, so
-roughly six weeks after a build the narrow measurement windows select nothing - while every test
-asking about them still passes, because selecting nothing is a valid answer about an empty
-window. `corpus-verify` is pure, runs on the host, and refuses when that has happened.
-
-**The repair is a rebuild: `corpus-teardown --execute` (or delete the `.pst`), then
-`corpus-build`.** It is deterministic, and the recorded build was 20,000 items in 13m25s.
-
-**`corpus-reanchor` is retired as of 2026-08-25 and refuses when invoked.** Its date writes do
-not land on already-delivered items: the write method is chosen by a probe that creates
-*throwaway* items - the dry run says so outright - and is then reused, unverified, on existing
-ones. A run over 20,000 items reported `rewritten 20,000, refused 0, failed 0` while dating every
-item inside the six minutes the tool had been running, destroying the age-band structure the
-corpus exists for and overwriting the manifest with the read-back values. The command is kept
-rather than deleted because the per-item write-landed guard added afterwards is what now stops it
-on the first item, and that evidence is worth keeping. Run it and it tells you all of this.
+**The repair is to remove the corpus and build it again with a newer anchor**: `corpus-teardown
+--execute`, or the `.pst` deleted when it holds nothing else, and then `guest/Build-Corpus.ps1`. Only
+the dates change with the anchor. The seed gives the same subjects, bodies and sizes as before.
 
 ---
 
@@ -1515,7 +1383,7 @@ else, and on the workstation each refused with every registry key it names uncha
 time included, and no Outlook COM object requested. **`Tools/Checks/check-testbed-references.ps1`
 check 9** now fails the build when a guest script that writes does not call the guard, or calls it
 after its first write. The four writers outside that change - `guest/Build-Corpus.ps1`,
-`guest/Complete-FirstLogon.ps1`, `guest/Measure-SweepCost.ps1` and
+`guest/Complete-FirstLogon.ps1` and
 `guest/Register-InteractiveTask.ps1` - were declared in the check by name and guarded later the same
 day, each refusal proven on the workstation the same way, so the check's declared list is empty and
 it enforces every writer it recognises. `Complete-FirstLogon.ps1` carries a restated guard, because
@@ -2048,7 +1916,7 @@ direction: an empty run. List first (`--list-tests`) and read the list.
 
 | Path | What it is |
 | --- | --- |
-| `testbed.json` | The parameter set. Corpus quad, expected plan output, build cost, guest layout, and an explicit list of what is still unrecorded. Its `vmName` is the guest this was **measured on**, not a guest to build (§3). `corpusIdConvention` also records the indexed guest's **minimum corpus size, 160,000 items** - a requirement, so the index tier's latency bounds are tests there - with, since 2026-10-03, the seed, anchor, size, plan and build cost of the 160,000-item Corpus A built on that guest that day, read off its manifest, and the 20,000-item corpus before it as `_previous`; and, under `populations`, the ids and seeds of the generated hub, bystander and identity populations and what each holds: all six built as generator v2 on 2026-10-03 - `OutlookAI-Unindexed`'s without undated items (runbook §4.1d), `OutlookAI-Indexed`'s with the hub's and the bystander's undated contacts (§4.2c). The `OutlookAI-Unindexed` three's earlier v1 build, with faults, survives only in that guest's `CP-11` checkpoint as evidence (runbook §4.1 step 6). (Corrected 2026-10-03; it said none was built as v2.) Its `liveTestSettings` section holds each guest's live-test settings values, keyed by VM name - **placeholders until they are read off the guest over COM**, which nobody has done yet - except the values that are recorded decisions, which `_decided` lists: the probe term and three of the subject-only probe's fields are the population generator's own constants. **Corrected 2026-09-27:** `OutlookAI-Unindexed`'s values were read over COM on 2026-09-24 and its section renders (runbook §4.1 step 8). **And `OutlookAI-Indexed`'s, 2026-10-03** (runbook §4.2c): read over COM in its tier profile and rendered, with `corpus` null - and the same morning with the 160,000-item corpus declared (§4.2d); its `_readOffTheGuest` note says both. `_decided` also records the mail sink - both guests declare their loopback sink (Q71). |
+| `testbed.json` | The machines' parameters, which the scripts and tests read: the corpus and population ids with their seeds (section 3), the build VM, the pools, the frozen clocks, the Exchange VM, and each guest's live-test settings values |
 | `live-test-settings.example.json` | Complete example of the gitignored settings file, every field present, placeholders only - the watched and the indexed list, the probe term and the subject-only probe as a test guest carries them, and (2026-09-24) `hubPopulationManifestPath`, the manifest of the hub's generated population that `guest/Reset-HubPopulation.ps1` rebuilds from and the frontier test reads - a test guest's field only; the maintainer's own file leaves it out. Every address in it is under `.invalid`, and `Tools/Checks/check-testbed-references.ps1` check 8 fails the build if one ever is not. |
 | `live-test-settings.template.json` | The same shape as the example, holding **tokens only**: every value is a double-brace token spelling its own JSON path in a guest's `liveTestSettings` section. `Tools/Checks/check-testbed-references.ps1` check 8 fails the build if its fields stop matching the example's or a value in it stops being a token, and `T1/LiveTestSettingsTemplateTests` renders it with synthetic values through the live tier's own loader. |
 | `live-test-settings.synthetic.json` | A synthetic four-store indexed guest's values, in the shape of a guest's `liveTestSettings` section of `testbed.json`: `.invalid` addresses and made-up store names only. `T1/LiveTestSettingsTemplateTests` and `host/New-LiveTestSettings.ps1`'s `-SelfTest` both render the template with it, one copy for both (2026-11-20, the code-sharing survey's T16), and `Tools/Checks/check-testbed-references.ps1` check 8 fails the build if its fields stop matching the template's or an address in it stops ending in `.invalid`. |
@@ -2120,8 +1988,6 @@ direction: an empty run. List first (`--list-tests`) and read the list.
 | `host/AddInBuild.ps1` | **Not run on its own: dot-sourced** by the two scripts that may build the add-in (Q81 rule 2), `host/Publish-AddInPayload.ps1` and `Tools/Switch-AddInBuild.ps1`, after `guest/ScriptHelpers.ps1` (Q154, the survey's P07, 2026-11-20). The three build guards and everything around them, in one copy: guard 1's chain without `RegisterOfficeAddin` and its proof from MSBuild's own evaluation, guard 2's stand-ins for the three registry-writing VSTO tasks and their proof from the detailed build log, guard 3's snapshot of the host's registry and certificate stores and the search for a build's trace in it, the MSBuild command line - which pins `BuildingInsideVisualStudio` to false for both builds - the refusal of a path MSBuild would split, the throwaway certificate's removal from every store, and D7 (c), the stand-ins compared with Visual Studio's own VSTO targets (`-CompareInstalledTargets` of either script). It defines the values those rest on, `$PrepareForRunChain`, `$StandInTasks`, `$WatchedRegistry` and `$WatchedCertStores`; each script keeps its stand-ins' sentinel, its throwaway certificate's subject and its `-MSBuildPath`, and hands the functions its own name. `Tools/Checks/check-powershell-51.ps1` check 4 holds each function to one copy. |
 | `host/Publish-AddInPayload.ps1` | Builds the Outlook add-in on the HOST from a **named commit** (a `git archive`, never the working tree), compiles the product's own `Installer.iss` around it, and stages `AddIn.zip` plus a manifest pinning every hash the guest checks - including the two contract files the add-in and the server agree through, so the guest can tell whether the add-in it installs writes the names the suite reads. **It restores first**: the add-in references `OutlookAI.Core.AddIn`, which builds only after a restore, and the payload carries `OutlookAI.Core.AddIn.dll` beside `OutlookAI.dll`. **A plain build of a VSTO add-in REGISTERS it on the machine that builds it** (`RegisterOfficeAddin` rewrites `HKCU\...\Outlook\Addins\OutlookAI` to point at the build output; `SetInclusionListEntry` writes a trust entry), so on the maintainer's workstation it would silently repoint his own Outlook. (Since Q81, 2026-09-27, `OutlookAI.csproj` itself stops that outside Visual Studio; the guards stay, because this script also builds commits from before that change.) Three guards: the registration target is taken off the chain by a global property; the three registry-writing VSTO tasks are replaced by logging stand-ins (`Override="true"`); and the host's watched keys and certificate stores are snapshotted before and after, with any trace of the build a failure. Signs with a throwaway self-signed key deleted before it exits. Version 99.99.99.0, so the add-in's updater never replaces it. **`-WithServer` (Q172, 2026-11-18)**: the installer carries the MCP server and `OutlookAI.RuntimeSetup`, the helper that puts the server's private .NET runtime in place, as a release's does - for a test of the installed product on a guest; a release publishes both anyway. **RUN 2026-09-24 on the maintainer's workstation, three times.** Run 1 refused twice over, both correctly: a `%3B`-escaped target list named one bogus target (MSB4057), and guard 3 caught the throwaway certificate left in `Cert:\CurrentUser\CA` - `New-SelfSignedCertificate` puts a copy there - which was removed and is now cleaned up by the script. Runs 2 and 3: built in 4 s with 0 warnings, both stand-ins logged, registration never scheduled, **376 host lines identical before and after**, installer 41.1 MB. `-SelfTest` 96 assertions, 0 failures, under 5.1 and 7, and each of four rules broken on purpose in a scratch copy was caught. **No guest has installed its payload yet.** |
 | `guest/Install-OutlookAIAddIn.ps1` | Puts that payload on a guest and **proves the exact registry state the live tests read**, not that an installer exited 0. **Two phases since 2026-10-03 (Q100, option 3), both through `guest/Register-InteractiveTask.ps1`, at different run levels** - each refuses session 0, a running Outlook, a 32-bit shell, any machine that is not a guest, and the other phase's token. `-Phase Install` (elevated, the task's default) installs the VSTO runtime from staged media (a silent `Installer.iss` skips it), runs the product's installer `/VERYSILENT`, writes the VSTO inclusion-list entry the trust prompt would have written (key path and value names from Microsoft's Japan Office support blog, format from the entry of that shape on the host, comparison rule from the runtime's own IL), sets `VSTO_LOGALERTS=1` and records what it installed and when - and never starts Outlook, so it ends `INSTALLED-NEVER-RAN`. `-Phase FirstRun` (`-RunLevel Limited`) installs and writes nothing: it checks the add-in is installed and trusted, starts Outlook once over COM in a watchdogged child job, reads that Outlook's token and fails an elevated one, and requires `HKCU\Software\OutlookAI\Tuning` to have been written AFTER that start - and the add-in to answer a call into it. `-Execute` alone is refused; `-Verify` also reads the install record, so a state older than the last install is not `ADDIN-READY`. Mirrors `HealthReporting.ReadTuningState` down to value types (a REG_QWORD 1 is NOT managed), snapshots the index exclusion before and after, and compares the add-in's contract files with the suite's. Four verdicts; only `ADDIN-READY` exits 0. **RUN 2026-09-24 on `OAI-UNINDEXED`, payload from `04f1029`: `ADDIN-READY` at the first `-Execute`** - the VSTO runtime installed (v4R absent before, `10.0.60917` after; Office LTSC 2024 brings only v4 `10.0.60910`), the add-in wrote its tuning state 3.5 s after a COM start that took 3.2 s, and connected and answered; no dialog; index exclusion unchanged - **and again after a graceful restart**, keeping the existing trust entry and not reinstalling the runtime. Its guest `-SelfTest` died on first contact when staged at `C:\OutlookAI-Q5` (an empty repository path handed to `Join-Path`); fixed, it now skips the 30 source-reading checks there. Those runs were of the single `-Execute` the two phases replaced; **the phases have not run on a guest yet**. `-SelfTest` 168 assertions on the host under 5.1 and 7 (2026-10-03), seven of them reading the script's own syntax tree: the install phase reaches no Outlook start, the first-run phase no installer and no registry, environment or file write, and each refuses the wrong token before anything else. |
-| `guest/Invoke-GuestMeasure.ps1` | The measurement driver, recovered from the guest. Produced the numbers now in `Docs/magic-numbers.md`. Its sweeps measure only an UNINDEXED corpus: an indexed store is swept from its index frontier, so on `OutlookAI-Indexed` they read 12 items across five stores (`Docs/live-tier-on-the-vm.md` section 4.2e). |
-| `guest/Measure-SweepCost.ps1` | Per-folder / per-item sweep cost, out of band. **Reconstructed; first run 2026-10-03** on `OutlookAI-Indexed` against Corpus A, which found and fixed two faults - it resolved default folders with the call that creates them, and PowerShell unrolled every COM collection it returned - see its banner and `Docs/live-tier-on-the-vm.md` section 4.2e. It now finds folders the shipped sweep's way and times the corpus builder's stand-ins separately, labelled. Pass `-WindowDays` on Corpus A: its 7-day window empties on 2026-10-09. **Guarded since 2026-09-24**: read-only, but binding Outlook on the workstation opens the real profile, so it refuses there before touching `-OutFile` or COM (proven on the workstation). |
 | `guest/New-TierProfile.ps1` | Creates the tier profile by importing that .prf, then reads the profile hive back and asserts whether Outlook honoured it. Modes: dry run, `-Execute`, `-Verify`, and (2026-09-24) `-SelfTest`. **RUN ON BOTH GUESTS 2026-09-15/16 AND IT WORKS** - first attempt on the second guest, from the committed scripts. Its `-Verify` had a bug worth knowing about: it read the legacy Windows Messaging Subsystem hive and so reported a WORKING route dead five times while its own dump contradicted it. Fixed. **2026-09-24:** the profile it built answered the `ImportPRF` question after the fact - set 19:54:37, gone ever since, Outlook removed it (§4b-i); `-Verify` now removes a lingering one naming the tier `.prf`, but only once the import has run; it carries the `vmadmin` guard it lacked (it writes the Setup key) and so needs `guest/OutlookMapiInterop.ps1` staged beside it; and its account check counts **mail** accounts, not every entry, and no longer fails the working `ForcePSTPath` route for having no `tier.pst`. **Later on 2026-09-24 it became the whole route rather than half of it:** the forcepst template is the default, `-Execute` writes `ForcePSTPath` (REG_EXPAND_SZ, read back) - which nothing under `Testbed/` set before; hand-run scratch did, and wiped part of the Outlook key doing it - a template naming a PST service or `DefaultStore` is refused before any write, and `-Verify` checks that the delivery store, read out of the account's own EntryID, is the one PST in the profile, under `ForcePSTPath`. Proven from `CP-02` in both orders, by the scripts alone (§1: tier first binds at the first start; corpus first left the account unbound until the next one, and `-Verify` said so). **And `-StoreSinkPassword` (2026-09-24):** with the sink up, Outlook holding no POP3 password PROMPTED at every start and never connected, so this seals one - `POP3 Password`, `0x02` plus a DPAPI blob of a NUL-terminated UTF-16LE value, the community-documented layout - into every account of the profile that polls the sink; proven by the sink's debug log (`read USER tier`, `read PASS any-value`, `Processing deletes mailbox=tier`) with no dialog left on screen, and `-Verify` now fails a sink account without one. `-SelfTest`: 55 assertions. See its banner and §5c. |
 | `host/Get-ExchangeCredential.ps1` | **The Exchange VM's credential (Q108), and nothing else reads it.** Reads `live-fixtures/exchange-credentials.json` - the maintainer's, gitignored, DPAPI CurrentUser - in memory, at the moment of a sign-in: `-TotpCode` returns a fresh six-digit code (RFC 6238: HMAC-SHA1, 30 s, from .NET's own HMACSHA1) and never the secret; the default returns the account and the password as a SecureString. Refuses a URI asking for any other algorithm, digit count or period. `-SelfTest`: the RFC 4648, RFC 4226 and RFC 6238 test vectors, never a real secret. |
 | `host/Invoke-ExchangeSignIn.ps1` | **Signs the Exchange VM's Outlook in** - a new profile's first account (`-Mode NewProfile -StartOutlook`) or a lapsed token (`-Mode Reauth`) - by typing the address, the password and, if asked, a TOTP code through the VM's synthetic keyboard, only after the guest half reports the focus held on the right field (§1d). Declines device registration. `-Mode Preflight`, before every live run, types nothing: it brings Defender's signatures up to date - stale ones bring back Outlook's Object Model Guard prompts, which hang a run - and reads the sign-in back. An account Outlook holds disconnected after refusing its .ost as an old copy - Office's alert, OAlerts event 300, since the running Outlook started - it names `OLD-OST`, with the set-aside as the remedy: no sign-in has lapsed, and Reauth finds no page to answer (2026-11-18). Refuses any VM but `testbed.json`'s `exchangeVm`. RUN 2026-10-03: the account added from `CP-02` in 2 min 51 s, `SIGNED-IN`, cached; the preflight 0x061100, `SIGNED-IN`. **Outlook on the web (Q161 (c), 2026-11-17):** `-Mode OwaSignIn -Account <the test account>` opens it in an InPrivate Edge window on the guest and signs in the same way - the address, the password and a TOTP code typed from the host after the guest holds the focus on the right field - and answers "Stay signed in?" with No; `-Mode OwaSignOut` signs out through Outlook on the web and closes every InPrivate window. Both refuse any account testbed.json does not record as the hub. The VM is restored to its checkpoint afterwards (Q161 (c)), and its .ost files set aside with it, as after every restore outside the runner. With `-Account` the preflight asks about that account alone; and an account Outlook adds without a sign-in page, because Windows still holds its sign-in, is taken as it is (2026-12-28). |
@@ -2357,10 +2223,6 @@ untested.
 **Leave Microsoft Defender as Windows sets it up**: no exclusion, real-time scanning on, which is how the guests
 run (runbook section 8 item 6).
 
-**The original guest, `OutlookAI-TestVM`, was retired and deleted on 2026-10-03** (Q105 (a)), and the
-published measurements were taken on it (§3). What was never written down about it can no longer be
-read off anything; `testbed.json`'s `unrecorded` list says what that is.
-
 What the live tier itself still has open is runbook section 8.
 
 ---
@@ -2375,8 +2237,8 @@ when:
   list of intentionally-absent paths;
 * an intentionally-absent path stops being gitignored (which would mean the next commit could
   publish it);
-* the corpus parameters stop agreeing across `testbed.json`, `guest/Build-Corpus.ps1` and
-  `Docs/corpus-measurement-plan.md`;
+* a corpus in `testbed.json` and the command of section 1 that builds it stop agreeing, or
+  `guest/Build-Corpus.ps1` gets a default for what names a corpus;
 * a script in this directory is not named by the table in §5, or the table names one that does
   not exist;
 * a script in this directory fails to parse;
