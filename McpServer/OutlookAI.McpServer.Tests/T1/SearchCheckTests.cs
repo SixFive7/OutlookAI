@@ -262,6 +262,33 @@ public sealed class SearchCheckTests
         Assert.Contains("1 mail(s) are not in the index", check.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The number in the sentence is that of the mailboxes it names. What another one lacks for another reason stands in its own row.</summary>
+    [Fact]
+    [Trait("TimeZone", "Machine")]
+    public void TheNumberInTheMessage_IsOfTheMailboxesItNames()
+    {
+        StandInFolder[] archive = { Folder(Archive, "Inbox", 5) };
+        IOutlookSession session = Session(
+            new[] { DataFile(Mail), DataFile(Archive) },
+            new Dictionary<string, StandInFolder[]>
+            {
+                [DataFileId(Mail)] = new[] { Folder(Mail, "Inbox", 17), Folder(Mail, "Inbox/Sub", 2) }, [DataFileId(Archive)] = archive,
+            });
+        using MailService service = Service(session, TwoIndexedFiles(), new FakeWindowsSearch(Idle()));
+        DateTime now = Noon;
+        service.SearchCheckClock = () => now;
+        service.CheckSearch();
+        now += DifferenceWatch.AnnouncementTime;
+        archive[0] = Folder(Archive, "Inbox", 6);
+
+        SearchCheckView check = service.CheckSearch();
+
+        Assert.Equal(
+            new (string, string, long?)[] { (Mail, "unreadableMails", 10), (Archive, "behind", 1) }, check.Mailboxes!.Select(m => (m.Store, m.Verdict, m.Missing)));
+        Assert.StartsWith(
+            "Outlook and the index do not hold the same mails in '" + Archive + "', and 1 mail(s) are not in the index. ", check.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("TimeZone", "Machine")]
     public void TheSameDifference_IsBehind_WhileWindowsWorks_AndWhileItMayNotHaveHeardOfIt()

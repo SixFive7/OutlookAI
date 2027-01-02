@@ -1244,9 +1244,11 @@ namespace OutlookAI.Core.Services
         {
             string NamesOf(Func<MailboxVerdict, bool> which) => string.Join(", ", verdicts.Where(which).Select(v => "'" + v.Mailbox.Name + "'"));
             string names = NamesOf(v => v.Verdict == worst);
-            long missingMails = verdicts.Sum(v => v.Missing);
+            long missingMails = verdicts.Where(v => v.Verdict == worst).Sum(v => v.Missing);
             string missing = missingMails.ToString(CultureInfo.InvariantCulture);
-            string knownMissing = missingMails == 0 ? string.Empty : " " + missing + " mail(s) are not in the index, in " + names + ".";
+            string knownMissing = missingMails == 0
+                ? string.Empty
+                : " " + missing + " mail(s) are not in the index, in " + NamesOf(v => v.Verdict == worst && v.Missing > 0) + ".";
             switch (worst)
             {
                 case SearchVerdict.Complete:
