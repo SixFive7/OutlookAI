@@ -494,31 +494,6 @@ function Get-DumpHeadline {
     return $out.ToArray()
 }
 
-# Which dumps of a run are spare: a later dump of a crash whose earlier dump is kept, as name -> the name of the one
-# kept. Under a debugger one crash leaves several full dumps of about 1 GB each. The first is the one to keep: it holds
-# the process as it was at the fault, before any handler ran, and a later one holds the same process after Windows
-# unwound the fault, with other values in its registers. The readings of the later ones stay, and say what those add:
-# which exception ended the process, and when. A dump cannot be made again from the commit, so the one kept is never
-# cleared with a run's copies.
-# Spare only when all of this holds, so that no crash loses its only record: the same process, the same faulting
-# instruction in both readings, both fetched whole, and the spare one's reading written.
-function Select-SpareDump {
-    param([object[]] $Files)
-    $order = @{ 'firstchance' = 0; 'secondchance' = 1; '' = 2 }
-    $known = foreach ($f in @($Files)) {
-        if (-not $f -or -not $f['fetched'] -or -not $f['report']) { continue }
-        $n = [regex]::Match([string]$f['name'], '^(?<process>.+\.\d+?)(?:\.(?<moment>firstchance|secondchance))?\.dmp$')
-        $at = @(@($f['headline']) | ForEach-Object { [regex]::Match([string]$_, '^at 0x[0-9A-Fa-f]+\s+(\S+\+0x[0-9A-Fa-f]+)') } | Where-Object { $_.Success } | ForEach-Object { $_.Groups[1].Value })
-        if ($n.Success -and $at.Count -gt 0) { [pscustomobject]@{ Name = [string]$f['name']; Crash = "$($n.Groups['process'].Value) $($at[0])"; Order = $order[$n.Groups['moment'].Value] } }
-    }
-    $spare = [ordered]@{}
-    foreach ($crash in @($known | Group-Object Crash)) {
-        $dumps = @($crash.Group | Sort-Object Order)
-        foreach ($d in @($dumps | Select-Object -Skip 1)) { $spare[$d.Name] = $dumps[0].Name }
-    }
-    return $spare
-}
-
 # The dumps of a listing that were not on the guest when this run armed them, by name and size. The Exchange VM's state
 # is carried from run to run, so an earlier run's dumps are still in the folder. Without this they would be counted as
 # crashes of this run, and copied and read again.
@@ -583,7 +558,7 @@ foreach (`$round in 1, 2) {
 }
 
 # The test a suite ended at its limit was in, and since when, from the log of VSTest's test host, which notes every start
-# and end; '' when the last test it started has ended, or there is no log. Pure.
+# and end; '' when the last test it started has ended, there is no log, or its line has another form. Pure.
 function Get-HungTest {
     param([string] $HostLog)
     # Found by a plain search from the end: a run's log can hold 13 MB, over which an expression took a minute.
@@ -591,6 +566,7 @@ function Get-HungTest {
     if ($at -lt 0 -or $HostLog.IndexOf('TestExecutionRecorder.RecordEnd: ', $at, [System.StringComparison]::Ordinal) -ge 0) { return '' }
     $from = $HostLog.LastIndexOf([char]10, $at) + 1
     $line = [regex]::Match($HostLog.Substring($from, [Math]::Min(2000, $HostLog.Length - $from)), '(\d\d:\d\d:\d\d)\.\d+, [^\r\n]*Starting test: ([^\r\n]+)\.')
+    if (-not $line.Success) { return '' }
     return " - it was in $($line.Groups[2].Value), since $($line.Groups[1].Value) by the guest's clock"
 }
 
@@ -2032,7 +2008,7 @@ function Invoke-SelfTest {
         $hung = "TpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:51:54.033, 57598, testhost.exe, TestExecutionRecorder.RecordStart: Starting test: T2.A.Ends.`r`nTpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:55:10.536, 77248, testhost.exe, TestExecutionRecorder.RecordEnd: test: T2.A.Ends execution completed.`r`nTpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:55:10.546, 77249, testhost.exe, TestExecutionRecorder.RecordStart: Starting test: T2.A.Hangs.`r`n"
         $ended = $hung + 'TpTrace Verbose: 0 : 3592, 11, 2026/10/03, 19:58:10.546, 77249, testhost.exe, TestExecutionRecorder.RecordEnd: test: T2.A.Hangs execution completed.'
         Assert-SelfTestEqual 'the verdict names the test it was in' " - it was in T2.A.Hangs, since 19:55:10 by the guest's clock" (Get-HungTest $hung)
-        Assert-SelfTestEqual 'and none when the last one has ended, or no log came back' '|' "$(Get-HungTest $ended)|$(Get-HungTest '')"
+        Assert-SelfTestEqual 'and none when the last one has ended, no log came back, or its line has another form' '||' "$(Get-HungTest $ended)|$(Get-HungTest '')|$(Get-HungTest 'TestExecutionRecorder.RecordStart: T2.A.Hangs')"
 
         # Copy-FromGuest.ps1's listing, run here on files held open: as VSTest holds its log, closed to every reader, and a manifest.
         . (Join-Path $PSScriptRoot 'OwnEditionModules.ps1')
@@ -2329,16 +2305,6 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'one that came since is, beside an old one' @('WINWORD.EXE.17.dmp', '1') @((Select-NewDump $d @($d[0])).Name, @(Select-NewDump $d @($d[0])).Count)
     Assert-SelfTestEqual 'so is one of an old name and another size' 1 @(Select-NewDump @($d[0]) @(ConvertFrom-DumpListing 'DUMP 5 OUTLOOK.EXE.4242.dmp')).Count
     Assert-SelfTestEqual 'a guest without any before counts them all, and none is none' @('2', '0') @(@(Select-NewDump $d @()).Count, @(Select-NewDump @() $d).Count)
-    function New-DumpEntry([string] $Name, [string] $At, [bool] $Fetched = $true, $Report = 'r.txt') { return [ordered]@{ name = $Name; fetched = $Fetched; report = $Report; headline = @('EXCEPTION  0xC000041D', "at 0x00007FFF571BD8C7  $At (fn x +0x1)", '00  x') } }
-    function Get-SpareText([object[]] $Entries) { $s = Select-SpareDump $Entries; return (@($s.Keys | ForEach-Object { "$_ < $($s[$_])" }) -join '; ') }
-    $plain = New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7'
-    $first = New-DumpEntry 'OUTLOOK.EXE.4728.firstchance.dmp' 'mso40.dll+0x11D8C7'
-    $second = New-DumpEntry 'OUTLOOK.EXE.4728.secondchance.dmp' 'mso40.dll+0x11D8C7'
-    Assert-SelfTestEqual 'three dumps of one crash keep the first-chance one' 'OUTLOOK.EXE.4728.secondchance.dmp < OUTLOOK.EXE.4728.firstchance.dmp; OUTLOOK.EXE.4728.dmp < OUTLOOK.EXE.4728.firstchance.dmp' (Get-SpareText @($plain, $first, $second))
-    Assert-SelfTestEqual 'one dump of a crash is never spare' '' (Get-SpareText @($plain))
-    Assert-SelfTestEqual 'nor is another process''s, or another fault''s in the same process' '' (Get-SpareText @($first, (New-DumpEntry 'OUTLOOK.EXE.9.dmp' 'mso40.dll+0x11D8C7'), (New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'OLMAPI32.DLL+0x2E411')))
-    Assert-SelfTestEqual 'nor one whose reading is missing, or that has only an unfetched one beside it' '' (Get-SpareText @((New-DumpEntry 'OUTLOOK.EXE.4728.firstchance.dmp' 'mso40.dll+0x11D8C7' $false), $second, (New-DumpEntry 'OUTLOOK.EXE.4728.dmp' 'mso40.dll+0x11D8C7' $true $null)))
-    Assert-SelfTestEqual 'no dump, no spare' '' (Get-SpareText @())
     $w = @(ConvertFrom-WerListing "WERFAULT-LEFT 0`r`nDUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 31548 AppCrash_OUTLOOK.EXE_ab12_cd34_5e6f.Report.wer  `r`nWER-REPORTS 1`r`nnoise WERFILE 1 x.wer`r`n")
     Assert-SelfTestEqual 'WER''s report files are read line by line, name and size, and nothing else is' @('1', 'AppCrash_OUTLOOK.EXE_ab12_cd34_5e6f.Report.wer', '31548') @($w.Count, $w[0].Name, $w[0].Bytes)
     Assert-SelfTestEqual 'a WER file is no dump, and a dump no WER file' @('1', '1') @(@(ConvertFrom-DumpListing "DUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 3 a.Report.wer").Count, @(ConvertFrom-WerListing "DUMP 9 OUTLOOK.EXE.1.dmp`r`nWERFILE 3 a.Report.wer").Count)
@@ -2459,10 +2425,8 @@ STACK      the faulting thread
     $filters = Get-TypeSource (Join-Path $repo 'McpServer\OutlookAI.McpServer.Tests\T2\LiveRunFilters.cs')
     Assert-SelfTestEqual 'LiveRunFilters.Guest leaves out exactly DelegateStore and CachedExchange' $true $filters.Contains('ExchangeOnlyCapabilities { get; } = new[] { DelegateStore, CachedExchange }')
     Assert-SelfTestEqual 'LiveRunFilters.GuestUnindexed adds SearchIndex' $true $filters.Contains('GuestUnindexed { get; } = Guest + "&Requires!=" + SearchIndex')
-    foreach ($name in @('Reset-HubPopulation.ps1')) {
-        $text = [System.IO.File]::ReadAllText((Join-Path $repo "Testbed\guest\$name"))
-        Assert-SelfTestEqual "$name reads the settings where this stages them" $true $text.Contains("`$SettingsPath = '$GuestSettingsPath'")
-    }
+    Assert-SelfTestEqual 'Reset-HubPopulation.ps1 reads the settings where this stages them' $true ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Reset-HubPopulation.ps1'))).Contains("`$SettingsPath = '$GuestSettingsPath'")
+    Assert-SelfTestTrue 'Register-InteractiveTask.ps1 says that a task reached its limit in the words this looks for' ([System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Register-InteractiveTask.ps1')).Contains('No exit.txt after $TimeoutSeconds s') -and $runCode.Contains("`$pastLimit = (`$o -match 'No exit\.txt after \d+ s')"))
     $sdk = [System.IO.File]::ReadAllText((Join-Path $repo 'Testbed\guest\Install-DotnetSdk.ps1'))
     Assert-SelfTestEqual 'Install-DotnetSdk.ps1 builds the source this stages' $true $sdk.Contains("'$GuestRoot\src'")
     Assert-SelfTestEqual 'and takes the installer and the version prefix this names it' $true ($sdk.Contains('[string]   $InstallerPath ') -and $sdk.Contains('[string]   $ExpectedSdkVersionPrefix '))
@@ -3051,15 +3015,8 @@ foreach (`$r in `$roots) {
             }
             $files += $entry
         }
-        $spare = Select-SpareDump $files
-        foreach ($entry in $files) {
-            $entry['sameCrashAs'] = $null
-            if (-not $spare.Contains($entry['name'])) { continue }
-            try { [System.IO.File]::Delete($entry['path']); $entry['path'] = $null; $entry['sameCrashAs'] = $spare[$entry['name']] }
-            catch { Say "$($entry['name']) is another dump of the crash in $($spare[$entry['name']]), and could not be deleted: $($_.Exception.Message)" }
-        }
         $crashDumpState['files'] = $files
-        Say "crash dumps: $($script:dumpsFound.Count) on the guest, $(@($files | Where-Object { $_['fetched'] }).Count) fetched and read, $(@($files | Where-Object { $_['path'] }).Count) kept in dumps\$($facts.Name)\, one a crash"
+        Say "crash dumps: $($script:dumpsFound.Count) on the guest, $(@($files | Where-Object { $_['fetched'] }).Count) fetched to dumps\$($facts.Name)\ and read"
     }
     catch { Say "fetching the crash dumps failed: $($_.Exception.Message)" }
 }
@@ -3641,7 +3598,7 @@ finally {
                     & (Join-Path $PSScriptRoot 'Copy-ToGuest.ps1') -VMName $facts.Name -RepoRoot $CredentialRepoRoot -Path $restSettings -Destination $GuestSettingsPath *>> (Join-Path $runDir 'copy.log')
                     $checkpointActions['settingsStaged'] = $true
                 }
-                catch { Say "staging the settings on $restOn failed: $($_.Exception.Message)" }
+                catch { Say "staging the settings on $($facts.Name) at rest failed: $($_.Exception.Message)" }
             }
             try {
                 Save-VM -Name $facts.Name
@@ -3719,8 +3676,7 @@ $dumpText = 'NOT armed'
 if ($crashDumpState['armed']) { $dumpText = 'armed' }
 $dumpList = @($crashDumpState['files'])
 if ($dumpList.Count -gt 0) {
-    $dumpText += ", $(@($dumpList | Where-Object { $_['fetched'] }).Count) of $($dumpList.Count) fetched: " + (($dumpList | ForEach-Object {
-        if ($_['sameCrashAs']) { "$($_['name']) (the crash in $($_['sameCrashAs']) again: read, not kept)" } else { "dumps\$($facts.Name)\$($_['name']) ($([math]::Round($_['bytes'] / 1MB)) MB)" } }) -join ', ')
+    $dumpText += ", $(@($dumpList | Where-Object { $_['fetched'] }).Count) of $($dumpList.Count) fetched: " + (($dumpList | ForEach-Object { "dumps\$($facts.Name)\$($_['name']) ($([math]::Round($_['bytes'] / 1MB)) MB)" }) -join ', ')
 }
 elseif ($crashDumpState['armed']) { $dumpText += ', none written' }
 $werText = ''
