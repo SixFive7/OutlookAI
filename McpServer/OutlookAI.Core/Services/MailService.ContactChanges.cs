@@ -765,9 +765,11 @@ namespace OutlookAI.Core.Services
             string apart = Those("Not done: ", e => e.Outcome == MutationOutcome.Unchanged)
                 + Those("Not known whether it was done, so look before you do it again: ", e => e.Outcome == MutationOutcome.Unknown)
                 + Those("Done, but look at it: ", e => e.Done && e.Error != null);
-            return (shown, Number(left.Count) + " entries, from entry " + Number(left[0].Entry) + " on, do not fit in this answer. "
-                + (apart.Length == 0 ? "All of them were done." : apart + "The others were done.")
-                + " list_contacts gives every contact as it is now.");
+            string said = left.Count == 1
+                ? "Entry " + Number(left[0].Entry) + " does not fit in this answer. " + (apart.Length == 0 ? "It was done. " : apart)
+                : Number(left.Count) + " entries, from entry " + Number(left[0].Entry) + " on, do not fit in this answer. "
+                    + (apart.Length == 0 ? "All of them were done. " : apart + "The others were done. ");
+            return (shown, said + "list_contacts gives every contact as it is now.");
         }
 
         private static int CharsOf(ContactChangeView view)

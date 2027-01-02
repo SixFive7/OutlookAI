@@ -481,20 +481,21 @@ public sealed class ContactChangeTests : IDisposable
 
     /// <summary>"Not done" invites to do it again, and then it is there twice.</summary>
     [Theory]
-    [InlineData(null, "timeout", " Not known whether it was done, so look before you do it again: 2. The others were done.")]
-    [InlineData("WrittenUnreadable:0x80004005", null, " Done, but look at it: 2. The others were done.")]
-    [InlineData("NotWritten:0x80004005", null, " Not done: 2. The others were done.")]
+    [InlineData(null, null, "It was done.")]
+    [InlineData(null, "timeout", "Not known whether it was done, so look before you do it again: 2.")]
+    [InlineData("WrittenUnreadable:0x80004005", null, "Done, but look at it: 2.")]
+    [InlineData("NotWritten:0x80004005", null, "Not done: 2.")]
     public void AnEntryThatDoesNotFit_IsNamedByWhatBecameOfIt(string? error, string? exception, string said)
     {
         // The first answer says what Outlook made of long notes, and takes all the room there is.
         string notes = new string('n', MailService.ContactAnswerChars / 2);
         _contacts.OnSave = values => values["Body"] = "N" + notes.Substring(1);
-        _contacts.Fails = (member, nth) => member == Creating && nth == 2 ? new(error, Exception(exception), AfterTheWork: true) : null;
+        _contacts.Fails = (member, nth) => member == Creating && nth == 2 && (error ?? exception) != null ? new(error, Exception(exception), AfterTheWork: true) : null;
         ContactChangeRequest first = Create("Ana Example");
         first.Fields = Fields(("FullName", "Ana Example"), ("Body", notes));
         ContactChangesOutcome done = Change(first, Create("Bo Example"));
         Assert.Equal(1, Assert.Single(done.Entries).Entry);
-        Assert.Contains(said, done.LeftOut, StringComparison.Ordinal);
+        Assert.Equal("Entry 2 does not fit in this answer. " + said + " list_contacts gives every contact as it is now.", done.LeftOut);
     }
 
     [Fact]
