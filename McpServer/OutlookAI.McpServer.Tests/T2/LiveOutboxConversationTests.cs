@@ -60,6 +60,16 @@ public sealed class LiveOutboxConversationTests
             ComMailBrief waiting = WaitUntilItWaits(subject, sentUtc, before);
             entryId = waiting.EntryId;
 
+            // Asked by its own id, or for its folder by that one's, the product does not open it: no conversation, and a row of the list.
+            OutlookComSession session = _fixture.VerifySession;
+            Assert.True(session.TryGetConversationItems(waiting.EntryId, waiting.StoreId, maxItems: 10, out string? why) == null, "the product opened the waiting mail");
+            Assert.Equal(ComErrorTokens.WaitsInOutbox, why);
+            ComSweepResult ofTheFolder = session.SweepFoldersNewerThan(
+                sentUtc.AddMinutes(-LiveInboxArrival.WindowLeadMinutes), perFolderCap: 100, includeBodies: false, onlyStore: null, folderEntryId: waiting.FolderEntryId);
+            Assert.Equal(
+                OutlookComSession.WholeSweptFolderKind,
+                ofTheFolder.Items.FirstOrDefault(m => string.Equals(m.EntryId, waiting.EntryId, StringComparison.OrdinalIgnoreCase))?.FolderKind);
+
             IReadOnlyList<string> refused = ColumnsRefused(Hub, subject);
             (string? ConversationId, string? Text)? itself = LiveOutlookTestMailer.OpenInTheOutbox(Hub, subject);
             _output.WriteLine(
