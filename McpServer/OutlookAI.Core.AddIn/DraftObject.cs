@@ -148,22 +148,24 @@ namespace OutlookAI.Core.AddIn
         public static IReadOnlyDictionary<DraftObjectKind, int> Missing(
             IReadOnlyList<DraftObject> before, IReadOnlyList<DraftObject> after)
         {
+            List<DraftObject> gone = before.ToList();
             List<DraftObject> left = after.ToList();
-            bool IsLeft(Predicate<DraftObject> same)
+            void Pair(Func<DraftObject, DraftObject, bool> same) => gone = gone.Where(was =>
             {
-                int at = left.FindIndex(same);
+                int at = left.FindIndex(now => same(was, now));
                 if (at >= 0)
                 {
                     left.RemoveAt(at);
                 }
 
-                return at >= 0;
-            }
+                return at < 0;
+            }).ToList();
 
-            List<DraftObject> gone = before.Where(o => !IsLeft(f => f.Kind == o.Kind)).ToList();
-            return gone
-                .Where(o => !IsLeft(f => f.Floats && o.Floats && (f.Kind == DraftObjectKind.Drawing || o.Kind == DraftObjectKind.Drawing)))
-                .GroupBy(o => o.Kind).ToDictionary(k => k.Key, k => k.Count());
+            // The surest pairs first, so that a picture in the text does not take the place of one that floats.
+            Pair((was, now) => was.Kind == now.Kind && was.Floats == now.Floats);
+            Pair((was, now) => was.Floats && now.Floats && (was.Kind == DraftObjectKind.Drawing || now.Kind == DraftObjectKind.Drawing));
+            Pair((was, now) => was.Kind == now.Kind);
+            return gone.GroupBy(o => o.Kind).ToDictionary(kind => kind.Key, kind => kind.Count());
         }
 
         /// <summary>"1 picture and 2 tables", for a sentence a person reads.</summary>

@@ -244,17 +244,21 @@ public sealed class DraftWriteTests
     }
 
     /// <summary>In an unseen document Word can refuse to say what floats there and say it at a later look. It is there as it was.</summary>
-    [Fact]
-    public void AFloatingPicture_ThatWordNamesOnlyAfterTheWrite_StaysInTheDraft()
+    [Theory]
+    [InlineData("{F 320x200}One|Two|")]
+    [InlineData("{F 320x200}One|{P}|Two|")]
+    [InlineData("{P}|One|{F 320x200}Two|")]
+    public void AFloatingPicture_ThatWordNamesOnlyAfterTheWrite_StaysInTheDraft(string held)
     {
-        FakeWordDocument document = FakeWordDocument.Draft("{F 320x200}One|Two|");
+        FakeWordDocument document = FakeWordDocument.Draft(held);
         document.IsUnseen = true;
         document.SaysWhatFloatsAfter = 1;
 
         (bool inserted, string? error, DraftWriteReport report) = Write(document, "New");
 
         Assert.True(inserted, error);
-        Assert.Equal("[[picture:1 320x200]]", Assert.Single(report.Kept));
+        Assert.Equal(held.Count(c => c == '{'), report.Kept.Count);
+        Assert.Contains(report.Kept, name => name.EndsWith(" 320x200]]", StringComparison.Ordinal) && name.StartsWith("[[picture:", StringComparison.Ordinal));
     }
 
     /// <summary>
