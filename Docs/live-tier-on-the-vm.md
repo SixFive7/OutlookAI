@@ -948,8 +948,8 @@ and the line says NOT READ.
 * **A folder's table gives a short id of 24 bytes for an item, and the item itself a long one of 70.** Compare long ids with
   long ids.
 * **`Delete()` on the object that `Move` returns leaves the item in Deleted Items.** Open the item afresh from that folder
-  and delete that one: it goes at once. `LiveOutlookTestMailer.PurgeFromDeletedItems` does so and reads back;
-  `T2/LiveDeletedItemsPurgeTests` proves it on every whole run.
+  and delete that one: it goes at once. The sweep of a live run does so (`LiveOutlookTestMailer.PurgeLedgerItem`) and then
+  looks whether the item still opens.
 * **Never ask Outlook's own store object for all its properties.** `IMAPIProp::GetProps` without a list, from another
   process, on what `Store.MAPIOBJECT` gives, ended `OUTLOOK.EXE` each time (a null read, called from `OLMAPI32.DLL`; the
   caller gets `0x800706BE`). A MAPI session of the process's own answers the same question in a tenth of a second. Nothing

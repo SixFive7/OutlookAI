@@ -88,7 +88,7 @@ public static partial class LiveOutlookTestMailer
         {
             string storeId = (string)((dynamic)store).StoreID;
             string? deletedItemsId = null;
-            if (ResolveWithoutCreating(ns, store, PinnedItem.DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
+            if (ResolveWithoutCreating(ns, store, DeletedItemsFolderId, out deletedItems, out bool exchangeStore)
                 == OutlookComSession.DefaultFolderResolution.Resolved)
             {
                 deletedItemsId = TryRead<string>(() => (string?)((dynamic)deletedItems!).EntryID);
@@ -191,6 +191,13 @@ public static partial class LiveOutlookTestMailer
             Release(parent);
             Release(item);
         }
+    }
+
+    /// <summary>Whether two EntryIDs are the same; the letter case of the hex does not count.</summary>
+    private static bool SameEntryId(string? left, string? right)
+    {
+        return !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
+            && string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

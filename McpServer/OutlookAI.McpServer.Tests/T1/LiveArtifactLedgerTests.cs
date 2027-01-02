@@ -289,7 +289,7 @@ public sealed class LiveArtifactLedgerTests
                 helper + " takes an item by its EntryID and records it nowhere");
         }
 
-        foreach (string helper in new[] { "DeleteItemByEntryId", "MoveTaggedItemToDeletedItems", "AppendToDraftBody", "SetDraftHtmlBody", "LabelTaggedMail", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "WorkInOpenDraft", "WorkOnOpenDraftItem", "SaveOpenDraft", "FileTaggedItemInNewTestFolder" })
+        foreach (string helper in new[] { "DeleteItemByEntryId", "AppendToDraftBody", "SetDraftHtmlBody", "LabelTaggedMail", "ReadSignatureEngine", "ReadFormFacts", "ReadDraftLookThrough", "ReadOpenDraft", "CloseOpenDraftDiscarding", "WorkInOpenDraft", "WorkOnOpenDraftItem", "SaveOpenDraft", "FileTaggedItemInNewTestFolder" })
         {
             string body = SourceText.CodeOnly(MailerBody(lines, helper));
             int record = body.IndexOf("LiveArtifactLedger.Record(", StringComparison.Ordinal);
@@ -382,7 +382,6 @@ public sealed class LiveArtifactLedgerTests
     {
         string[] lines = SourceText.Lines(SourceText.LiveSource("LiveOutlookTestMailer"));
 
-        Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(MoveTaggedItemToDeletedItems));", MailerBody(lines, "MoveTaggedItemToDeletedItems"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, movedEntryId, uniqueMarker, nameof(FileTaggedItemInNewTestFolder));", MailerBody(lines, "FileTaggedItemInNewTestFolder"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, entryId, LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithAttachments));", MailerBody(lines, "SaveTaggedDraftWithAttachments"), StringComparison.Ordinal);
         Assert.Contains("LiveArtifactLedger.Record(storeDisplayName, entryId, uniqueMarker ?? LedgerMarkerOf(subject), nameof(SaveTaggedDraftWithNamedAttachments));", MailerBody(lines, "SaveTaggedDraftWithNamedAttachments"), StringComparison.Ordinal);
