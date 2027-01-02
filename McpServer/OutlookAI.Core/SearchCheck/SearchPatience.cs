@@ -37,10 +37,10 @@ namespace OutlookAI.Core.SearchCheck
 
     /// <summary>
     /// How long one search goes on waiting for what comes by itself, so that no answer asks the caller to come back for that. Each thing
-    /// has the time it is known to take: a look at a folder until it is done, a mail that is read again <see cref="MailsReadAgain.Time"/>, and
-    /// what Windows Search has to hear of <see cref="DifferenceWatch.AnnouncementTime"/>. After each pause the whole search is done anew, so
-    /// that an answer stands for the moment it is given. Every one of these ends, whatever takes turns with what: a mailbox in which something
-    /// comes and goes all day does not keep a search. For one search; the caller does the waiting.
+    /// has the time it is known to take: a look at a folder until it is done, as long as it gets on, a mail that is read again
+    /// <see cref="MailsReadAgain.Time"/>, and what Windows Search has to hear of <see cref="DifferenceWatch.AnnouncementTime"/>. After each pause
+    /// the whole search is done anew, so that an answer stands for the moment it is given. Every one of these ends, whatever takes turns with
+    /// what: a mailbox in which something comes and goes all day does not keep a search. For one search; the caller does the waiting.
     /// </summary>
     internal sealed class SearchPatience
     {
@@ -69,6 +69,12 @@ namespace OutlookAI.Core.SearchCheck
         /// </summary>
         private static readonly TimeSpan ReadingsAgain = TimeSpan.FromTicks(2 * MailsReadAgain.Time.Ticks);
 
+        /// <summary>
+        /// So long a look may stand aside for other callers without a step between: the longest that one is said to take. Calls that follow each
+        /// other without a gap would keep the search waiting for ever.
+        /// </summary>
+        private static readonly TimeSpan LookWithoutAStep = TimeSpan.FromSeconds(FolderLooker.MostSeconds);
+
         private readonly Dictionary<string, HashSet<int>> _looks = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
@@ -78,6 +84,8 @@ namespace OutlookAI.Core.SearchCheck
         private DateTime? _readAgainUntil;
         private DateTime? _takingInSince;
         private long _toTakeInAtFirst;
+        private int? _heldAtStep;
+        private DateTime _heldSince;
 
         /// <summary>
         /// After a look that began at <paramref name="beganUtc"/> and has <paramref name="waits"/>: how long to wait before the next one. It waits
@@ -94,6 +102,13 @@ namespace OutlookAI.Core.SearchCheck
                 }
 
                 taken.Add(look.Number);
+            }
+
+            int? heldAtStep = waits.Max(w => w.Look?.HeldAtStep);
+            if (heldAtStep != _heldAtStep)
+            {
+                _heldAtStep = heldAtStep;
+                _heldSince = nowUtc;
             }
 
             // Where only a look or a reading is waited for, what changes after that has its time anew.
@@ -135,7 +150,7 @@ namespace OutlookAI.Core.SearchCheck
 
             if (wait.Look != null)
             {
-                return TimeSpan.FromSeconds(wait.Look.Seconds);
+                return _heldAtStep != null && nowUtc - _heldSince >= LookWithoutAStep ? TimeSpan.Zero : TimeSpan.FromSeconds(wait.Look.Seconds);
             }
 
             _readAgainUntil ??= nowUtc + ReadingsAgain;

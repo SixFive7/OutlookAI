@@ -863,7 +863,7 @@ After each pause it does all five steps again, so that its answer stands for tha
 | a change Windows Search has not heard of yet, an index that is changing, new mail that only the index can judge | 40 seconds (`DifferenceWatch.AnnouncementTime`) |
 | up to 50 mails that Windows Search is taking in | the same 40 seconds, not 40 more. Of more than 50 the first pause shows the pace; when the rest will not make it, the search refuses |
 | a mail that is read again (below) | 130 seconds (`MailsReadAgain.Time`), for two such readings |
-| a look at a large folder (below) | until it is done, twice. A third counts as a change |
+| a look at a large folder (below) | until it is done, twice. A third counts as a change. When other calls keep it from a single step for 300 seconds (`FolderLooker.MostSeconds`), the search refuses and the look goes on |
 
 - **It refuses at once** when one mailbox of the search needs more than this: a repair, a person or hours.
 - **A pause is as long as the look before it took, and at least 5 seconds**, so that Outlook, which serves one caller

@@ -565,6 +565,40 @@ public sealed class FolderLookTests
         Assert.Equal(new[] { "first step", "second step" }, done);
     }
 
+    /// <summary>A look says at which step it stands aside, also of one that is behind it, so that a search can tell whether it gets on.</summary>
+    [Fact]
+    public void ALookThatStandsAside_SaysAtWhichStep_AndOneAtWorkSaysNothing()
+    {
+        using FolderLooker looker = new();
+        using ManualResetEventSlim atWork = new();
+        using ManualResetEventSlim goesOn = new();
+        bool StandsAsideAt(int step) => SpinWait.SpinUntil(() => looker.HeldAtStep == step, TimeSpan.FromSeconds(30));
+        LookUnderWay Ask(string folder) => looker.Ask(folder, 100, beforeStep =>
+        {
+            beforeStep();
+            atWork.Set();
+            goesOn.Wait(TimeSpan.FromSeconds(30));
+            beforeStep();
+        });
+
+        IDisposable caller = looker.StandAside();
+        Ask("folder");
+        Assert.True(StandsAsideAt(0));
+        Assert.Equal((0, 0), (Ask("folder").HeldAtStep, Ask("the next").HeldAtStep));
+
+        caller.Dispose();
+        Assert.True(atWork.Wait(TimeSpan.FromSeconds(30)));
+        using (looker.StandAside())
+        {
+            Assert.Null(Ask("folder").HeldAtStep);
+            goesOn.Set();
+            Assert.True(StandsAsideAt(1));
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => looker.Done == 2, TimeSpan.FromSeconds(30)));
+        Assert.Null(looker.HeldAtStep);
+    }
+
     /// <summary>A search that waits for a look does not count as one that waits for its answer. It counts again when it goes on.</summary>
     [Fact]
     public void ASearchThatWaits_LetsTheLookGoOn_AndIsWokenByItsEnd()

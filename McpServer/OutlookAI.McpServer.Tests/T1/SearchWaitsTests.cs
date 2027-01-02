@@ -175,6 +175,35 @@ public sealed class SearchWaitsTests
         Assert.Equal(DifferenceWatch.AnnouncementTime.TotalSeconds + FolderLooker.FewestSeconds, world.Pauses.Sum());
     }
 
+    /// <summary>
+    /// While another call of this server is at work no step of a look begins. When such calls follow each other without a gap the search refuses in the end,
+    /// and the look goes on once they have ended.
+    /// </summary>
+    [Fact]
+    public void ALargeFolderThatIsNotLookedAt_BecauseOtherCallsNeverStop_IsNotWaitedForWithoutEnd()
+    {
+        SearchWorld world = OneDataFile(out Folder inbox);
+        world.PutIndexed(inbox, "invoice that is there", Noon.AddDays(-2));
+        world.Leftover(inbox, "invoice that is gone");
+        using MailService service = world.Service();
+        service.MostMailsLookedAt = 5;
+        world.DuringAPause = () =>
+        {
+            Assert.InRange(world.Pauses.Count, 1, 100);
+            Assert.True(world.Pauses.Sum() < DifferenceWatch.AnnouncementTime.TotalSeconds + 1
+                || SpinWait.SpinUntil(() => service.Looker.HeldAtStep == 0, TimeSpan.FromSeconds(30)));
+        };
+
+        using (service.SomebodyWaits())
+        {
+            Assert.Equal("beingLookedAt", Refused(service).Refusal.Reason);
+            Assert.Equal((0, 0), (service.Looker.Done, world.Times("mails")));
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => service.Looker.Done == 1, TimeSpan.FromSeconds(30)));
+        Assert.Equal(new[] { "invoice that is there" }, Subjects(service.Search(Request())));
+    }
+
     // ================================================================ work of Windows Search
 
     [Fact]

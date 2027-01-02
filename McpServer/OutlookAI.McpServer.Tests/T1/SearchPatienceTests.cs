@@ -22,7 +22,8 @@ public sealed class SearchPatienceTests
 
     private double? After(double seconds, params SearchWait[] waits) => After(seconds, 0, waits);
 
-    private static SearchWait Look(int number, int seconds, string folder = "the Inbox") => SearchWait.ForLook(new LookUnderWay(folder, number, seconds));
+    private static SearchWait Look(int number, int seconds, string folder = "the Inbox", int? heldAtStep = null) =>
+        SearchWait.ForLook(new LookUnderWay(folder, number, seconds, heldAtStep));
 
     [Fact]
     public void AChange_HasTheTimeAChangeTakes_FromWhenItWasFirstWaitedFor()
@@ -84,6 +85,24 @@ public sealed class SearchPatienceTests
         Assert.Equal(10, After(500, Look(2, 10)));
         Assert.Equal(5, After(520, Look(3, 300)));
         Assert.Null(After(560, Look(4, 300)));
+    }
+
+    /// <summary>
+    /// A look stands aside for every other call, so calls that follow each other without a gap would keep it from its first step for ever. Each step it
+    /// takes gives it its time anew, and so does one that is at work, however long that takes.
+    /// </summary>
+    [Fact]
+    public void ALookThatGetsNoTurn_IsWaitedForAsLongAsTheLongestTakes()
+    {
+        Assert.Equal(10, After(0, Look(1, 10, heldAtStep: 0)));
+        Assert.Equal(10, After(290, Look(1, 10, heldAtStep: 0)));
+        Assert.Equal(10, After(300, Look(1, 10, heldAtStep: 1)));
+        Assert.Equal(10, After(599, Look(1, 10, heldAtStep: 1)));
+        Assert.Equal(10, After(600, Look(1, 10)));
+        Assert.Equal(10, After(2_000, Look(1, 10)));
+        Assert.Equal(10, After(2_010, Look(1, 10, heldAtStep: 2)));
+        Assert.Equal(10, After(2_309, Look(1, 10, heldAtStep: 2)));
+        Assert.Null(After(2_310, Look(1, 10, heldAtStep: 2)));
     }
 
     /// <summary>Each folder by itself: a mailbox can have several large ones.</summary>

@@ -14,11 +14,12 @@ namespace OutlookAI.Core.SearchCheck
     /// <summary>A look at one folder beside the searches, under way or waiting for its turn.</summary>
     internal sealed class LookUnderWay
     {
-        internal LookUnderWay(string folder, int number, int seconds)
+        internal LookUnderWay(string folder, int number, int seconds, int? heldAtStep = null)
         {
             Folder = folder;
             Number = number;
             Seconds = seconds;
+            HeldAtStep = heldAtStep;
         }
 
         internal string Folder { get; }
@@ -28,6 +29,9 @@ namespace OutlookAI.Core.SearchCheck
 
         /// <summary>In how many seconds it is done, as far as is known.</summary>
         internal int Seconds { get; }
+
+        /// <summary>See <see cref="FolderLooker.HeldAtStep"/>.</summary>
+        internal int? HeldAtStep { get; }
     }
 
     /// <summary>
@@ -54,6 +58,8 @@ namespace OutlookAI.Core.SearchCheck
         private Job? _running;
         private bool _working;
         private bool _disposed;
+        private bool _standsAside;
+        private int _steps;
         private int _begun;
         private int _done;
 
@@ -89,6 +95,21 @@ namespace OutlookAI.Core.SearchCheck
                 lock (_lock)
                 {
                     return _done;
+                }
+            }
+        }
+
+        /// <summary>
+        /// How many steps were taken when the look under way began to stand aside for a caller; null while none does. The same number twice says
+        /// that no look got on between the two.
+        /// </summary>
+        internal int? HeldAtStep
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _standsAside ? _steps : (int?)null;
                 }
             }
         }
@@ -165,7 +186,7 @@ namespace OutlookAI.Core.SearchCheck
                 double before = _waiting.TakeWhile(j => job != _running && j != job).Sum(j => SecondsFor(j.Mails));
                 double running = _running == null ? 0 : Math.Max(0, SecondsFor(_running.Mails) - (MonotonicClock.UtcNow - _running.StartedUtc).TotalSeconds);
                 double seconds = Math.Min(MostSeconds, Math.Max(FewestSeconds, before + running + (job == _running ? 0 : SecondsFor(job.Mails))));
-                return new LookUnderWay(folder, job.Number, (int)Math.Ceiling(seconds));
+                return new LookUnderWay(folder, job.Number, (int)Math.Ceiling(seconds), HeldAtStep);
             }
         }
 
@@ -243,13 +264,17 @@ namespace OutlookAI.Core.SearchCheck
             {
                 while (_callers.Count > 0 && !_disposed)
                 {
+                    _standsAside = true;
                     Monitor.Wait(_lock);
                 }
 
+                _standsAside = false;
                 if (_disposed)
                 {
                     throw new OperationCanceledException("The mail server is closing.");
                 }
+
+                _steps++;
             }
         }
 
