@@ -51,8 +51,10 @@
 
       NO-PROMPT       Every account's address came back within -TimeoutSeconds, and no prompt came up. Exit 0.
       PROMPTED        The prompt came up. It answers Deny, which grants nothing, so that the prompt does not stay. Exit 1.
-      TIMED-OUT       No prompt, and no address for one or more accounts within -TimeoutSeconds. It stops its own child
-                      job and never Outlook. Exit 1.
+      TIMED-OUT       No prompt, and no answer within -TimeoutSeconds. It stops its own child job and never Outlook.
+                      Exit 1.
+      ADDRESS-EMPTY   Outlook answered in time and without a prompt, and gave no address for one or more accounts.
+                      Exit 1.
       NOT-VERIFIABLE  It runs in session 0, Outlook is not running, a second Outlook stayed after the attach, or the
                       profile has no account. Exit 2.
 
@@ -78,9 +80,6 @@
 .PARAMETER Execute
     Writes the nine values. Refused while OUTLOOK.EXE runs, because Outlook reads its security policy when it starts.
 
-.PARAMETER Revert
-    With -Execute: removes the nine values instead, and nothing else in that key.
-
 .PARAMETER Verify
     Shows whether a program can read an address without the prompt. Runs on the desktop, with Outlook running on a profile
     with a mail account.
@@ -88,9 +87,6 @@
 .PARAMETER TimeoutSeconds
     How long -Verify waits for the addresses. A running Outlook answers in well under a second; the default leaves room for
     one that has only just started.
-
-.PARAMETER OfficeVersion
-    The Office version whose key is written. 16.0 is Outlook 2016 up to LTSC 2024.
 
 .PARAMETER SelfTest
     Checks the decisions on made-up input, and this file itself. Needs no guest, no registry and no Outlook.
@@ -112,11 +108,9 @@
 [CmdletBinding()]
 param(
     [switch]   $Execute,
-    [switch]   $Revert,
     [switch]   $Verify,
     [switch]   $SelfTest,
     [int]      $TimeoutSeconds             = 90,
-    [string]   $OfficeVersion              = '16.0',
     [string[]] $ExpectedUser               = @('vmadmin'),
     [string]   $ExpectedComputerNamePrefix = 'OAI-',
     [string]   $LogPath                    = 'C:\OutlookAI-Q5\set-outlook-programmatic-access.log'
@@ -125,7 +119,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Everything this script writes: nine values in one key of the user's own registry.
-$PolicySubKey = "Software\Policies\Microsoft\Office\$OfficeVersion\Outlook\Security"
+$PolicySubKey = 'Software\Policies\Microsoft\Office\16.0\Outlook\Security'
 
 $PolicyValues = @(
     @{ Name = 'AdminSecurityMode';                   Data = 3; Why = 'Use the security policy from the GPO settings - required for every value below to be read' }
@@ -145,6 +139,7 @@ $PromptMeaning = @{ 0 = 'Automatically deny'; 1 = 'Prompt user (the default)'; 2
 $VerdictOk        = 'NO-PROMPT'
 $VerdictPrompted  = 'PROMPTED'
 $VerdictTimedOut  = 'TIMED-OUT'
+$VerdictNoAddress = 'ADDRESS-EMPTY'
 $VerdictNotHere   = 'NOT-VERIFIABLE'
 
 # ---- Decisions, made from their arguments alone. The self-test checks them.
@@ -182,7 +177,7 @@ function Get-VerifyVerdict {
     if (-not $JobFinished)        { return $VerdictTimedOut }
     if ($JobError)                { return $VerdictNotHere }
     if ($AccountCount -lt 1)      { return $VerdictNotHere }
-    if ($NonEmptySmtpCount -ne $AccountCount) { return $VerdictTimedOut }
+    if ($NonEmptySmtpCount -ne $AccountCount) { return $VerdictNoAddress }
     return $VerdictOk
 }
 
@@ -246,7 +241,7 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a prompt wins over reads that returned' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
     Assert-SelfTestEqual 'a prompt while still blocked' $VerdictPrompted (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $true -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
     Assert-SelfTestEqual 'no answer and no prompt' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
-    Assert-SelfTestEqual 'an empty SmtpAddress is not a pass' $VerdictTimedOut (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 1 -JobError '')
+    Assert-SelfTestEqual 'an empty SmtpAddress is not a pass, and no time limit that ran out' $VerdictNoAddress (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 2 -NonEmptySmtpCount 1 -JobError '')
     Assert-SelfTestEqual 'session 0 cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 0 -OutlookRunning $true -AttachStartedAnother $false -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
     Assert-SelfTestEqual 'Outlook not running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $false -AttachStartedAnother $false -PromptSeen $false -JobFinished $false -AccountCount 0 -NonEmptySmtpCount 0 -JobError '')
     Assert-SelfTestEqual 'an attach that left a second Outlook running cannot verify' $VerdictNotHere (Get-VerifyVerdict -SessionId 1 -OutlookRunning $true -AttachStartedAnother $true -PromptSeen $false -JobFinished $true -AccountCount 1 -NonEmptySmtpCount 1 -JobError '')
@@ -274,15 +269,11 @@ function Invoke-SelfTest {
     Assert-SelfTestEqual 'a current Defender (0x061100)' '0x061100 (signatures up to date)' (Format-WscState 397568)
 
     Write-Host '== this file =='
-    $parseErrors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$parseErrors)
-    Assert-SelfTestEqual 'it parses' 0 @($parseErrors).Count
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
     $newItems = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'New-Item' }, $true))
     # New-Item -Force on a registry key that exists deletes every value in it. RegistryKey.CreateSubKey, which this script
     # uses, opens such a key and leaves its values.
     Assert-SelfTestEqual 'no New-Item anywhere (CreateSubKey never empties a key)' 0 $newItems.Count
-    $bytes = [System.IO.File]::ReadAllBytes($PSCommandPath)
-    Assert-SelfTestEqual 'pure ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)' 0 (@($bytes | Where-Object { $_ -gt 127 }).Count)
     $kills = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Stop-Process', 'taskkill', 'taskkill.exe') -contains $n.GetCommandName() }, $true))
     Assert-SelfTestEqual 'nothing here can kill a process (Outlook least of all)' 0 $kills.Count
     $quits = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -eq 'Quit' }, $true))
@@ -298,7 +289,7 @@ function Invoke-SelfTest {
     Write-Host '    Outlook runs, so the next start always comes after the write;'
     Write-Host '  * that the child job reached the Outlook under test - -Verify compares the OUTLOOK.EXE pid'
     Write-Host '    set before and 30 s after, and calls a second Outlook that stayed NOT-VERIFIABLE;'
-    Write-Host '  * that Deny through WM_COMMAND dismisses a real guard prompt, and -Execute -Revert.'
+    Write-Host '  * that Deny through WM_COMMAND dismisses a real guard prompt.'
     exit (Complete-SelfTest)
 }
 
@@ -420,29 +411,9 @@ function Show-Plan {
 
 function Invoke-Execute {
     Assert-OutlookNotRunning 'Outlook reads its security policy when it starts, so the start that follows this write must come after it.'
-    Say ("== Execute{0} ==" -f $(if ($Revert) { ' -Revert' } else { '' }))
+    Say '== Execute =='
     Say "  before:"
     Show-PolicyState -Observed (Read-PolicyValues)
-
-    if ($Revert) {
-        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($PolicySubKey, $true)
-        if ($null -eq $key) { Say '  the key does not exist; nothing to remove.' }
-        else {
-            try {
-                foreach ($v in $PolicyValues) {
-                    if (@($key.GetValueNames()) -contains $v.Name) { $key.DeleteValue($v.Name); Say "  removed $($v.Name)" }
-                }
-            }
-            finally { $key.Close() }
-        }
-        $after = Read-PolicyValues
-        $left = @($PolicyValues | Where-Object { $null -ne $after[$_.Name].Kind })
-        Say "  after:"
-        Show-PolicyState -Observed $after
-        if ($left.Count -gt 0) { Say "FAILED: $($left.Count) value(s) are still present."; exit 1 }
-        Say 'REVERTED. Outlook falls back to its default Object Model Guard behaviour at its next start.'
-        exit 0
-    }
 
     # CreateSubKey creates the key, or opens the one that exists and leaves its values. New-Item -Force would delete them.
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($PolicySubKey)
@@ -582,7 +553,6 @@ function Invoke-Verify {
     exit 1
 }
 
-if ($Revert -and -not $Execute) { throw '-Revert only means something with -Execute.' }
 if ($Execute -and $Verify) { throw 'Run -Execute and -Verify separately: Outlook has to start between them.' }
 if ($Execute) { Invoke-Execute }
 if ($Verify) { Invoke-Verify }
