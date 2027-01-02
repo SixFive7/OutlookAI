@@ -66,7 +66,7 @@ public sealed class UnreadRecipientsTests
             out bool complete);
 
         Assert.False(complete);
-        Assert.Equal(new[] { "ann@example.com", "cor@example.com" }, recipients.Select(r => r.Address));
+        Assert.Equal(new[] { ("to", "ann@example.com"), ("unknown", "cor@example.com") }, recipients.Select(r => (r.Kind, r.Address!)));
     }
 
     [Fact]

@@ -10,6 +10,7 @@ namespace OutlookAI.Core.Services
     /// <summary>One recipient in an answer.</summary>
     public sealed class RecipientView
     {
+        /// <summary>"to", "cc" or "bcc"; "unknown" when Outlook did not say which.</summary>
         public string Kind { get; set; } = "to";
 
         public string? Name { get; set; }

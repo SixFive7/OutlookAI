@@ -20,8 +20,8 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// The recipients of <paramref name="item"/>, in Outlook's order, and whether they are all of them. A recipient whose type
-        /// cannot be read counts as "to" and as not read, because it can be a blind copy; one whose SMTP address cannot be read keeps
-        /// its <c>Address</c>; one Outlook refuses is left out.
+        /// cannot be read is given as "unknown", because it can be a blind copy, and counts as not read; one whose SMTP address
+        /// cannot be read keeps its <c>Address</c>; one Outlook refuses is left out.
         /// </summary>
         /// <param name="complete">
         /// Whether Outlook gave its count and, for each one it counted, its type and a name or an address. An item that is
@@ -111,7 +111,7 @@ namespace OutlookAI.Core.AddIn
         {
             dynamic r = recipient;
             typeKnown = ComObjects.TryRead(() => (int)r.Type, out int type);
-            string kind = type == 2 ? "cc" : type == 3 ? "bcc" : "to";
+            string kind = !typeKnown ? "unknown" : type == 2 ? "cc" : type == 3 ? "bcc" : "to";
             string? name = ComObjects.TryGetString(() => (string?)r.Name);
             string? address = AddressOf(recipient, out addressKnown);
             return new ComRecipientInfo(kind, name, address);
@@ -158,7 +158,7 @@ namespace OutlookAI.Core.AddIn
             Address = address;
         }
 
-        /// <summary>"to", "cc" or "bcc".</summary>
+        /// <summary>"to", "cc" or "bcc"; "unknown" when Outlook did not say, because it can be a blind copy.</summary>
         public string Kind { get; }
 
         public string? Name { get; }
