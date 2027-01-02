@@ -25,8 +25,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// In OutlookAI Settings every entry of a list is stored at once, so scrolling a page past a closed list chose something
-        /// nobody clicked. An open list scrolls itself, and so does a box that holds more than it shows.
+        /// In OutlookAI Settings every entry of a list is stored at once, so scrolling a page past a closed list would choose
+        /// something nobody clicked. An open list scrolls itself, and so does a box that holds more than it shows.
         /// </summary>
         private static void OnWheel(object sender, MouseEventArgs e)
         {

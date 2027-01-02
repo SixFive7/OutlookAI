@@ -16,6 +16,7 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.TaskPane
 {
+    /// <summary>The AI Assistant beside a mail that is being written: it writes and edits the text through Claude Code, and picks the signature.</summary>
     public partial class AITaskPane : UserControl
     {
         /// <summary>Clicks on the version line, within <see cref="DebugClickWindowSeconds"/>, that turn debug mode on.</summary>
@@ -30,10 +31,7 @@ namespace OutlookAI.TaskPane
         /// <summary>How much of a draft, or of a model result, the debug log records.</summary>
         private const int DebugTextExcerptChars = 300;
 
-        /// <summary>
-        /// How much of an unusable model answer is quoted back at the user. Short, because this
-        /// one goes on the status line rather than into a log.
-        /// </summary>
+        /// <summary>How much of an unusable answer the status line quotes.</summary>
         private const int AnswerExcerptChars = 60;
 
         /// <summary>
@@ -93,11 +91,7 @@ namespace OutlookAI.TaskPane
         private ToolTip _toolTip;
         private bool _disposed;
 
-        /// <summary>
-        /// The one font every quick button shares. Owned by the pane, not by the buttons: the
-        /// button set is rebuilt whenever the user edits it, and a font per button would leak one
-        /// handle per button per rebuild for the life of the process.
-        /// </summary>
+        /// <summary>The font all quick buttons share: with one each, every new set of buttons would leak as many handles.</summary>
         private Font _quickButtonFont;
 
         /// <summary>
@@ -117,22 +111,19 @@ namespace OutlookAI.TaskPane
         private DraftSession _session;
 
         /// <summary>
-        /// The title the mail in this window opened with and those Claude gave it since, which tell a title the person
-        /// typed from both (question 285).
+        /// The title the mail in this window opened with and those Claude gave it since, which tell a title the person typed from
+        /// both.
         /// </summary>
         private DraftTitleMemory _title;
         private bool _freshDraft;
         private bool _isProcessing;
 
-        // D38: "Select the best signature" needs at least one installed signature.
+        // "Select the best signature" is off without one.
         private bool _signaturesAvailable;
 
         /// <summary>
-        /// The signature region's text when this pane last put a signature in, and that signature's
-        /// name: a region that reads otherwise now was changed by a person, and stays (Q162 (b)), and
-        /// that very signature is not put in over itself. Null until the pane has put one in this mail.
-        /// Nothing is read as the compose window opens (Q225): until the pane acts, the mail is the
-        /// person's alone.
+        /// What the signature region held when this pane last put a signature in, and that signature's name. A region that reads
+        /// otherwise now was changed by the person, and stays. Null until the pane has put one in this mail.
         /// </summary>
         private string _signatureRegionWhenPut;
         private string _signatureNamePut;
@@ -140,29 +131,16 @@ namespace OutlookAI.TaskPane
         /// <summary>One automatic choice at a time.</summary>
         private bool _autoSignatureBusy;
 
-        // Debug: DebugClicksRequired clicks within DebugClickWindowSeconds to enable
         private bool _debug;
         private int _debugClickCount;
 
-        /// <summary>
-        /// How long the current run of clicks has been going. A <see cref="Stopwatch"/> and not
-        /// a pair of <c>DateTime.Now</c> readings, because this is a DURATION: wall clock jumps
-        /// at a DST boundary, an NTP correction or a manual clock change, and subtracting two
-        /// readings across one of those makes the three-second window either enormous or
-        /// negative. Cosmetic here - it is an easter egg - but it is the same defect as the
-        /// update line's, and there is no reason to keep one instance of it.
-        /// </summary>
+        /// <summary>How long the current run of clicks has been going.</summary>
         private readonly Stopwatch _debugClickWindow = new Stopwatch();
 
         private readonly StringBuilder _debugLog = new StringBuilder();
         private bool _lastStatusError;
 
-        /// <summary>
-        /// Set between "check for updates" being clicked and that check completing. Held apart
-        /// from <see cref="UpdateService.IsChecking"/> so the link stays off across the whole
-        /// round trip, including a check that ended the instant it began — a developer build,
-        /// or one already running when the click landed.
-        /// </summary>
+        /// <summary>Set from a click on "check for updates" until that check is done, also one that ends at once.</summary>
         private bool _checkInFlight;
 
         /// <param name="mail">The mail the window shows; the pane reads its title and does not keep it.</param>
@@ -174,9 +152,7 @@ namespace OutlookAI.TaskPane
             _owningExplorer = explorer;
             _title = new DraftTitleMemory(TitleOf(mail));
             InitializeComponent();
-            // Order matters twice over: the quick buttons ask _toolTip for their tip as they are
-            // built, so SetupTooltips comes first, and ApplyTheme has to see the buttons that
-            // RebuildQuickActions created or the pane opens with unthemed buttons in dark mode.
+            // In this order: the quick buttons ask _toolTip for their tip as they are made, and ApplyTheme has to see them.
             SetupTooltips();
             RebuildQuickActions();
             ApplyTheme();
@@ -188,8 +164,7 @@ namespace OutlookAI.TaskPane
             lblVersion.Click += lblVersion_Click;
             lblVersion.DoubleClick += lblVersion_Click;
 
-            // Every state change arrives on the event; the timer is only here for the one thing
-            // no event can announce, the "checked 4m ago" rollover. See VersionLineTickMs.
+            // The timer is only for the time in "checked 4m ago". Everything else comes on the event.
             UpdateService.StateChanged += OnUpdateStateChanged;
             _requestTimer = new System.Windows.Forms.Timer { Interval = 1000 };
             _requestTimer.Tick += (s, ev) => ShowProgress();
@@ -203,43 +178,25 @@ namespace OutlookAI.TaskPane
             UpdateVersionLabel();
         }
 
-        /// <summary>
-        /// The update state moved. Marshalled the same fire-and-forget way
-        /// <see cref="OnThemeChanged"/> marshals a theme switch, and for the same reason:
-        /// <see cref="UpdateService.StateChanged"/> is raised from the poll's thread-pool thread
-        /// and from the worker a manual check runs on, so it arrives on a thread with no business
-        /// touching controls, and a busy UI thread must not be able to stall the raiser.
-        ///
-        /// Like <see cref="OnPromptsChanged"/> this hooks a STATIC event, so
-        /// <see cref="DisposeCustomResources"/> unhooking it is not optional - there is one of
-        /// these panes per open compose window.
-        /// </summary>
+        /// <summary>Comes on any thread. A static event, so <see cref="DisposeCustomResources"/> has to unhook it.</summary>
         private void OnUpdateStateChanged(object sender, EventArgs e)
         {
             UiThread.Post(this, _disposed, UpdateVersionLabel);
         }
 
-        // The wording moved into UpdateService so this indicator and the one in OutlookAI
-        // Settings cannot describe the same update state in two different ways.
         private void UpdateVersionLabel()
         {
             if (_disposed || IsDisposed) return;
 
-            // Debug mode takes the version label over as its copy button, so its text is left
-            // alone from then on. The timer is stopped by that point, but a manual check still
-            // comes back through here.
+            // In debug mode the label is the button that copies the log.
             if (!_debug)
                 lblVersion.Text = UpdateService.VersionLine();
             lnkUpdateError.Visible = UpdateService.LastError != null;
-            // Off while a check is running, wherever it was started from — including one
-            // started in the settings dialog.
+            // Off while a check runs, wherever it was started.
             lnkCheckUpdates.Enabled = !_checkInFlight && !UpdateService.IsChecking;
         }
 
-        // "check for updates": the UpdateService poll, on demand, and the same trigger the
-        // "Version and updates" group in OutlookAI Settings offers. async void is what an event
-        // handler is, and it swallows everything — the outcome of a check belongs on the version
-        // line above, not in a crash dialog.
+        // Nothing may leave an async void handler: it would end Outlook. What became of the check is on the version line.
         private async void lnkCheckUpdates_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             UiThread.ComeBackHere();
@@ -257,8 +214,7 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                // The await can outlive the pane — Outlook disposes it when the inspector
-                // closes. UpdateVersionLabel is a no-op by then.
+                // The pane can be gone by now. UpdateVersionLabel does nothing then.
                 _checkInFlight = false;
                 UpdateVersionLabel();
             }
@@ -410,38 +366,21 @@ namespace OutlookAI.TaskPane
             btnSelectSignature.Enabled = _signaturesAvailable && !_isProcessing;
         }
 
-        // === Quick actions: built from the store, laid out by measurement ===
+        // === Quick actions ===
 
-        /// <summary>
-        /// What the CustomTaskPane adds around this control: its border and the docked pane's
-        /// own chrome. Measured once against the shipped 280-wide pane at 96 DPI.
-        /// </summary>
+        /// <summary>What Outlook's task pane takes around this control, measured with a pane of 280 at 96 DPI.</summary>
         private const int TaskPaneChromeWidth = 20;
 
         /// <summary>The caption of the group of quick buttons, and what a pane too narrow for it shows.</summary>
         private const string QuickActionsCaption = "Quick Actions (Edit Current Email)";
         private const string ShortQuickActionsCaption = "Quick Actions";
 
-        /// <summary>
-        /// Replaces the quick buttons with one per entry in the user's saved button set, then lays
-        /// the pane out around however many that turned out to be. Zero is a legitimate answer -
-        /// the user is allowed to delete every button - and it renders as a group holding nothing
-        /// but the signature action.
-        ///
-        /// The old buttons are disposed and unhooked rather than just removed: this runs again
-        /// every time the button set is edited, for the whole life of a compose window.
-        /// </summary>
+        /// <summary>Makes the quick buttons anew from the person's set, which can be empty, and lays the pane out around them.</summary>
         private void RebuildQuickActions()
         {
             RebuildQuickActions(PromptStore.GetButtons());
         }
 
-        /// <summary>
-        /// The rebuild itself, over a given set. Split from the store read above so the layout can
-        /// be driven over button counts and caption lengths that whatever is in HKCU right now does
-        /// not happen to cover - zero buttons, twenty of them, and a name at the store's
-        /// MaxButtonNameLength cap all have to come out laid out rather than clipped.
-        /// </summary>
         private void RebuildQuickActions(IList<PromptButton> buttons)
         {
             pnlQuickButtons.SuspendLayout();
@@ -456,8 +395,7 @@ namespace OutlookAI.TaskPane
                     var btn = ctrl as Button;
                     if (btn != null)
                         btn.Click -= QuickAction_Click;
-                    // Drop the tip too: ToolTip keeps its own map of the controls it serves, and
-                    // this pane's ToolTip outlives every button set it ever showed.
+                    // The tip too: the ToolTip keeps a list of its own of the controls it serves.
                     if (_toolTip != null)
                         _toolTip.SetToolTip(ctrl, null);
                     ctrl.Dispose();
@@ -470,24 +408,18 @@ namespace OutlookAI.TaskPane
                 foreach (PromptButton button in buttons ?? new List<PromptButton>())
                 {
                     var btn = new Button();
-                    // Wrap where the caption can be broken, ellipsis where it cannot. A name at the
-                    // store's MaxButtonNameLength cap with no spaces in it does not fit any button this
-                    // pane can offer at any width, so the honest end of that road is "MMMM..." plus
-                    // a tooltip, not a caption sliced off mid-glyph.
+                    // A caption that cannot be broken ends in an ellipsis, not in the middle of a letter.
                     btn.AutoEllipsis = true;
                     // The name as the person wrote it: an "&" in it is no shortcut key.
                     btn.UseMnemonic = false;
                     btn.Font = _quickButtonFont;
                     btn.Text = button.Name;
-                    // The instruction, and also the label this turn goes into the edit history
-                    // under - one string, so what was sent and what is recorded cannot diverge.
+                    // Sent as the instruction, and recorded as what was asked.
                     btn.Tag = button.Prompt;
                     btn.TabIndex = tabIndex++;
                     btn.UseVisualStyleBackColor = true;
                     btn.Click += QuickAction_Click;
                     pnlQuickButtons.Controls.Add(btn);
-                    // The tip IS the prompt. It used to be a second hand-written copy of the same
-                    // wording, which could only ever drift once the prompt became editable.
                     if (_toolTip != null)
                         _toolTip.SetToolTip(btn, PaneLayout.TipLines(button.Prompt));
                 }
@@ -497,8 +429,7 @@ namespace OutlookAI.TaskPane
                 pnlQuickButtons.ResumeLayout(false);
             }
 
-            // New buttons start with the Designer's light-mode look, so they need the current
-            // palette before they are ever painted.
+            // New buttons have the light look until they are painted.
             ThemeService.Paint(grpQuickActions);
             LayoutPane();
             if (_isProcessing)
@@ -523,9 +454,8 @@ namespace OutlookAI.TaskPane
                     width =>
                     {
                         Place(width);
-                        // The scroll bar now, not at the next layout: it takes its width off the pane. Left to Windows Forms,
-                        // which does nothing about it while the pane is being laid out, it also stayed on a pane that no
-                        // longer needed it.
+                        // The scroll bar now, not at the next layout: it takes its width off the pane, and Windows Forms does nothing
+                        // about it while the pane is being laid out.
                         AdjustFormScrollbars(AutoScroll);
                     });
             }
@@ -609,9 +539,8 @@ namespace OutlookAI.TaskPane
 
         /// <summary>
         /// The size of a label's or a button's text, wrapped at a width, as Windows Forms paints it there. A label measures it,
-        /// because both paint with GDI+ in an add-in: that is the .NET Framework's default, and nothing changes it here.
-        /// TextRenderer measures for the other way, GDI, whose lines are less high and break at other words. Until
-        /// 2026-12-28 it did the measuring here, and a text that is too high for its place loses its last line.
+        /// because both paint with GDI+ in an add-in, the .NET Framework's default. TextRenderer measures for GDI, whose lines are
+        /// less high and break at other words, and a text that is too high for its place loses its last line.
         /// </summary>
         private static Size MeasureCaption(Control control, int availableWidth)
         {
@@ -620,17 +549,9 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The factor AutoScaleMode.Font applied to every literal in the Designer, read back off
-        /// one of them. Values computed at runtime never went through that pass, so they have to be
-        /// scaled by hand or a 125% display keeps 96 DPI paddings around text that grew by a
-        /// quarter.
-        ///
-        /// It is read back rather than recomputed because it cannot be recomputed afterwards:
-        /// ContainerControl sets AutoScaleDimensions to the dimensions it just scaled TO, so the
-        /// ratio it reports once the scaling has happened is always 1. The probe is the height of the
-        /// instruction's group: a Designer value that LayoutPane hands back as it is, high enough
-        /// to be exact, and the same wherever the pane is scrolled to.
-        /// Floored at 1; shrinking below the shipped geometry is not a case worth having.
+        /// By how much Windows Forms scaled the Designer's numbers for this display, read back from one of them: the height of the
+        /// instruction's group, which LayoutPane leaves as it is. What is worked out here has to be scaled by hand. Windows Forms
+        /// does not say it afterwards: its AutoScaleDimensions are then those it scaled to. Never below 1.
         /// </summary>
         private float UiScale
         {
@@ -640,18 +561,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// How wide the host CustomTaskPane should be made for this control, at the display
-        /// scaling actually in force.
-        ///
-        /// It used to be the bare literal 280, written out at four separate call sites and
-        /// scaled by nothing - the only user-visible geometry in the add-in that ignored
-        /// <see cref="UiScale"/>. At 150% display scaling the pane's CONTENTS grew by half
-        /// while the pane stayed 280 units wide, which is precisely the clipping the whole
-        /// LayoutPane/UiScale machinery exists to prevent. Derived here instead, from the
-        /// design width the Designer assigns plus the host's chrome, so there is one number
-        /// and it tracks the scale.
-        /// </summary>
+        /// <summary>How wide Outlook's task pane has to be for this control, at the scale in force.</summary>
         internal int PreferredHostWidth
         {
             get { return PaneLayout.Scaled(PaneLayout.DesignWidth + TaskPaneChromeWidth, UiScale); }
@@ -659,22 +569,13 @@ namespace OutlookAI.TaskPane
 
         private void AITaskPane_FontChanged(object sender, EventArgs e)
         {
-            // The pane's font changing IS the display-scaling event: AutoScaleMode.Font rescales
-            // the Designer's literals off the back of it, and UiScale has to be read again for the
-            // computed half to keep up.
+            // Windows Forms scales the Designer's numbers when the font changes, and what is worked out here has to follow.
             LayoutPane();
         }
 
         /// <summary>
-        /// The user changed their buttons or prompts somewhere else - the settings dialog, opened
-        /// from the Explorer ribbon - so this pane is stale. Every open compose window has its own
-        /// pane and they all get this, because PromptStore.Changed is static and process-wide.
-        ///
-        /// Three things about that event: it is static, so <see cref="DisposeCustomResources"/>
-        /// MUST unhook it or every compose window ever opened stays rooted for the life of the
-        /// process; <paramref name="sender"/> is always null and says nothing; and it can arrive
-        /// on whatever thread did the save, so the rebuild is marshalled the same fire-and-forget
-        /// way <see cref="OnThemeChanged"/> marshals a theme switch.
+        /// The person changed the buttons or prompts in OutlookAI Settings. A static event that comes on any thread, so
+        /// <see cref="DisposeCustomResources"/> has to unhook it.
         /// </summary>
         private void OnPromptsChanged(object sender, EventArgs e)
         {
@@ -683,12 +584,7 @@ namespace OutlookAI.TaskPane
 
         // === Button click handlers ===
 
-        /// <summary>
-        /// Every quick button, whatever the user called it, arrives here. The instruction rides
-        /// on the button's <see cref="Control.Tag"/> rather than being looked up by caption: the
-        /// caption is the user's to change, and a lookup would go stale the moment the store is
-        /// edited between the pane being built and the click landing.
-        /// </summary>
+        /// <summary>Every quick button. Its instruction is in its <see cref="Control.Tag"/>, because its caption is the person's to change.</summary>
         private async void QuickAction_Click(object sender, EventArgs e)
         {
             UiThread.ComeBackHere();
@@ -760,16 +656,12 @@ namespace OutlookAI.TaskPane
         /// <summary>What the pane says when Outlook gives it no way to the mail's text.</summary>
         private const string NoMailText = "OutlookAI cannot reach the text of this mail. Click in it and try again.";
 
-        // === D38: Select the best signature ===
+        // === Select the best signature ===
 
         /// <summary>
-        /// Gathers the draft context (recipients + draft body + quoted thread), lets
-        /// the AI pick the best installed signature (skipped when only one exists),
-        /// and applies it through the SAME _MailAutoSig bookmark machinery that
-        /// anchors every other pane action - draft text and quoted thread are never
-        /// touched, only the signature region is replaced (or inserted above the
-        /// quote / at the end when none exists yet). A region that holds something of
-        /// the person's own is replaced on a second press only.
+        /// Has the AI pick the best installed signature from the draft, the quoted mails and the recipients, and puts it in. With
+        /// one installed there is nothing to choose and no AI call. A signature with something of the person's own in it goes on a
+        /// second press only.
         /// </summary>
         private async Task ProcessSelectSignature()
         {
@@ -807,7 +699,6 @@ namespace OutlookAI.TaskPane
                     string recipientsText = GetRecipientSummary();
                     return await RunRequestAsync(async (stop, progress) =>
                     {
-                        // One signature installed: the choice is trivial - no AI call.
                         SignatureInfo chosen = signatures[0];
                         if (signatures.Count > 1)
                         {
@@ -840,8 +731,7 @@ namespace OutlookAI.TaskPane
                                 if (!ApplySignatureToDocument(doc, chosen.PreferredFilePath))
                                     return;
 
-                                // Asked for by the user, but chosen by the AI: a later automatic choice
-                                // may still change it, as it may change the one Outlook put in.
+                                // The person asked for it, but the AI chose it: a later automatic choice may still change it.
                                 RememberSignature(doc, chosen.Name);
                                 ShowStatus("Applied signature \"" + chosen.Name + "\".", false);
                                 applied = true;
@@ -853,9 +743,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Whether the signature may go: at once when it is a signature and nothing else, whoever chose it (Q248), else on
-        /// a second press. Word takes what is typed right in front of the signature into it, so it can hold a paragraph of
-        /// the mail.
+        /// Whether the signature may go: at once when it is a signature and nothing else, whoever chose it, else on a second press.
+        /// Word takes what is typed right in front of the signature into it, so it can hold a paragraph of the mail.
         /// </summary>
         private bool MayReplaceSignature(string region, IReadOnlyList<SignatureInfo> signatures)
         {
@@ -871,13 +760,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Puts the chosen signature in the signature region, through OutlookAI.Core's
-        /// <see cref="ComposeDocument.ApplySignature"/>: the region replaced when there is one, else
-        /// inserted above the quoted thread, else at the end, and the marker recreated over it. The
-        /// draft and the quoted thread are never modified. It is one step for Ctrl+Z, apart from the text's.
-        /// A picture Word inserted as a link to the signature's folder is then embedded, so that the mail
-        /// carries it (D47) - what the MCP server's drafts have done since they were written, and what the
-        /// pane did not do until the code-sharing refactor's stage S4.
+        /// Puts the chosen signature in: in place of the one that is there, else above the quoted mail, else at the end. It is one
+        /// step for Ctrl+Z, apart from the text's.
         /// </summary>
         private bool ApplySignatureToDocument(object capturedDoc, string signatureFilePath)
         {
@@ -906,10 +790,7 @@ namespace OutlookAI.TaskPane
             return false;
         }
 
-        /// <summary>
-        /// The installed signatures, name-sorted: OutlookAI.Core's catalog, the one the MCP server
-        /// reads. None when the folder cannot be read.
-        /// </summary>
+        /// <summary>The installed signatures, by name; none when the folder cannot be read.</summary>
         private static IReadOnlyList<SignatureInfo> ListSignatures()
         {
             try
@@ -941,19 +822,13 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        // === The AI's own signature choice (Q158, Q162 (b); since Q225, Q226 and Q231 only after the pane wrote) ===
+        // === The AI's own choice of a signature ===
 
         /// <summary>
-        /// After the pane wrote or rewrote the body, and only then (Q225): when the tick box is on and
-        /// <see cref="SignatureAutoChoice.Plan"/> leaves it a choice, the AI chooses the draft's signature among
-        /// the signatures the sending account can use (<see cref="SignatureSelector.Candidates"/>, the MCP
-        /// server's rule), with the draft, the mail being answered and the recipients to judge by, through the
-        /// same prompt as "Select the best signature" - and puts it in, replacing the draft's signature, whoever
-        /// chose that one (Q248), or adding one where it has none (Q226), also while an administrator's setting
-        /// names a default (Q231). A signature a person changed since the pane last put one in, or since this
-        /// action began, is never replaced, checked again after the AI answered; and the AI's choice is not put
-        /// in over itself. Nothing here runs as a mail opens, as a person edits it, or as it is sent. Never shown
-        /// as an error: nobody asked for it.
+        /// After the pane wrote the text, and only then: the AI chooses among the signatures the sending account can use, and its
+        /// choice goes in, in place of the draft's, whoever chose that, or where there is none. Only with the tick box on, and when
+        /// <see cref="SignatureAutoChoice.Plan"/> leaves a choice. A signature the person changed since the pane last put one in, or
+        /// since this action began, stays, also when they did so while the AI chose. Never shown as an error: nobody asked for it.
         /// </summary>
         /// <param name="regionAtActionStart">The signature region's text when this action read the draft.</param>
         /// <param name="said">What the pane said of the text it wrote, which has to stay readable.</param>
@@ -962,8 +837,7 @@ namespace OutlookAI.TaskPane
             if (_disposed || IsDisposed || _autoSignatureBusy || !ClaudeService.AutoChooseSignature)
                 return;
 
-            // What a person's change is told by: the signature this pane last put in, else the draft's as this
-            // action began - which may be one a person picked by hand before the pane was first used.
+            // A change by the person shows against this: what the pane last put in, else what was there as this action began.
             string before = _signatureRegionWhenPut ?? regionAtActionStart;
             _autoSignatureBusy = true;
             try
@@ -1028,10 +902,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// Puts the automatic choice in. A person may have changed the signature while the AI chose: theirs stays. And a
-        /// signature that is the AI's choice already is not put in over itself.
-        /// </summary>
+        /// <summary>Puts the automatic choice in, unless the person changed the signature while the AI chose, or it is there already.</summary>
         private void PutAutomaticSignature(
             SignatureInfo chosen, string before, IReadOnlyList<SignatureInfo> candidates, string said)
         {
@@ -1070,11 +941,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// The signatures the draft's sending account can use and the policy limits -
-        /// <see cref="SignatureSelector.Candidates"/>, the rule the MCP server's drafts use. Null when
-        /// they cannot be read.
-        /// </summary>
+        /// <summary>The signatures the draft's sending account can use, by the rule of the mail server's drafts. Null when they cannot be read.</summary>
         private SignatureCandidates ReadSignatureCandidates()
         {
             object item = null;
@@ -1109,11 +976,7 @@ namespace OutlookAI.TaskPane
             }
         }
 
-        /// <summary>
-        /// The mail's recipients for the AI, one "Name &lt;address&gt;" a line, through OutlookAI.Core's
-        /// <see cref="MailRecipients"/>: an Exchange recipient's SMTP address where Outlook knows it,
-        /// not the X.500 address the pane read until the code-sharing refactor's stage S4.
-        /// </summary>
+        /// <summary>The mail's recipients for the AI, one "Name &lt;address&gt;" a line.</summary>
         private string GetRecipientSummary()
         {
             object item = null;
@@ -1151,13 +1014,10 @@ namespace OutlookAI.TaskPane
         // === Core processing ===
 
         /// <summary>
-        /// Runs one edit. <paramref name="actionLabel"/> is the resolved instruction, whatever it
-        /// came from - a quick button's stored prompt, or what the user typed wrapped by
-        /// <see cref="DraftPrompt.LabelFor"/> - and the SAME string is what the edit
-        /// history records, so a prompt edited later cannot rewrite what a past turn asked for.
-        /// With <paramref name="selectionOnly"/> the answer takes the place of the selected text and nothing
-        /// else in the mail changes, its signature neither. An edit gives Claude the pictures and attachments of the draft
-        /// too, unless the person switched that off; a new email starts from nothing.
+        /// Runs one edit. <paramref name="actionLabel"/> is the whole instruction, and what the next request is told was asked, so
+        /// that a prompt edited later cannot change that. With <paramref name="selectionOnly"/> the answer takes the place of the
+        /// selected text and nothing else in the mail changes, its signature neither. An edit gives Claude the pictures and
+        /// attachments of the draft too, unless the person switched that off; a new email starts from nothing.
         /// </summary>
         private async Task ProcessAction(string actionLabel, bool selectionOnly = false)
         {
@@ -1171,9 +1031,7 @@ namespace OutlookAI.TaskPane
                 "ProcessAction(" + actionLabel + ")",
                 ready: () =>
                 {
-                    // Consume the one-shot "fresh draft" signal exactly once per invocation, up
-                    // front, so an early return or read error can't leave it set and then silently
-                    // blank the draft on the next unrelated action.
+                    // Taken once and first: left set by an early return, it would empty the draft at the next edit.
                     freshDraft = _freshDraft;
                     _freshDraft = false;
                     withFiles = !freshDraft && ClaudeService.GiveDraftFiles;
@@ -1214,9 +1072,8 @@ namespace OutlookAI.TaskPane
                         first = DraftRound.First(ReadDraftVersion(doc, selection, null), startsOver: freshDraft);
                     return true;
                 },
-                // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in
-                // when nobody touched the draft while it was made; else the AI gets the draft as it stands and what
-                // changed (question 264).
+                // One request to the person, however many calls it takes: one Stop, one running time. The answer goes in when nobody
+                // touched the draft while it was made; else the AI gets the draft as it stands and what changed.
                 run: doc => RunRequestAsync(async (stop, progress) =>
                 {
                     Func<DraftVersion> read = () =>
@@ -1251,9 +1108,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// What a request is given from the draft, read fresh for every call. Caching the signature and the thread
-        /// across the pane's lifetime sent stale context to the AI when Outlook reused an inspector window for a
-        /// different mail item. A selection is read again too: what is typed in it meanwhile is a change like another.
+        /// What a request is given from the draft, read anew for every call: kept from an earlier one, it could be of another mail
+        /// in the same window. A selection is read again too: what is typed in it meanwhile is a change like another.
         /// </summary>
         /// <param name="filesFor">The session whose request gets the pictures and attachments as well; null for none.</param>
         private DraftVersion ReadDraftVersion(object doc, DraftSelection selection, DraftSession filesFor)
@@ -1342,9 +1198,7 @@ namespace OutlookAI.TaskPane
 
             session.Edited(actionLabel, round, answer);
 
-            // A model warning the CLI printed on an otherwise successful run: the request DID work,
-            // so this is not an error - but it is the one thing a successful reply can be hiding, and
-            // ClaudeService only hands it over once per session per distinct warning.
+            // The request worked, but another model may have answered it than the one that was chosen.
             string modelNotice = ClaudeService.TakeModelNotice();
             if (modelNotice != null)
                 said = said.TrimEnd('!', '.') + " - " + modelNotice;
@@ -1355,16 +1209,10 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The scaffold the pane's AI actions - the three edits and "Select the best signature" - run
-        /// in, each of which wrote it out for itself until the code-sharing refactor's A12: one action
-        /// at a time, a click while one runs doing nothing, and the pane's controls off while it runs;
-        /// <paramref name="ready"/> first, before the compose document is asked for; the document read
-        /// by <paramref name="read"/> on the UI thread before the request goes out, and held across it,
-        /// so the answer goes into the document that was read; <paramref name="run"/> asks, and puts the
-        /// answer in that document on the UI thread; a failure shown in the status
-        /// line; and, whatever happened, the document released and the controls back on. Any step
-        /// stops the action by returning false, having said why. True when the answer was
-        /// applied.
+        /// What every AI action of the pane runs in: one at a time, with the controls off meanwhile. <paramref name="ready"/> comes
+        /// before the mail's document is asked for. <paramref name="read"/> reads that document, which is held until the end, so that
+        /// the answer goes into the one that was read. <paramref name="run"/> asks, and puts the answer in. Each of them ends the
+        /// action by returning false, having said why; a failure is shown in the status line. True when the answer went in.
         /// </summary>
         private async Task<bool> RunDocumentActionAsync(
             string name, Func<bool> ready, Func<object, bool> read, Func<object, Task<bool>> run)
@@ -1421,9 +1269,7 @@ namespace OutlookAI.TaskPane
             }
             finally
             {
-                // Always release the captured doc and clear the processing/UI state,
-                // even if the pane was disposed during the await (so the UI can never
-                // latch permanently disabled with _isProcessing stuck true).
+                // Also when the pane went during the request: the document must not stay held, nor the controls off.
                 ThisAddIn.ReleaseCom(preAsyncDoc);
                 _isProcessing = false;
                 if (!_disposed && !IsDisposed)
@@ -1635,17 +1481,11 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Puts the AI's answer in the draft through OutlookAI.Core: in place of <paramref name="selection"/>
-        /// (<see cref="DraftSelection.Replace"/>), or without one in place of the whole draft region
-        /// (<see cref="ComposeDocument.WriteDraftText"/>) - the region before the signature or the quoted
-        /// thread, or the whole document when there is neither. Pictures, tables and other objects stay
-        /// unless the answer takes one out (<see cref="DraftAnswer"/>), which <paramref name="done"/> then
-        /// says, and only what differs from the draft is written. A new draft starts over: it takes the
-        /// place of all that was there when its button was pressed. The answer's bold, italics, links and
-        /// lists become Outlook's. One step for Ctrl+Z, and a write that fails is taken back. One paragraph
-        /// a line, as the pane has always written; the MCP server writes soft line breaks instead.
-        /// The title the answer names goes in after the text (<see cref="DraftTitleMemory.Put"/>), and an answer that
-        /// is a title alone leaves the text as it is.
+        /// Puts the AI's answer in the draft: in place of <paramref name="selection"/>, or without one in place of all the text
+        /// above the signature and the quoted mail. Pictures, tables and other objects stay unless the answer takes one out, which
+        /// <paramref name="done"/> then says. A new draft takes the place of all that was there when its button was pressed. One
+        /// step for Ctrl+Z, and a write that fails is taken back. The title the answer names goes in after the text, and an answer
+        /// that is a title alone leaves the text as it is.
         /// </summary>
         private bool WriteAnswerToDocument(
             string answer, object doc, string request, DraftRound round, DraftSelection selection, out string done)
@@ -1703,12 +1543,7 @@ namespace OutlookAI.TaskPane
 
         // === UI helpers ===
 
-        /// <summary>
-        /// Tips for the fixed controls. The quick buttons get theirs in
-        /// <see cref="RebuildQuickActions"/> instead, straight from the prompt each one sends -
-        /// the six that used to be listed here were a second copy of that wording, and a copy is
-        /// exactly what cannot survive the prompts becoming editable.
-        /// </summary>
+        /// <summary>Tips for the fixed controls. The quick buttons get theirs as they are made.</summary>
         private void SetupTooltips()
         {
             // A quick button's tip is its whole prompt, which takes longer to read than the five seconds a tip stands by
@@ -1719,11 +1554,7 @@ namespace OutlookAI.TaskPane
             _toolTip.SetToolTip(btnEditDraft, "Edit the current draft based on your instruction.\nClaude is told what you asked for before in this mail.");
             _toolTip.SetToolTip(btnEditSelection, "Edit only the selected text based on your instruction.\nLeaves the rest of the draft unchanged.");
             _toolTip.SetToolTip(btnSelectSignature, "Let the AI pick the best of your installed signatures for this email\n(matching the language of the draft, thread, and recipients) and apply it.\nYour draft text and the quoted thread stay untouched. When the signature holds\nsomething of your own, you are asked to press again.");
-            // The interval is asked for, never restated: it used to be spelled out here in
-            // English, on screen, where changing PollInterval would have left it lying. The
-            // trailing clause is there for the same reason - the automatic check now slows down
-            // while it keeps failing (UpdatePollSchedule), so a flat "every 10 minutes" would be
-            // untrue on exactly the machine whose user is reading this tooltip.
+            // Asked for, so that the tip cannot say another interval than the updater keeps.
             _toolTip.SetToolTip(lnkCheckUpdates,
                 "Look for a newer version now, instead of waiting for the next\nautomatic check. "
                 + "OutlookAI checks every " + UpdateService.PollIntervalDescription + " on its own,\n"
@@ -1749,16 +1580,13 @@ namespace OutlookAI.TaskPane
 
         private void OnThemeChanged(object sender, EventArgs e)
         {
-            // ThemeService may raise this on a non-UI (SystemEvents) thread. Fire-and-forget
-            // marshal via BeginInvoke so a busy UI thread can't stall the SystemEvents thread.
+            // It can come on another thread, which must not wait for a busy UI thread.
             UiThread.Post(this, _disposed, ApplyTheme);
         }
 
         private void ApplyTheme()
         {
-            // Two-way: apply the current ThemeService palette (dark or light) so the pane
-            // tracks a runtime theme switch. The Designer binds BackColor/lblVersion
-            // to ThemeService once at construction, so they must be re-applied here too.
+            // All of it at every change of the look: the Designer reads the colours only once.
             this.BackColor = ThemeService.Background;
             this.ForeColor = ThemeService.Text;
             lblVersion.ForeColor = ThemeService.SecondaryText;
@@ -1793,12 +1621,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// Locks the pane down for the duration of a request. Found by walking the tree rather
-        /// than by naming fields: the quick buttons are not fields any more, and a named list
-        /// would leave every one of them clickable during a request - where the _isProcessing gate
-        /// then drops the second click silently, with no status line to say why nothing happened.
-        /// The update links are deliberately not in scope; a check for updates is unrelated to a
-        /// draft being rewritten.
+        /// Switches the pane off while a request runs, except the links on the version line: a check for updates has nothing to do
+        /// with the draft. By walking the controls, because the quick buttons are no fields.
         /// </summary>
         private void SetUIEnabled(bool enabled)
         {
@@ -1813,9 +1637,9 @@ namespace OutlookAI.TaskPane
         private static readonly IntPtr MA_ACTIVATEANDEAT = (IntPtr)2;
 
         /// <summary>
-        /// Lets the click through with which a person comes to the pane from another program. Office answers for the pane that
-        /// such a click only brings the window to the front, so the button that was clicked did nothing (measured
-        /// 2026-12-29). Every control in the pane is asked through this one.
+        /// Lets the click through with which a person comes to the pane from another program. Office answers for the pane that such
+        /// a click only brings the window to the front, and the button that was clicked does nothing. Every control in the pane is
+        /// asked through this one.
         /// </summary>
         protected override void WndProc(ref Message m)
         {
@@ -1825,9 +1649,8 @@ namespace OutlookAI.TaskPane
         }
 
         /// <summary>
-        /// The pane stays as it is while a button of the mouse is down. Windows Forms scrolls to what gets the keyboard, with
-        /// room to spare around it, so in a low window the press took the button from under the pointer, and the click with it
-        /// (measured 2026-12-29).
+        /// The pane stays as it is while a button of the mouse is down. Windows Forms scrolls to what gets the keyboard, with room
+        /// to spare around it, so in a low window the press would take the button from under the pointer, and the click with it.
         /// </summary>
         protected override Point ScrollToControl(Control activeControl)
         {
@@ -1854,19 +1677,14 @@ namespace OutlookAI.TaskPane
             _requestTimer?.Dispose();
             _draftQuestionTimer?.Dispose();
             ThemeService.ThemeChanged -= OnThemeChanged;
-            // Static event, so this is not optional: left hooked, it roots this pane - and the
-            // compose window behind it - for the life of the Outlook process, once per window
-            // ever opened.
+            // Static events: one left hooked keeps this pane, and the mail's window behind it, until Outlook closes.
             PromptStore.Changed -= OnPromptsChanged;
-            // Static for the same reason and with the same consequence: one pane per compose
-            // window, and a pane left subscribed is a pane that never goes away.
             UpdateService.StateChanged -= OnUpdateStateChanged;
             this.FontChanged -= AITaskPane_FontChanged;
             _versionTimer?.Stop();
             _versionTimer?.Dispose();
             _toolTip?.Dispose();
-            // Shared by every quick button, so it outlives each individual button and is the
-            // pane's to dispose. The buttons themselves go with the control tree.
+            // Shared by the quick buttons, so none of them disposes it.
             _quickButtonFont?.Dispose();
             _quickButtonFont = null;
             var inspector = _owningInspector;
