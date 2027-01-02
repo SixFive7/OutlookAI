@@ -32,7 +32,7 @@ public sealed class ItemClassAdmissionTests
         {
             Assert.True(
                 MailItemAdmission.Admits(dropped),
-                dropped + " is mail a user asks about by name; no tier may filter it out again.");
+                dropped + " is mail that people ask for by name; no search may leave it out.");
         }
 
         // Also a class that no list names.

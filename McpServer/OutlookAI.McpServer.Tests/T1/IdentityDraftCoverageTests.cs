@@ -86,7 +86,7 @@ public sealed class IdentityDraftCoverageTests
         List<string> lines = new();
 
         IReadOnlyList<string> accounts = IdentityDraftCoverage.AccountsToDraftIn(
-            settings, lines.Add, "the A1 signature-placement matrix");
+            settings, lines.Add, "the signature-placement matrix");
 
         Assert.Empty(accounts);
         Assert.Contains(lines, l => l.StartsWith("PROVED NOTHING:", StringComparison.Ordinal));
@@ -226,7 +226,7 @@ public sealed class IdentityDraftCoverageTests
                  })
         {
             MethodInfo? method = type.GetMethod(name);
-            Assert.True(method != null, type.Name + "." + name + " was renamed and this pin no longer reaches it");
+            Assert.True(method != null, type.Name + "." + name + " is not there under that name, so this test does not reach it");
             Assert.Contains(
                 IdentityAccountCapability,
                 method!.GetCustomAttributesData()

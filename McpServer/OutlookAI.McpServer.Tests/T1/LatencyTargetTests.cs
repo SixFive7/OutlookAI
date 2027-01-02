@@ -118,7 +118,7 @@ public sealed class LatencyTargetTests
         Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
             Calls(method, typeof(SubjectOnlyProbeSettings), "get_" + nameof(SubjectOnlyProbeSettings.StoreDisplayName)),
-            "the OR-pair test reads the probe's STORE again - its store-scoped shape is timed on the largest store");
+            "the OR-pair test reads the probe's store, and its search of one store has to be timed on the largest store");
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class LatencyTargetTests
         Assert.True(Calls(method, typeof(LiveLatencyTarget), nameof(LiveLatencyTarget.Measure)));
         Assert.False(
             Calls(method, typeof(List<HitSummary>), "get_Item"),
-            "the read test indexes its hit list again - hits[0] is the FIRST indexed store's, which is what it stopped timing");
+            "the read test takes a hit by its place in the list: the first one is of the first indexed store, not of the largest");
     }
 
     [Fact]

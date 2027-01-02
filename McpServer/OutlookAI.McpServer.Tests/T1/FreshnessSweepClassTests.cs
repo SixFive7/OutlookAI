@@ -74,10 +74,10 @@ public sealed class FreshnessSweepClassTests
 
         Assert.True(
             stretched.Count == 0,
-            $"these operations no longer reclaim a wedged Outlook in {ComOperationBudgets.OperationDeadlineMs} ms: "
+            $"these operations do not find an Outlook that hangs within {ComOperationBudgets.OperationDeadlineMs} ms: "
             + string.Join(", ", stretched)
-            + ". Every tool a user waits on keeps the ordinary hang detector - that is the entire reason the sweep "
-            + "has a class of its own instead of a bigger shared number.");
+            + ". Every tool somebody waits for has the ordinary deadline; only the check of recent mail and "
+            + "thread's walk have a longer one.");
 
         // The loop really went over the contract: sets that took in every method would leave nothing to check.
         Assert.True(

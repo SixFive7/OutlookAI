@@ -71,14 +71,14 @@ public sealed class HeadlessFirstDisciplineTests
         HashSet<string> unclassified = new(advertised.Keys, StringComparer.Ordinal);
         unclassified.ExceptWith(classified);
         Assert.True(unclassified.Count == 0,
-            "New tool(s) not classified for the D33 headless-first guarantee: "
+            "Tools that stand in none of the sets: "
             + string.Join(", ", unclassified)
-            + ". Decide whether each may create Outlook windows and add it to the matching pinned set.");
+            + ". Decide whether each may open an Outlook window, and add it to that set.");
 
         HashSet<string> missing = new(classified, StringComparer.Ordinal);
         missing.ExceptWith(advertised.Keys);
         Assert.True(missing.Count == 0,
-            "Pinned tool(s) no longer advertised: " + string.Join(", ", missing));
+            "Tools in the sets that the server does not have: " + string.Join(", ", missing));
     }
 
     [Fact]
@@ -92,15 +92,15 @@ public sealed class HeadlessFirstDisciplineTests
 
             if (DraftDisplayTools.Contains(name))
             {
-                Assert.True(display != null, $"draft tool '{name}' must expose the display parameter (D4)");
+                Assert.True(display != null, $"draft tool '{name}' must have the display parameter");
                 Assert.True(display!.HasDefaultValue && Equals(display.DefaultValue, true),
-                    $"draft tool '{name}' display parameter must default to true (D4)");
+                    $"draft tool '{name}' display parameter must be true by default");
             }
             else
             {
                 Assert.True(display == null,
-                    $"tool '{name}' exposes a display parameter but is not a draft tool - "
-                    + "window creation outside the show-me set violates D33");
+                    $"tool '{name}' has a display parameter but is not a draft tool: "
+                    + "only those and the tools that show something may open a window");
             }
         }
     }

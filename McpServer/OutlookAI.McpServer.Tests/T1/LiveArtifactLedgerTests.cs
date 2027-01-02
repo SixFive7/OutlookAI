@@ -441,21 +441,21 @@ public sealed class LiveArtifactLedgerTests
             .Select(step => proof.IndexOf(step, StringComparison.Ordinal)).ToArray();
         Assert.True(
             steps[0] >= 0 && steps.SequenceEqual(steps.Order()),
-            "the proof no longer sweeps the test folders, whose items land in Deleted Items, then the items, the ledger and the server's copy");
+            "the proof does not sweep the test folders, whose items land in Deleted Items, then the items, the ledger and the server's copy, in that order");
 
         string end = SourceText.CodeOnly(SourceText.MemberBody(sweep, "public static void AtCollectionEnd(", "    ", "LiveArtifactSweep"));
         Assert.Contains("LiveOutlookCrashWatch.TakeUnexpectedEnds()", end, StringComparison.Ordinal);
         Assert.True(
             end.IndexOf("LedgerSweepTally.AfterAnUnexpectedEnd", StringComparison.Ordinal) < end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal)
             && end.IndexOf("Restart(settings, collectionName, output)", StringComparison.Ordinal) < end.IndexOf("LedgerSweepTally.AfterRestart", StringComparison.Ordinal),
-            "after an unexpected end the run's items are no longer swept, Outlook restarted, and swept again, in that order");
+            "after an unexpected end the run's items are not swept, Outlook restarted, and the items swept again, in that order");
 
         string[] tripwire = SourceText.Lines(SourceText.LiveSource("LiveStoreCountTripwire"));
         string finished = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void CollectionFinished(", "    ", "LiveStoreCountTripwire"));
         Assert.True(
             finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) >= 0
             && finished.IndexOf("LiveArtifactSweep.AtCollectionEnd(", StringComparison.Ordinal) < finished.IndexOf("Verify(final:", StringComparison.Ordinal),
-            "the end of a collection no longer sweeps before the census");
+            "the end of a collection does not sweep before the census");
         Assert.Contains("sweepRegardless: position != GuardedCollectionPosition.NotLast", finished, StringComparison.Ordinal);
 
         string baseline = SourceText.CodeOnly(SourceText.MemberBody(tripwire, "public static void EnsureBaseline(", "    ", "LiveStoreCountTripwire"));
@@ -463,7 +463,7 @@ public sealed class LiveArtifactLedgerTests
         Assert.True(
             baseline.IndexOf("LiveOutlookCrashWatch.Observe();", StringComparison.Ordinal) >= 0
             && baseline.IndexOf("LiveOutlookCrashWatch.Observe();", StringComparison.Ordinal) < baseline.IndexOf("if (_baseline != null)", StringComparison.Ordinal),
-            "a fixture no longer has the Outlook it starts with watched");
+            "a fixture does not have the Outlook it starts with watched");
     }
 
     [Fact]
