@@ -122,7 +122,7 @@ namespace OutlookAI.Core.AddIn
             AppendWhenItChanged(prompt, "Signature", draft.Signature);
             AppendWhenItChanged(prompt, "Quoted Thread", draft.Thread);
 
-            // The answer before this one and what the person changed since, when they did (question 264).
+            // The answer before this one and what the person changed since, when they did.
             round.AppendWhatChanged(prompt, knowsTheAnswer: !first);
 
             prompt.AppendLine("## Current Request");

@@ -21,13 +21,12 @@ namespace OutlookAI.Core.AddIn
     }
 
     /// <summary>
-    /// The title of a mail as one request is given it: the one Outlook set, the one that is there now, and whose that is.
-    /// Pure.
+    /// The title of a mail as one request is given it: the one Outlook set, the one that is there now, and whose that
+    /// is. Pure.
     /// <para>
-    /// Decided by the maintainer 2026-12-28 (question 285, his own wish of GitHub issue 1): both "Draft new email" and
-    /// "Edit current draft" give Claude the title as Outlook set it, because the title of a reply or a forward stays as it
-    /// is. A new draft is not given the title Claude wrote for the old one, no more than the old draft itself; an edit is
-    /// given what stands there now. A title the person typed is no old draft but what they want, so both get it.
+    /// "Draft new email" and "Edit current draft" both give Claude the title as Outlook set it, because the title of a
+    /// reply or a forward stays as it is. A new draft is not given the title Claude wrote for the old one; an edit is
+    /// given what stands there now. A title the person typed is what they want, so both get it.
     /// </para>
     /// </summary>
     public sealed class DraftTitle

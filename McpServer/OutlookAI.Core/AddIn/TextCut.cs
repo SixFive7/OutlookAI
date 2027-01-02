@@ -3,7 +3,7 @@
 namespace OutlookAI.Core.AddIn
 {
     /// <summary>
-    /// The one way to cut a text short (Q154). An emoji is two characters in .NET, and half of one is no text: it reaches
+    /// The one way to cut a text short. An emoji is two characters in .NET, and half of one is no text: it reaches
     /// whoever reads it as a question mark or a box.
     /// </summary>
     public static class TextCut

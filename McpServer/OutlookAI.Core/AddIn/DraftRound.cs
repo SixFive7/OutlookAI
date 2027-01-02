@@ -13,8 +13,8 @@ namespace OutlookAI.Core.AddIn
     /// before it and what the person changed since. Pure.
     /// <para>
     /// A request for a new draft starts over, so no call for it is given what stood in the draft when the button was
-    /// pressed (question 262): the first gets an empty draft, a later one only what was put in after that. Nor is it given
-    /// a title Claude wrote for the old draft (<see cref="DraftTitle"/>).
+    /// pressed: the first gets an empty draft, a later one only what was put in after that. Nor is it given a title
+    /// Claude wrote for the old draft (<see cref="DraftTitle"/>).
     /// </para>
     /// </summary>
     public sealed class DraftRound
@@ -78,12 +78,11 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Asks until an answer rests on a draft nobody touched while it was made, and puts that one in: the maintainer's
-        /// answer to question 264 (2026-12-28). There is no limit on the calls; the person stops it, or the draft closes.
-        /// True when an answer went in.
+        /// Asks until an answer rests on a draft nobody touched while it was made, and puts that one in. There is no
+        /// limit on the calls; the person stops it, or the draft closes. True when an answer went in.
         /// <para>
-        /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing can
-        /// be typed between the two, and it waits while Outlook asks something about the mail
+        /// Reading the draft again and putting the answer in are one piece of work on Outlook's own thread, so nothing
+        /// can be typed between the two, and it waits while Outlook asks something about the mail
         /// (<see cref="WhenOutlookIsFree"/>). An exception from any part ends it with the draft as the person has it.
         /// </para>
         /// </summary>

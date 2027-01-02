@@ -9,9 +9,9 @@ namespace OutlookAI.Core.AddIn
 {
     /// <summary>
     /// Puts what the AI answered in a mail, but not while Outlook has a question open about that mail. A request takes
-    /// minutes now, and a person may press Send meanwhile; when Outlook then asks "send it without a subject?", an answer
-    /// put in under that question would be sent by a "yes" that was given to another text. So it waits until the question
-    /// is gone. Pure: the caller knows the window.
+    /// minutes, and a person may press Send meanwhile; when Outlook then asks "send it without a subject?", an answer
+    /// put in under that question would be sent by a "yes" that was given to another text. So it waits until the
+    /// question is gone. Pure: the caller knows the window.
     /// </summary>
     public static class WhenOutlookIsFree
     {

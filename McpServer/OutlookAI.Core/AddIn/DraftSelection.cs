@@ -292,9 +292,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// The selection in the window of <paramref name="document"/>, or null when Word's is another window's: Word has one
-        /// for the window worked in last, and does not hand out a mail's own (<c>ActiveWindow</c> "is not available in
-        /// e-mail", measured 2026-12-28).
+        /// The selection in the window of <paramref name="document"/>, or null when Word's is another window's: Word
+        /// has one for the window worked in last, and does not hand out a mail's own (<c>ActiveWindow</c> "is not
+        /// available in e-mail").
         /// </summary>
         private static object? SelectionIn(object document)
         {

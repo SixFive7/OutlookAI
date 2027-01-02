@@ -9,15 +9,15 @@ namespace OutlookAI.Core.AddIn
     /// What a request to change a draft is given from that draft, as it stands at one moment: its text, the quoted mail
     /// below it, the signature, and the part the person selected.
     /// <para>
-    /// <b>What counts as a change</b> (question 264, decided by the maintainer 2026-12-28) is what a person did to the text
-    /// the answer was made for: the draft's own text and the quoted mail, which people answer inside of, and with a
-    /// selection what became of it (<see cref="DraftSelection.ReadAgain"/>). The signature is no change, whatever it says now: an
-    /// answer never holds one and never touches it, and Outlook and OutlookAI put signatures in by themselves. Nor is
-    /// a mail saved by itself or a spelling mark, nor blank space before and after the draft, which every answer replaces.
+    /// <b>What counts as a change</b> is what a person did to the text the answer was made for: the draft's own text
+    /// and the quoted mail, which people answer inside of, and with a selection what became of it
+    /// (<see cref="DraftSelection.ReadAgain"/>). The signature is no change, whatever it says now: an answer never
+    /// holds one and never touches it, and Outlook and OutlookAI put signatures in by themselves. Nor is a mail saved
+    /// by itself or a spelling mark, nor blank space before and after the draft, which every answer replaces.
     /// </para>
     /// <para>
-    /// A picture or an attachment that came, went or became another one is a change like typed words, when Claude got them,
-    /// and so is another title (question 285).
+    /// A picture or an attachment that came, went or became another one is a change like typed words, when Claude got
+    /// them, and so is another title.
     /// </para>
     /// </summary>
     public sealed class DraftVersion

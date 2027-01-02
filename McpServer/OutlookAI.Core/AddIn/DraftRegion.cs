@@ -233,8 +233,9 @@ namespace OutlookAI.Core.AddIn
         }
 
         /// <summary>
-        /// Whether the items of this level have a bullet. Word calls nearly every list one with levels (wdListOutlineNumbering),
-        /// also the plain bullets of a mail and the ones it makes itself, so only the level says it (measured 2026-12-28).
+        /// Whether the items of this level have a bullet. Word calls nearly every list one with levels
+        /// (wdListOutlineNumbering), also the plain bullets of a mail and the ones it makes itself, so only the level
+        /// says it.
         /// </summary>
         private static bool HasABullet(object format, int level)
         {
