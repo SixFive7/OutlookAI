@@ -8,7 +8,7 @@ using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
 {
-    /// <summary>One of Outlook's frames - its main window or a message window, shown or hidden - as Windows has it.</summary>
+    /// <summary>One of Outlook's frames as Windows has it: its main window or a message window, shown or hidden.</summary>
     public sealed class OutlookFrame
     {
         public OutlookFrame(IntPtr handle, bool visible, bool minimized, NativeWindows.RECT place)
@@ -21,53 +21,58 @@ namespace OutlookAI.Core.Com
 
         public IntPtr Handle { get; }
 
-        /// <summary>Win32 <c>IsWindowVisible</c>: TRUE for a minimized window too.</summary>
+        /// <summary>Win32 <c>IsWindowVisible</c>. It is true for a minimized window too.</summary>
         public bool Visible { get; }
 
-        /// <summary>A minimized window stands at (-32000,-32000): Windows puts it there, and takes it from there when it is restored.</summary>
+        /// <summary>
+        /// A minimized window stands at (-32000,-32000): Windows puts it there, and takes it from there when it is
+        /// restored.
+        /// </summary>
         public bool Minimized { get; }
 
-        /// <summary>Its rectangle in screen coordinates; empty when Windows would not say, and then it is never moved.</summary>
+        /// <summary>
+        /// Its rectangle in screen coordinates; empty when Windows would not say, and then it is never moved.
+        /// </summary>
         public NativeWindows.RECT Place { get; }
     }
 
     /// <summary>
     /// Every window OutlookAI opens for a person, opened where that person can see it. All of them go through
     /// <see cref="Open"/> and <see cref="Raise"/>: a draft shown by the draft tools, an item opened by open_in_outlook, and
-    /// Outlook's main window for goto_folder and show_search_results (T1 <c>OpenedWindowsTests</c> reads the sources for it).
+    /// Outlook's main window for goto_folder and show_search_results (T1 <c>OpenedWindowsTests</c> reads the sources for
+    /// it).
     /// <para>
-    /// WHY (the maintainer's report of 2026-12-21, on release 3.1.0.325: <i>"I can see it in the taskbar, but the position is
-    /// off-screen. So I always have to do right click move to get it back on screen."</i>). Outlook hides the window of a
-    /// closed mail and uses it again for the next one, where it stands. Until that day the editor's promotion moved every
-    /// hidden window of Outlook to (-32000,-32000) and moved none back, so the next mail to open took a window that stood on
-    /// no monitor: the draft just made, or a mail the person opened himself. Measured on Office LTSC 2024 with release
-    /// 3.1.0.325's own server, in an Outlook with no window and in one with its window (runbook section 4.17).
+    /// Outlook hides the window of a closed mail and uses it again for the next one, where it stands. When that is on no
+    /// monitor, the next mail opens there too, also one the person opens: it shows in the taskbar and nowhere else (Office
+    /// LTSC 2024, Docs/live-tier-on-the-vm.md, section 4.17). OutlookAI itself moves no window off the monitors
+    /// (<see cref="ComposeSurface"/>). Releases up to 3.1.0.325 did, and Outlook can have kept a place from one; a monitor
+    /// can be gone as well.
     /// </para>
     /// <para>
-    /// Nothing in OutlookAI moves a window off the monitors any more (<see cref="ComposeSurface"/>). What is left for this
-    /// class is what others leave: windows an older OutlookAI parked in an Outlook that still runs, a place Outlook kept from
-    /// one, a monitor that is gone. It asks Windows alone, never Outlook - a further reference to a draft's inspector is what
-    /// the crash of runbook section 4.15 needs - and it changes neither the focus nor which window is in front.
+    /// This class asks Windows alone, never Outlook: a further reference to a draft's inspector can crash Outlook (section
+    /// 4.15). It changes neither the focus nor which window is in front.
     /// </para>
     /// </summary>
     internal static class OpenedWindows
     {
         /// <summary>
-        /// How long a window that has not shown yet is waited for. <c>Display()</c> returns with its window up (LTSC 2024),
-        /// so this is spent only where no window appears: an item whose window was open already.
+        /// How long a window that has not shown yet is waited for. <c>Display()</c> returns with its window up (Office LTSC
+        /// 2024), so this is spent only where no window appears: an item whose window was open already.
         /// </summary>
         internal const int AppearBudgetMilliseconds = 500;
 
         /// <summary>The pumped wait between two looks at whether the window is up.</summary>
         internal const int LookIntervalMilliseconds = 50;
 
-        /// <summary>How long after the window is up it is looked at once more, for a layout pass of Outlook's own that moves it.</summary>
+        /// <summary>
+        /// How long after the window is up it is looked at once more, for a layout pass of Outlook's own that moves it.
+        /// </summary>
         internal const int SettleMilliseconds = 100;
 
         /// <summary>
         /// Runs <paramref name="open"/>, which opens a window for a person, and sees to it that the window stands within
-        /// reach on a monitor - also when <paramref name="open"/> failed, since its window may be up all the same. A failure
-        /// is the caller's, as it was thrown. On the session's STA thread.
+        /// reach on a monitor, also when <paramref name="open"/> failed: its window may be up all the same. What
+        /// <paramref name="open"/> throws goes on to the caller. On the session's STA thread.
         /// </summary>
         /// <returns>False when no window of Outlook's came up; true when one did, and when Windows would not say.</returns>
         internal static bool Open(Action open)
@@ -94,8 +99,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Runs <paramref name="raise"/>, which brings a window that is open already before the person - restores it, puts it
-        /// in front - and sees to it that it stands on a monitor. Nothing is waited for: no window appears.
+        /// Runs <paramref name="raise"/>, which restores a window that is open already or puts it in front, and sees to it
+        /// that it stands on a monitor. Nothing is waited for: no window appears.
         /// </summary>
         internal static void Raise(Action raise)
         {
@@ -111,22 +116,21 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Puts every frame of Outlook's that stands on no monitor back on one, hidden ones too - Outlook opens the next mail
-        /// in one of those - and says which frames are shown, or null when Windows would not say. Before any window is opened,
-        /// before a draft's editor is had, and once more after the promotion hid the draft's window: closing a draft's hidden
-        /// window makes Outlook keep that window's place for the next one it makes.
+        /// Puts every frame of Outlook's that stands on no monitor back on one, and says which frames are shown, or null
+        /// when Windows would not say. Hidden ones too, because Outlook opens the next mail in one of those. Called before
+        /// any window is opened, before a draft's editor is read, and again after the promotion hid the draft's window:
+        /// when a draft's hidden window closes, Outlook keeps its place for the next one it makes.
         /// </summary>
         internal static HashSet<IntPtr>? BringBackStranded() => Tidy(shownBefore: null, Frames);
 
         /// <summary>
-        /// Which frames have to move, and where to. A frame that stands on no monitor at all, shown or hidden, whoever left
-        /// it there; and, once a window was opened, a frame shown since then whose title bar no person can take hold of.
-        /// Every other window stays where its owner put it, half off a screen included, and a minimized one is Windows' own.
-        /// Pure, so T1 proves it without a window manager.
+        /// Which frames have to move, and where to: a frame that stands on no monitor at all, shown or hidden, and, once a
+        /// window was opened, a frame shown since then whose title bar no person can take hold of. Every other window stays
+        /// where its owner put it, half off a screen included, and a minimized one is Windows' own.
         /// </summary>
         /// <param name="shownBefore">
-        /// The frames shown before the window was opened; null when none was opened, and when that is not known: then no frame
-        /// counts as new.
+        /// The frames shown before the window was opened; null when none was opened, and when that is not known: then no
+        /// frame counts as new.
         /// </param>
         internal static IReadOnlyList<KeyValuePair<IntPtr, NativeWindows.RECT>> SelectMoves(
             IEnumerable<OutlookFrame> frames,
@@ -161,8 +165,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// One look after a window was opened or raised: whether a frame shows that did not show before, null when that is not
-        /// known.
+        /// One look after a window was opened or raised: whether a frame shows that did not show before, null when that is
+        /// not known.
         /// </summary>
         private static bool? BringWithinReach(HashSet<IntPtr>? shownBefore)
         {
@@ -171,8 +175,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Moves what <see cref="SelectMoves"/> names among <paramref name="frames"/>, and gives the ones that show. Null when
-        /// Windows would not say; a window's place is never a reason to fail the draft or the item it belongs to.
+        /// Moves what <see cref="SelectMoves"/> names among <paramref name="frames"/>, and gives the ones that show. Null
+        /// when Windows would not say: a window's place is never a reason to fail the draft or the item it belongs to.
         /// </summary>
         internal static HashSet<IntPtr>? Tidy(HashSet<IntPtr>? shownBefore, Func<IReadOnlyList<OutlookFrame>> frames)
         {
@@ -204,8 +208,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Outlook's frames now: its main windows and its message windows, the hidden ones it keeps among them. One whose place
-        /// Windows does not give is there all the same, so that it is not taken for a new one later.
+        /// Outlook's frames now: its main windows and its message windows, the hidden ones it keeps among them. One whose
+        /// place Windows does not give is in the list all the same, so that it is not taken for a new one later.
         /// </summary>
         private static IReadOnlyList<OutlookFrame> Frames()
         {
@@ -223,9 +227,9 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The thread's window coordinates in real pixels for as long as this lives. The server's process says nothing about
-        /// scaling, so on a screen scaled above 100 % Windows would tell it made-up places, and monitors scaled differently
-        /// would overlap or leave gaps in them.
+        /// The thread's window coordinates in real pixels for as long as this lives. The server's process says nothing
+        /// about scaling, so on a screen scaled above 100 % Windows would tell it made-up places, and monitors scaled
+        /// differently would overlap or leave gaps in them.
         /// </summary>
         private sealed class RealPixels : IDisposable
         {
@@ -239,7 +243,7 @@ namespace OutlookAI.Core.Com
                 }
                 catch (EntryPointNotFoundException)
                 {
-                    // Windows before 10 1607: what coordinates it gives are all there are.
+                    // Windows before 10 1607 has no such call. What coordinates it gives are all there are.
                     _before = IntPtr.Zero;
                 }
             }

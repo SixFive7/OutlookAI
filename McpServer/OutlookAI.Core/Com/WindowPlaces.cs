@@ -27,22 +27,24 @@ namespace OutlookAI.Core.Com
     }
 
     /// <summary>
-    /// Where a window stands on the monitors that are there now, and where it goes when a person cannot reach it: pure
-    /// rules over rectangles, so T1 proves them without a window manager. A window counts as reachable when enough of its
-    /// top edge - what a person takes hold of to move it - lies in the free part of some monitor.
+    /// Where a window stands on the monitors that are there now, and where it goes when a person cannot reach it. A window
+    /// counts as reachable when enough of its top edge, which a person takes hold of to move it, lies in the free part of
+    /// some monitor.
     /// </summary>
     public static class WindowPlaces
     {
         /// <summary>How far down from a window's top edge a person can still take hold of its title bar.</summary>
         internal const int TitleStripHeight = 32;
 
-        /// <summary>How much of the title bar's width has to be on one monitor - or the whole of it, on a narrower window.</summary>
+        /// <summary>
+        /// How much of the title bar's width has to be on one monitor, or the whole of it on a narrower window.
+        /// </summary>
         internal const int ReachableWidth = 120;
 
         /// <summary>How much of the title strip's height has to be on that monitor.</summary>
         internal const int ReachableHeight = 12;
 
-        /// <summary>True when a person can see the top of a window at <paramref name="window"/> on one of the monitors, and take hold of it.</summary>
+        /// <summary>True when a person can see the top of the window on one of the monitors, and take hold of it.</summary>
         public static bool IsReachable(NativeWindows.RECT window, IReadOnlyList<MonitorArea> monitors)
         {
             int width = window.Right - window.Left;
@@ -67,7 +69,7 @@ namespace OutlookAI.Core.Com
             return false;
         }
 
-        /// <summary>The monitor most of <paramref name="window"/> lies on; null when it lies on none.</summary>
+        /// <summary>The monitor most of the window lies on; null when it lies on none.</summary>
         public static MonitorArea? MonitorOf(NativeWindows.RECT window, IReadOnlyList<MonitorArea> monitors)
         {
             MonitorArea? best = null;
@@ -92,11 +94,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Where a window at <paramref name="window"/> has to stand for a person to see it and take hold of it. It stays
-        /// where it is when it is within reach already, or when no monitor is known; one that lies partly on a monitor
-        /// moves the least that brings it into that monitor's free part; and one that lies on none goes to the middle of
-        /// the primary monitor, not to the nearest one, which for a window far to the left is whichever happens to stand
-        /// there. It keeps its size, cut to what is free.
+        /// Where a window has to stand for a person to see it and take hold of it. It stays where it is when it is within
+        /// reach already, or when no monitor is known. One that lies partly on a monitor moves the least that brings it
+        /// into that monitor's free part. One that lies on none goes to the middle of the primary monitor, not to the
+        /// nearest one, which for a window far to the left is whichever happens to stand there. It keeps its size, cut to
+        /// what is free.
         /// </summary>
         public static NativeWindows.RECT WithinReach(NativeWindows.RECT window, IReadOnlyList<MonitorArea> monitors)
         {

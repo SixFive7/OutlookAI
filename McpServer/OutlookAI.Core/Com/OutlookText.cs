@@ -10,27 +10,33 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// A draft's text as Outlook gives it for a plain-text or rich-text draft, by its letters and digits, for the read-back
+    /// The letters and digits of a draft's text as Outlook gives it for a plain-text or rich-text draft, for the read-back
     /// (<see cref="DraftReadBack"/>). Outlook writes things into such a text that nobody asked for: the address behind the
-    /// words of a link, the number or bullet of a list, the place of a file or picture. And what Word shows with a letter of a
-    /// symbol font, such as the smiley it makes of ":)", Outlook writes with other characters. Each is known here by its form,
-    /// and each for itself may be there or not: what was asked can hold the same thing in its own words, so none is left out
-    /// beforehand, and a text with a list and a table in it is compared as strictly as any other.
+    /// words of a link, the number or bullet of a list, the place of a file or picture. And what Word shows with a letter
+    /// of a symbol font, such as the smiley it makes of ":)", Outlook writes with other characters.
+    /// <para>
+    /// Each such addition is known here by its form, and each may be there or not. None is left out beforehand: what was
+    /// asked can hold the same thing in its own words, and a text with a list and a table in it is compared as strictly as
+    /// any other.
+    /// </para>
     /// </summary>
     internal sealed class OutlookText
     {
         /// <summary>
-        /// In this order: a link's address, <c>&lt;&lt; File: name &gt;&gt;</c>, a letter of a symbol font as Word gives it, and
-        /// at the start of a line the mark of a list, whose letters and digits end in a full stop or a bracket (or are the lone
-        /// "o" of a bullet) with a tab or spaces after it - a table's first cell has a tab after it too, and is not one. In a
-        /// plain-text draft that is one space, and there a mark is a number, one letter or a Roman number: "Dhr. " is a word.
+        /// In this order: a link's address; <c>&lt;&lt; File: name &gt;&gt;</c>; a letter of a symbol font as Word gives
+        /// it; and, at the start of a line, the mark of a list. Such a mark is letters and digits that end in a full stop
+        /// or a bracket, or the lone "o" of a bullet, with a tab or spaces after it. A table's first cell has a tab after
+        /// it too, and is not one. In a plain-text draft there is one space after it, and only a number, one letter or a
+        /// Roman number counts there: "Dhr. " is a word.
         /// </summary>
         private static readonly Regex Additions = new Regex(
             DraftCharacters.LinkAddress + @"|<<[^<>\r\n\v]*>>|[\uF000-\uF0FF]|(?<=^|[\r\n\v])[ \t]*(?:"
                 + @"(?:(?:\(?[0-9A-Z]{1,5}[.)]){1,4}|o)(?:\t| {2,})|(?:(?:\(?(?:[0-9]{1,5}|[A-Z]|[IVXLCDM]{1,5})[.)]){1,4}|o) )",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-        /// <summary>For each addition with a letter or digit in it, the place in <see cref="Characters"/> behind it, by the place it starts.</summary>
+        /// <summary>
+        /// Where each addition with a letter or digit in it starts in <see cref="Characters"/>, and where it ends.
+        /// </summary>
         private readonly Dictionary<int, int> _additions;
 
         private OutlookText(string characters, Dictionary<int, int> additions)
@@ -92,8 +98,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Every place where <paramref name="part"/> can end that starts at <paramref name="from"/>, an addition taken as a
-        /// part of it or passed over: none when it does not stand there.
+        /// Every place where <paramref name="part"/> can end when it starts at <paramref name="from"/>, each addition
+        /// either taken as a part of it or passed over; none when it does not stand there.
         /// </summary>
         internal IReadOnlyCollection<int> EndsOf(string part, int from)
         {

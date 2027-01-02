@@ -9,27 +9,30 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Com
 {
     /// <summary>
-    /// The window a person has a draft open in (2026-12-28). An update is written in that window and leaves it open: closing
-    /// it lost what stood in it, and ended an Outlook that had no other window. Outlook gives every window a mail of its own,
-    /// so an update has to go through that one: a draft opened by its id beside the window would be saved with the new text,
-    /// and the window would still show the old one and put it back with its next save.
+    /// The window a person has a draft open in. An update is written in that window and leaves it open: closing it would
+    /// lose what stands in it, and end an Outlook that has no other window. Outlook gives every window a mail of its own,
+    /// so an update has to go through that one. A draft opened by its id beside the window would be saved with the new
+    /// text, while the window still shows the old one and puts it back with its next save.
     /// <para>
-    /// A reply written in the reading pane has no window of its own: it stands in one of Outlook's main windows, which has its
-    /// mail (<c>ActiveInlineResponse</c>) and its text (<c>ActiveInlineResponseWordEditor</c>).
+    /// A reply written in the reading pane has no window of its own. It stands in one of Outlook's main windows, which has
+    /// its mail (<c>ActiveInlineResponse</c>) and its text (<c>ActiveInlineResponseWordEditor</c>).
     /// </para>
     /// </summary>
     internal static class OpenDraftWindow
     {
         /// <summary>
-        /// The mail in the window that shows <paramref name="draft"/>, for the caller to release, with that window's handle; null
-        /// when no window shows it. Only windows on the screen, or minimized, are asked which mail they hold: a hidden one is a
-        /// draft some OutlookAI is writing. <paramref name="mainWindow"/>, the caller's to release too, is Outlook's main window
-        /// when the draft stands in its reading pane, and null when the draft has a window of its own.
+        /// The mail in the window that shows <paramref name="draft"/>, for the caller to release, with that window's
+        /// handle; null when no window shows it. Only windows on the screen, or minimized, are asked which mail they hold:
+        /// a hidden one is a draft some OutlookAI is writing. <paramref name="mainWindow"/>, which the caller releases too,
+        /// is Outlook's main window when the draft stands in its reading pane, and null when the draft has a window of its
+        /// own.
         /// </summary>
         internal static object? MailIn(object application, object draft, out IntPtr window, out object? mainWindow) =>
             MailIn(application, draft, NativeWindows.IsWindowVisible, out window, out mainWindow);
 
-        /// <summary>The same, with who says whether a window is on the screen: a session nobody is signed in to has none that is.</summary>
+        /// <summary>
+        /// The same, with who says whether a window is on the screen: in a session nobody is signed in to, no window is.
+        /// </summary>
         internal static object? MailIn(
             object application, object draft, Func<IntPtr, bool> isOnScreen, out IntPtr window, out object? mainWindow)
         {
@@ -50,8 +53,8 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The mail with <paramref name="entryId"/> in one of the <paramref name="windows"/>, each of which says by
-        /// <paramref name="mailOf"/> what it holds, with that window; null when none of them has it.
+        /// The mail with <paramref name="entryId"/> in one of the <paramref name="windows"/>, with that window; null when
+        /// none of them has it. <paramref name="mailOf"/> gives the mail a window holds.
         /// </summary>
         private static object? Find(
             Func<object?> windows, Func<object, object?> mailOf, string entryId, Func<IntPtr, bool> isOnScreen, out IntPtr handle, out object? window)
@@ -111,10 +114,11 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether <paramref name="inWindow"/>, the mail of the window that shows <paramref name="stored"/>, holds something that
-        /// is not saved. Outlook says so of what a person does there, and of what a program writes in the text of a window on the
-        /// screen (LTSC 2024, 2026-12-29); of one that is not it does not (<see cref="DraftEdit"/>), so the two are compared as
-        /// well. That finds nothing where Outlook gives the window's text for both. An Outlook that does not say counts as yes.
+        /// Whether <paramref name="inWindow"/>, the mail of the window that shows <paramref name="stored"/>, holds
+        /// something that is not saved. Outlook says so of what a person does there, and of what a program writes in the
+        /// text of a window on the screen (Office LTSC 2024), but not of a window that is not on the screen
+        /// (<see cref="DraftEdit"/>). So the two are compared as well, which finds nothing where Outlook gives the window's
+        /// text for both. An Outlook that does not answer counts as yes.
         /// </summary>
         internal static bool HoldsUnsaved(object stored, object inWindow)
         {
@@ -140,8 +144,8 @@ namespace OutlookAI.Core.Com
             OutlookComSession.SnapshotAttachments(mail, out _));
 
         /// <summary>
-        /// What a person reads of a mail, to compare with a second reading of it: the title, the words of the text, to whom it
-        /// goes and the files it carries. Not how the text looks, nor the pictures in it, which Outlook names anew.
+        /// What a person reads of a mail, to compare with a second reading of it: the title, the words of the text, to whom
+        /// it goes and the files it carries. Not how the text looks, nor the pictures in it, which Outlook names anew.
         /// </summary>
         internal static string Reads(
             string? subject, string? body, IEnumerable<ComRecipientInfo> recipients, IEnumerable<ComAttachmentInfo> attachments)
@@ -153,15 +157,17 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// Whether Outlook gave an attachment this name, for something in the text of the mail: a picture, counted from 1 at each
-        /// save, or what it keeps of the Office objects.
+        /// Whether Outlook gave an attachment this name, for something in the text of the mail: a picture, counted from 1
+        /// at each save, or what it keeps of the Office objects.
         /// </summary>
         internal static bool IsNamedForTheText(string name) => NameForTheText.IsMatch(name);
 
         private static readonly Regex NameForTheText =
             new Regex(@"^(image\d{3}\.\w+|oledata\.mso)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-        /// <summary>Saves the mail of a person's window as it stands there. Null when that was done, else why not.</summary>
+        /// <summary>
+        /// Saves the mail of a person's window as it stands there. Null when that was done, else why not.
+        /// </summary>
         internal static string? Save(object inWindow)
         {
             try
@@ -181,14 +187,14 @@ namespace OutlookAI.Core.Com
         }
 
         /// <summary>
-        /// The reply in the reading pane of <paramref name="mainWindow"/>, with the two things an inspector gives of its mail
-        /// (<see cref="ComposeSurface.ReadEditorDirectly"/>, <see cref="DraftEdit"/>): a reply there has no inspector, and
-        /// asking for one would take it out of the pane.
+        /// The reply in the reading pane of <paramref name="mainWindow"/>, with the two things an inspector gives of its
+        /// mail (<see cref="ComposeSurface.ReadEditorDirectly"/>, <see cref="DraftEdit"/>). A reply there has no inspector,
+        /// and asking for one would take it out of the pane.
         /// </summary>
         internal static object InReadingPane(object mainWindow) => new ReadingPane(mainWindow);
 
-        // Internal, not private: its two members are read by name (dynamic) in other classes, and C# finds no member of a type
-        // that the class asking cannot see.
+        // Internal, not private: its two members are read by name (dynamic) in other classes, and C# finds no member of a
+        // type that the class asking cannot see.
         internal sealed class ReadingPane
         {
             private readonly object _mainWindow;
