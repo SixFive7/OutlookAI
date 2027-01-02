@@ -346,15 +346,6 @@ public sealed class McpStdioClient : IAsyncDisposable
         });
     }
 
-    /// <summary>Calls a tool and gives its answer as text.</summary>
-    public async Task<string> CallToolRawTextAsync(string name, object arguments)
-    {
-        JsonElement call = await RoundTripAsync("tools/call", new { name, arguments });
-        return call.GetProperty("result").GetProperty("content").EnumerateArray()
-            .First(c => c.GetProperty("type").GetString() == "text")
-            .GetProperty("text").GetString()!;
-    }
-
     /// <summary>Closes stdin and waits for the server to exit, as it has to when a chat ends.</summary>
     public async Task<bool> CloseAndAwaitExitAsync(TimeSpan timeout)
     {
@@ -410,10 +401,7 @@ public sealed class McpStdioClient : IAsyncDisposable
         RefuseUndeclaredOutlookContact(tool);
 
         // And the real audit log, which audit_log reads.
-        if (parameters is not null)
-        {
-            RefuseUndeclaredAuditLogContact(parameters);
-        }
+        RefuseUndeclaredAuditLogContact(tool, ArgumentsOf(parameters));
     }
 
     /// <summary>The <c>arguments</c> object of a <c>tools/call</c>'s parameters, or an undefined element.</summary>
@@ -512,22 +500,13 @@ public sealed class McpStdioClient : IAsyncDisposable
     /// A hit id goes through: a new server knows none, so the call ends before that line.
     /// </para>
     /// </summary>
-    private void RefuseUndeclaredAuditLogContact(object parameters)
+    private void RefuseUndeclaredAuditLogContact(string? tool, JsonElement arguments)
     {
         if (_outlookReachingToolsAllowed)
         {
             return;
         }
 
-        JsonElement envelope = JsonSerializer.SerializeToElement(parameters);
-        if (envelope.ValueKind != JsonValueKind.Object
-            || !envelope.TryGetProperty("name", out JsonElement nameProperty))
-        {
-            return;
-        }
-
-        string? tool = nameProperty.GetString();
-        JsonElement arguments = envelope.TryGetProperty("arguments", out JsonElement args) ? args : default;
         string? refusal = DescribeAuditLogContact(tool, arguments);
         if (refusal == null)
         {

@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -15,17 +14,10 @@ namespace OutlookAI.McpServer.Tests.T3;
 /// </summary>
 public sealed class McpStdioConformanceTests
 {
-    private static string ServerExePath =>
-        typeof(McpStdioConformanceTests).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == "McpServerExePath")?.Value
-        ?? throw new InvalidOperationException("AssemblyMetadata 'McpServerExePath' is missing.");
-
     [Fact]
     public async Task Handshake_ListsTools_And_CallsATool()
     {
-        string exePath = ServerExePath;
-        Assert.True(File.Exists(exePath), $"Server exe not found at '{exePath}' - build OutlookAI.McpServer first.");
+        string exePath = McpStdioClient.ServerExePath;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

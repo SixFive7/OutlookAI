@@ -75,6 +75,9 @@ public sealed class ComHostSupervisionLiveTests
         JsonElement comHost = health.GetProperty("outlook").GetProperty("comHost");
         string reported = comHost.GetRawText();
 
+        // A COM call that hangs is ended with the process that made it; its thread and its Outlook objects cannot be had back in
+        // another way. The count says so: a new server starts at none. The process ids do not: Windows uses an id again, and the
+        // new host can have the one that was just free.
         Assert.Equal("child-process", comHost.GetProperty("mode").GetString());
         Assert.True(
             comHost.GetProperty("restartCount").GetInt32() >= 1,
@@ -149,26 +152,6 @@ public sealed class ComHostSupervisionLiveTests
 
     [Fact]
     [Trait("Requires", "OutlookInstance")]
-    public async Task TheWedgedHostProcessIsEnded_NotReused()
-    {
-        await using McpStdioClient client = await StartAsync(TimeSpan.FromSeconds(120), "hang:GetAccounts");
-
-        int restartsBefore = await RestartCountAsync(client);
-
-        _ = await CallRawAsync(client, "list_accounts", new { });
-
-        int restartsAfter = await RestartCountAsync(client);
-
-        // A COM call that hangs is ended with the process that made it; its thread and its Outlook objects cannot be had back
-        // in another way. The count says so. The process ids do not: Windows uses an id again, and the new host can have the
-        // one that was just free.
-        Assert.True(
-            restartsAfter > restartsBefore,
-            $"the wedged host must be replaced; restarts went {restartsBefore} -> {restartsAfter}");
-    }
-
-    [Fact]
-    [Trait("Requires", "OutlookInstance")]
     public async Task NoComHostSurvivesTheServer()
     {
         // A host that outlives its server holds Outlook, and one that hangs holds it for good. A server that is ended by force
@@ -227,12 +210,6 @@ public sealed class ComHostSupervisionLiveTests
             comHost.GetProperty("unresponsive").GetBoolean(),
             $"health must disclose that COM requests are being refused. comHost={comHost.GetRawText()}");
         Assert.True(comHost.GetProperty("consecutiveTimeouts").GetInt32() >= ComHostPolicy.UnresponsiveTimeoutThreshold);
-    }
-
-    private static async Task<int> RestartCountAsync(McpStdioClient client)
-    {
-        JsonElement health = PayloadOf(await CallRawAsync(client, "outlook_health", new { }));
-        return health.GetProperty("outlook").GetProperty("comHost").GetProperty("restartCount").GetInt32();
     }
 
     private static async Task<int?> ComHostPidAsync(McpStdioClient client)

@@ -71,9 +71,7 @@ public sealed class ComHostTurnTests
     public async Task AStepOfALookAtAFolder_WithNoOutlookToAsk_StartsNone(OutlookLivenessState outlook)
     {
         // The look at a folder goes on beside the tools for a minute or more, and the user can close Outlook in that time.
-        using ComHostSupervisor supervisor = new(
-            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = ComHostFaultInjection.SessionAnswerKind + ":0:*" },
-            outlook);
+        using ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":0:*", outlook);
         OutlookUnavailableException closed = await Assert.ThrowsAsync<OutlookUnavailableException>(
             () => Ask(supervisor, nameof(IOutlookSession.ReadFolderRows), Ample));
         Assert.Contains("closed", closed.Message, StringComparison.Ordinal);
@@ -86,9 +84,7 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task AnOutlookThatCouldNotBeStarted_IsSaidWithTheReason_AndNotThatItIsStillStarting()
     {
-        using ComHostSupervisor supervisor = new(
-            new Dictionary<string, string>(StringComparer.Ordinal) { [ComHostFaultInjection.Variable] = "throw:" + nameof(IOutlookSession.GetProfileName) },
-            OutlookLivenessState.NotRunning);
+        using ComHostSupervisor supervisor = Supervisor("throw:" + nameof(IOutlookSession.GetProfileName), OutlookLivenessState.NotRunning);
         await Assert.ThrowsAsync<ComHostStartingException>(() => Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample));
 
         // The start goes on in the background, and a new one is made 20 s after this one at the earliest.
@@ -437,12 +433,6 @@ public sealed class ComHostTurnTests
         Assert.Equal(0, supervisor.RestartCount);
     }
 
-    private static int DraftLines(string tool)
-    {
-        string log = Path.Combine(AuditIsolation.ThrowawayDirectory, "audit.log");
-        return File.Exists(log)
-            ? File.ReadAllLines(log).Count(line => line.Contains(" op=" + tool + " ", StringComparison.Ordinal)
-                && line.Contains(ComHostFaultInjection.AnsweredDraftEntryId, StringComparison.Ordinal))
-            : 0;
-    }
+    private static int DraftLines(string tool) =>
+        AuditLines.Of(ComHostFaultInjection.AnsweredDraftEntryId).Count(line => line.Contains(" op=" + tool + " ", StringComparison.Ordinal));
 }

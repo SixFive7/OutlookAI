@@ -68,7 +68,7 @@ public sealed class AnswersElsewhereTests
             ReplyToAdvice = "This reply goes elsewhere.",
         };
         ComDraftCreateResult arrived = JsonSerializer.Deserialize<ComDraftCreateResult>(JsonSerializer.Serialize(made, ComHostProtocol.Json), ComHostProtocol.Json)!;
-        using MailService service = new(new DeadGateway(), null, null);
+        using MailService service = new(DirectGateway.WithoutOutlook(), null, null);
 
         DraftOutcome answer = service.ToDraftOutcome("reply", arrived, null, "DD", ComDraftBody.FromText("Yes."), Array.Empty<string>(), Array.Empty<DraftAttachmentFile>());
 

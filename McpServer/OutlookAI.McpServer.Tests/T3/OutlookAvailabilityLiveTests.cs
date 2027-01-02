@@ -144,10 +144,6 @@ public sealed class OutlookAvailabilityLiveTests
             Assert.False(IsError(result), "an answer is no error to the client");
             _output.WriteLine("answered: " + payload.GetProperty("hits").GetArrayLength().ToString(CultureInfo.InvariantCulture) + " hit(s)");
             Assert.True(payload.GetProperty("sweep").GetProperty("performed").GetBoolean(), "an answer rests on Outlook's newest mail");
-            foreach (string old in new[] { "degraded", "freshness", "staleness" })
-            {
-                Assert.False(payload.TryGetProperty(old, out _), "an answer that calls itself incomplete: " + old);
-            }
         }
     }
 

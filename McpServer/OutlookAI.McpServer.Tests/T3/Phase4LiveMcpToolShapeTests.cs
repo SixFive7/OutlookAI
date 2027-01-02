@@ -34,9 +34,10 @@ public sealed class Phase4LiveMcpToolShapeTests
     [Fact]
     [Trait("Requires", "MailAccount")]
     [Trait("Requires", "Transport")]
-    public async Task DraftTools_GoldenShapes_OverRealStdio_WithAuditLines()
+    public async Task DraftTools_Answers_OverRealStdio_WithAuditLines()
     {
-        int auditLinesBefore = CountAuditLines();
+        // The server's own process writes the real log, and AuditIsolation reaches the test's process alone.
+        int auditLinesBefore = AuditLines.Count(AuditLog.DefaultLogPath);
         string seedSubject = LiveOutlookTestMailer.TaggedSubject(Marker, "t3seed");
         var draftEntryIds = new List<string>();
         try
@@ -91,7 +92,7 @@ public sealed class Phase4LiveMcpToolShapeTests
             draftEntryIds.Add(AssertDraftShape(fresh, "new"));
 
             // --- The audit log has a line for each, with the draft's EntryID.
-            IReadOnlyList<string> newLines = ReadAuditLinesAfter(auditLinesBefore);
+            IReadOnlyList<string> newLines = AuditLines.After(AuditLog.DefaultLogPath, auditLinesBefore);
             AssertAuditLine(newLines, "reply_draft", draftEntryIds[0]);
             AssertAuditLine(newLines, "replyall_draft", draftEntryIds[1]);
             AssertAuditLine(newLines, "forward_draft", draftEntryIds[2]);
@@ -138,12 +139,6 @@ public sealed class Phase4LiveMcpToolShapeTests
             + $"signatureInjected={sig.GetBoolean()} recipients={outcome.GetProperty("recipients").GetArrayLength()}");
         return entryId;
     }
-
-    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
-    // This class runs on a test machine only.
-    private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
-
-    private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.DefaultLogPath, skipCount);
 
     private static void AssertAuditLine(IReadOnlyList<string> lines, string operation, string entryId)
     {

@@ -24,6 +24,9 @@ internal sealed class DirectGateway : IComGateway
         _connected = connected;
     }
 
+    /// <summary>A gateway with no Outlook behind it: <see cref="Down"/> from the start, for a test that asks Outlook nothing.</summary>
+    internal static DirectGateway WithoutOutlook() => new(ForwardingSession.Create((_, _) => null, defaultsForTheRest: true)) { Down = true };
+
     public event Action? OutlookGone;
 
     /// <summary>Says that Outlook has gone, as the gateway of a session does.</summary>

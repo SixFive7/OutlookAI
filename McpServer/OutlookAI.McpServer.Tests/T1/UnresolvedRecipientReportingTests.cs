@@ -231,7 +231,7 @@ public sealed class UnresolvedRecipientReportingTests
             displayed: false,
             unresolvedRecipients: Addresses(unresolvedCount));
 
-        using MailService service = new MailService(new DeadGateway(), null, null);
+        using MailService service = new MailService(DirectGateway.WithoutOutlook(), null, null);
         return service.ToDraftOutcome(
             "new",
             created,
@@ -260,7 +260,7 @@ public sealed class UnresolvedRecipientReportingTests
             signatureOverrideError: null,
             conversationTopicPreserved: null);
 
-        using MailService service = new MailService(new DeadGateway(), null, null);
+        using MailService service = new MailService(DirectGateway.WithoutOutlook(), null, null);
         return service.ToUpdateOutcome(
             updated,
             hitId: null,

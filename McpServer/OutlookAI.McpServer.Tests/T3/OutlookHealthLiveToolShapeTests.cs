@@ -67,7 +67,8 @@ public sealed class OutlookHealthLiveToolShapeTests
     {
         await using McpStdioClient client = await StartAsync();
 
-        JsonElement report = await client.CallToolAsync("outlook_health", new { });
+        (JsonElement report, bool isError) = await client.CallToolWithIsErrorAsync("outlook_health", new { });
+        Assert.False(isError, "outlook_health reports what is wrong and is no error itself");
 
         string status = report.GetProperty("status").GetString()!;
         Assert.True(status is "ok" or "degraded", $"unexpected status '{status}'");
@@ -116,23 +117,5 @@ public sealed class OutlookHealthLiveToolShapeTests
         {
             Assert.True(report.GetProperty("problems").GetArrayLength() > 0);
         }
-    }
-
-    /// <summary>
-    /// <c>outlook_health</c> as a plain <c>tools/call</c>, and not marked as an error. What
-    /// <see cref="McpStdioConformanceTests"/> calls never reaches Outlook.
-    /// </summary>
-    [Fact]
-    [Trait("Requires", "OutlookInstance")]
-    [Trait("Writes", "Nothing")]
-    public async Task OutlookHealth_IsCallableOverRawStdio_AndAnswersWithAStatus()
-    {
-        await using McpStdioClient client = await StartAsync();
-
-        (JsonElement payload, bool isError) = await client.CallToolWithIsErrorAsync("outlook_health", new { });
-
-        Assert.False(isError, "outlook_health tool call reported isError=true.");
-        string? status = payload.GetProperty("status").GetString();
-        Assert.True(status is "ok" or "degraded", $"unexpected outlook_health status '{status}'");
     }
 }

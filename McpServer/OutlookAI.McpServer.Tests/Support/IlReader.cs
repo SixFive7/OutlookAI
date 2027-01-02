@@ -42,16 +42,7 @@ internal static class IlReader
     /// </summary>
     public static IReadOnlyList<IlInstruction> Read(MethodBase method, bool withFields)
     {
-        byte[]? il;
-        try
-        {
-            il = method.GetMethodBody()?.GetILAsByteArray();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or BadImageFormatException)
-        {
-            il = null;
-        }
-
+        byte[]? il = SafeIl(method);
         if (il == null)
         {
             return Array.Empty<IlInstruction>();
@@ -158,7 +149,7 @@ internal static class IlReader
         {
             return method.GetMethodBody()?.GetILAsByteArray();
         }
-        catch (Exception ex) when (ex is InvalidOperationException || ex is NotSupportedException)
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or BadImageFormatException)
         {
             return null;
         }

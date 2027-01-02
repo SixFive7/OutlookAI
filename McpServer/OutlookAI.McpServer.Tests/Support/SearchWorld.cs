@@ -1086,7 +1086,7 @@ internal sealed class SearchWorld
         private static readonly byte[] InFrontOfAnId = { 0xEF, 0x01, 0x02, 0x03 };
 
         private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] columns)
-            => columns.ToDictionary(c => c.Name, c => c.Value, StringComparer.OrdinalIgnoreCase);
+            => IndexRows.Columns(columns);
     }
 
     /// <summary>A mail as <c>read</c> gets it from Outlook.</summary>

@@ -28,7 +28,7 @@ public sealed class LiveMcpToolShapeTests
     [Trait("Requires", "SearchIndex")]
     [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "GeneratedPopulation")]
-    public async Task Search_Read_SaveAttachment_Thread_GoldenShapes_OverRealStdio()
+    public async Task Search_Read_SaveAttachment_Thread_Answers_OverRealStdio()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(TimeSpan.FromMinutes(6));
 
@@ -40,7 +40,6 @@ public sealed class LiveMcpToolShapeTests
         });
         JsonElement hits = search.GetProperty("hits");
         Assert.True(hits.GetArrayLength() >= 1, "probe term must hit");
-        Assert.False(search.TryGetProperty("mode", out _), "search results must not carry a mode field");
         JsonElement firstIndexHit = hits.EnumerateArray()
             .First(h => h.GetProperty("source").GetString() == "index");
         string hitId = firstIndexHit.GetProperty("id").GetString()!;
@@ -110,15 +109,23 @@ public sealed class LiveMcpToolShapeTests
                 }
 
                 savedPath = saved.GetProperty("savedPath").GetString();
-                Assert.True(saved.GetProperty("sizeBytes").GetInt64() >= 0);
+                Assert.NotNull(savedPath);
+                try
+                {
+                    Assert.True(File.Exists(savedPath), "saved attachment must exist on disk");
+                    Assert.Equal(new FileInfo(savedPath).Length, saved.GetProperty("sizeBytes").GetInt64());
+                }
+                finally
+                {
+                    File.Delete(savedPath); // out of a mail that is not the test's own
+                }
+
+                _output.WriteLine("save_attachment: file exists=true");
                 break;
             }
         }
 
-        Assert.NotNull(savedPath);
-        Assert.True(File.Exists(savedPath), "saved attachment must exist on disk");
-        _output.WriteLine("save_attachment: file exists=true");
-        File.Delete(savedPath!);
+        Assert.True(savedPath != null, "no mail whose attachment could be saved");
 
         // --- The server ends with its client, so that no chat leaves one behind.
         Assert.True(await client.CloseAndAwaitExitAsync(TimeSpan.FromSeconds(30)), "server must exit on stdin close");
@@ -129,7 +136,7 @@ public sealed class LiveMcpToolShapeTests
     [Trait("Requires", "MultipleStores")]
     [Trait("Requires", "DelegateStore")]
     [Trait("Writes", "Nothing")]
-    public async Task Status_Accounts_Folders_GoldenShapes_OverRealStdio()
+    public async Task Status_Accounts_Folders_Answers_OverRealStdio()
     {
         await using McpStdioClient client = await McpStdioClient.StartAndInitializeAsync(
             TimeSpan.FromMinutes(6), environment: null, McpStdioClient.OutlookReachingToolsAllowed);

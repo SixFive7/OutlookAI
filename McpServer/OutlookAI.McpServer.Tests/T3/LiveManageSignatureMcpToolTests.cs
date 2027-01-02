@@ -36,7 +36,8 @@ public sealed class LiveManageSignatureMcpToolTests
     {
         string name = _fixture.TestSignatureName("Wire");
         string directory = SignatureCatalog.DefaultSignatureDirectory;
-        int auditBefore = CountAuditLines();
+        // The server's own process writes the real log, and AuditIsolation reaches the test's process alone.
+        int auditBefore = AuditLines.Count(AuditLog.DefaultLogPath);
         List<string> backupsToCleanUp = new();
 
         try
@@ -87,6 +88,9 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.Equal("InvalidArgument", Field(rejected, "error").GetProperty("type").GetString());
             Assert.Contains("does not exist", Field(rejected, "error").GetProperty("message").GetString(),
                 StringComparison.OrdinalIgnoreCase);
+            string kept = File.ReadAllText(Path.Combine(directory, name + ".txt"));
+            Assert.Contains("Wire updated " + _fixture.RunMarker, kept, StringComparison.Ordinal);
+            Assert.DoesNotContain("should not land", kept, StringComparison.Ordinal);
 
             // Delete: another backup, and the files are gone.
             JsonElement deleted = await client.CallToolAsync("manage_signature", new { action = "delete", name });
@@ -97,7 +101,7 @@ public sealed class LiveManageSignatureMcpToolTests
             Assert.False(File.Exists(Path.Combine(directory, name + ".htm")));
 
             // The audit lines of the server's own process.
-            IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
+            IReadOnlyList<string> lines = AuditLines.After(AuditLog.DefaultLogPath, auditBefore);
             Assert.Contains(lines, l => l.Contains(" op=manage_signature ", StringComparison.Ordinal)
                 && l.Contains("action=\"create\"", StringComparison.Ordinal)
                 && l.Contains("name=\"" + name + "\"", StringComparison.Ordinal));
@@ -147,10 +151,4 @@ public sealed class LiveManageSignatureMcpToolTests
         Assert.True(answer.TryGetProperty(name, out JsonElement value), "the tool answered without '" + name + "': " + answer.GetRawText());
         return value;
     }
-
-    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
-    // This class runs on a test machine only.
-    private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
-
-    private static IReadOnlyList<string> ReadAuditLinesAfter(int skip) => AuditLines.After(AuditLog.DefaultLogPath, skip);
 }

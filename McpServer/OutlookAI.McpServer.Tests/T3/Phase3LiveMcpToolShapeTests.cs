@@ -28,7 +28,7 @@ public sealed class Phase3LiveMcpToolShapeTests
     [Fact]
     [Trait("Requires", "InteractiveDesktop")]
     [Trait("Requires", "GeneratedPopulation")]
-    public async Task ShowMe_GoldenShapes_OverRealStdio()
+    public async Task ShowMe_Answers_OverRealStdio()
     {
         string hub = _settings.TestHubStoreDisplayName;
 
@@ -70,6 +70,8 @@ public sealed class Phase3LiveMcpToolShapeTests
         string entryId = opened.GetProperty("entryId").GetString()!;
         Assert.True(entryId.Length >= 48, "open_in_outlook must return the real EntryID");
 
+        bool closed;
+        string? closeError;
         try
         {
             bool inspectorSeen = false;
@@ -88,8 +90,10 @@ public sealed class Phase3LiveMcpToolShapeTests
         }
         finally
         {
-            session.TryCloseInspectorByEntryId(entryId, out _);
+            closed = session.TryCloseInspectorByEntryId(entryId, out closeError);
         }
+
+        Assert.True(closed, "the mail's window is still open: " + closeError);
 
         // --- show_search_results, with a word that no mail has.
         JsonElement shown = await client.CallToolAsync("show_search_results", new
@@ -102,7 +106,7 @@ public sealed class Phase3LiveMcpToolShapeTests
         Assert.Equal("current_folder", shown.GetProperty("scope").GetString());
         _output.WriteLine("show_search_results: displayed=true scope echoed");
         await Task.Delay(500);
-        session.TryClearSearch(out _);
+        _output.WriteLine($"search cleared={session.TryClearSearch(out string? clearError)} {clearError}");
 
         // The note about other results has to be there exactly when outlook_health says that Outlook's own search asks the
         // mail server, whichever it is on this machine. T2/LiveUiSearchBackendTests tries both.

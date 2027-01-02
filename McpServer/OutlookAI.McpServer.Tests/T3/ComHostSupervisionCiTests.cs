@@ -81,6 +81,8 @@ public sealed class ComHostSupervisionCiTests
 
         Assert.True(result.GetProperty("isError").GetBoolean());
 
+        // A timeout, and not a lost connection: ending the host breaks its connection too, and an answer that says so would hide
+        // that the server ended the host, and why.
         JsonElement error = PayloadOf(result).GetProperty("error");
         Assert.Equal("Timeout", error.GetProperty("type").GetString());
 
@@ -88,20 +90,6 @@ public sealed class ComHostSupervisionCiTests
         string message = error.GetProperty("message").GetString()!;
         Assert.Contains("GetAccounts", message, StringComparison.Ordinal);
         Assert.Contains("within 4 s", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task TimeoutIsReportedAsATimeout_NotAsALostConnection()
-    {
-        // Ending the host breaks its connection too, and that must not be what the caller is told: it would hide that the
-        // server ended the host, and why.
-        await using McpStdioClient client = await StartAsync(TimeSpan.FromSeconds(120), "hang:GetAccounts");
-
-        JsonElement result = await CallRawAsync(client, "list_accounts", new { });
-        JsonElement error = PayloadOf(result).GetProperty("error");
-
-        Assert.Equal("Timeout", error.GetProperty("type").GetString());
-        Assert.NotEqual("ComHostUnavailable", error.GetProperty("type").GetString());
     }
 
     [Fact]
@@ -187,8 +175,6 @@ public sealed class ComHostSupervisionCiTests
 
         // The type too: what the agent reads goes with it.
         Assert.Equal(nameof(InvalidOperationException), type);
-        Assert.NotEqual("ComHostRemoteException", type);
-        Assert.NotEqual("TargetInvocationException", type);
     }
 
     [Fact]

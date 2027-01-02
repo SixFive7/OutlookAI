@@ -80,7 +80,7 @@ public sealed class SetupRunningTests
     [Fact]
     public void UpdateDraft_SaysNothingWasSent_NotThatItsOutcomeIsUnknown()
     {
-        using MailService service = new(new DirectGateway(ForwardingSession.Create((_, _) => null, defaultsForTheRest: true)) { Down = true });
+        using MailService service = new(DirectGateway.WithoutOutlook());
 
         _ = Assert.Throws<OutlookUnavailableException>(() => service.UpdateDraft(DraftId, subject: "New subject"));
     }

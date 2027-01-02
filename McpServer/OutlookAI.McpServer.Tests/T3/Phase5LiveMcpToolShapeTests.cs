@@ -40,7 +40,8 @@ public sealed class Phase5LiveMcpToolShapeTests
     [Trait("Requires", "Transport")]
     public async Task SendTool_TwoStepFlow_RoundTrip_OverRealStdio_WithAuditLines()
     {
-        int auditBefore = CountAuditLines();
+        // The server's own process writes the real log, and AuditIsolation reaches the test's process alone.
+        int auditBefore = AuditLines.Count(AuditLog.DefaultLogPath);
         string sendSubject = _fixture.TaggedSubject("send-rt");
         try
         {
@@ -133,7 +134,7 @@ public sealed class Phase5LiveMcpToolShapeTests
             _output.WriteLine($"sent items: copy visible {sentFilingSeconds:F1} s after send");
 
             // --- The audit log has a line for each step, in their order.
-            IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
+            IReadOnlyList<string> lines = AuditLines.After(AuditLog.DefaultLogPath, auditBefore);
             int issuedIndex = IndexOfLine(lines, " op=send_token_issued ", draftEntryId, null);
             int startedIndex = IndexOfLine(lines, " op=send_started ", draftEntryId, "approvedBy=\"confirm_token\"");
             int sendIndex = IndexOfLine(lines, " op=send ", draftEntryId, "accountVerified=\"true\"");
@@ -165,7 +166,8 @@ public sealed class Phase5LiveMcpToolShapeTests
     public async Task SendTool_TheUsersWords_SendInOneCall_OverRealStdio_AndARepeatSendsNothing()
     {
         const string Words = "Send it yourself when it is done, don't ask me.";
-        int auditBefore = CountAuditLines();
+        // The server's own process writes the real log, and AuditIsolation reaches the test's process alone.
+        int auditBefore = AuditLines.Count(AuditLog.DefaultLogPath);
         string sendSubject = _fixture.TaggedSubject("send-words");
         try
         {
@@ -198,7 +200,7 @@ public sealed class Phase5LiveMcpToolShapeTests
                 string.Equals(arrived.SenderAddress, Hub, StringComparison.OrdinalIgnoreCase),
                 "the RECEIVED copy must report the hub as sender (From identity)");
 
-            IReadOnlyList<string> lines = ReadAuditLinesAfter(auditBefore);
+            IReadOnlyList<string> lines = AuditLines.After(AuditLog.DefaultLogPath, auditBefore);
             string words = "userDirection=\"" + Words + "\"";
             Assert.True(IndexOfLine(lines, " op=send_token_issued ", draftEntryId, null) < 0, "one call gives no code");
             int startedIndex = IndexOfLine(lines, " op=send_started ", draftEntryId, "approvedBy=\"user_direction\"");
@@ -237,12 +239,6 @@ public sealed class Phase5LiveMcpToolShapeTests
         throw new TimeoutException(
             $"Sent Items copy of the sent mail not visible within {ArrivalSeconds} s.");
     }
-
-    // The real log, because the server's own process writes these lines, and AuditIsolation reaches the test's process alone.
-    // This class runs on a test machine only.
-    private static int CountAuditLines() => AuditLines.Count(AuditLog.DefaultLogPath);
-
-    private static IReadOnlyList<string> ReadAuditLinesAfter(int skipCount) => AuditLines.After(AuditLog.DefaultLogPath, skipCount);
 
     private static int IndexOfLine(IReadOnlyList<string> lines, string opFragment, string entryId, string? extraFragment)
     {

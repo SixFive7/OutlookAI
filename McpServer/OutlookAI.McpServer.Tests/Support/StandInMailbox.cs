@@ -219,7 +219,8 @@ public sealed class StandInItem
         EntryID = entryId;
     }
 
-    public string EntryID { get; }
+    /// <summary>Another one after every move, and after a delete to Deleted Items, as in an Exchange mailbox.</summary>
+    public string EntryID { get; private set; }
 
     public string? Subject { get; set; }
 
@@ -255,14 +256,22 @@ public sealed class StandInItem
         _folder.Held.Remove(this);
         target?.Held.Add(this);
         _folder = target;
+        EntryID = store.NextId();
     }
 
     public StandInItem Move(StandInFolder target)
     {
         Moves++;
-        return MovedAs == null ? Put(target) : MovedAs(target);
+        if (MovedAs != null)
+        {
+            return MovedAs(target);
+        }
+
+        EntryID = target.Store.NextId();
+        return Put(target);
     }
 
+    /// <summary>Into another folder, and it keeps its id, as it can in a data file.</summary>
     internal StandInItem Put(StandInFolder target)
     {
         _folder!.Held.Remove(this);

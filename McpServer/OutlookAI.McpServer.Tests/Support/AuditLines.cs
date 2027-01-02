@@ -16,32 +16,34 @@ internal static class AuditLines
     /// <summary>How many lines the log at <paramref name="path"/> holds; none when it is not there yet.</summary>
     public static int Count(string path)
     {
-        return File.Exists(path) ? File.ReadAllLines(path).Length : 0;
+        return Read(path).Count;
     }
 
     /// <summary>The lines added to the log at <paramref name="path"/> since it held <paramref name="skip"/>.</summary>
     public static IReadOnlyList<string> After(string path, int skip)
     {
         Assert.True(File.Exists(path), "the audit log must exist after the operations under test");
-        return File.ReadAllLines(path).Skip(skip).ToList();
+        return Read(path).Skip(skip).ToList();
     }
 
     /// <summary>The lines of this process's own log that hold <paramref name="part"/>, an id no other test uses, oldest first.</summary>
     public static IReadOnlyList<string> Of(string part)
     {
-        if (!File.Exists(AuditLog.EffectiveLogPath))
-        {
-            return Array.Empty<string>();
-        }
+        return Read(AuditLog.EffectiveLogPath).Where(line => line.Contains(part, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
 
-        // Shared for writing: other test classes append to the same log while this one reads it.
-        using FileStream stream = new FileStream(
-            AuditLog.EffectiveLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using StreamReader reader = new StreamReader(stream);
+    /// <summary>
+    /// The lines of a log, oldest first; none when it is not there yet. Shared for writing, because other tests and the server of
+    /// a live test add lines while this reads.
+    /// </summary>
+    private static List<string> Read(string path)
+    {
         List<string> lines = new List<string>();
-        for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
+        if (File.Exists(path))
         {
-            if (line.Contains(part, StringComparison.OrdinalIgnoreCase))
+            using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using StreamReader reader = new StreamReader(stream);
+            for (string? line = reader.ReadLine(); line != null; line = reader.ReadLine())
             {
                 lines.Add(line);
             }

@@ -33,7 +33,7 @@ public sealed class MoveArchiveLiveMcpToolTests
 
     [Fact]
     [Trait("Requires", "Transport")]
-    public async Task MoveAndArchive_GoldenShapes_OverRealStdio()
+    public async Task MoveAndArchive_Answers_OverRealStdio()
     {
         // A test folder of an earlier run would spoil what is asserted about the one that is made here.
         LiveOutlookTestMailer.DeleteTestFolders(Hub);
