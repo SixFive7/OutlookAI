@@ -333,8 +333,8 @@ namespace OutlookAI.TaskPane
                         return;
                     _stop = null;
                     _requestTimer.Stop();
-                    // The person went on in the mail meanwhile, and the keyboard stays there.
-                    if (!btnStop.Focused && !_stoppedByPerson)
+                    // The person went on in the mail meanwhile, also after Stop, and the keyboard stays there.
+                    if (!ContainsFocus)
                         _pressed = null;
                     btnStop.Visible = false;
                 });
