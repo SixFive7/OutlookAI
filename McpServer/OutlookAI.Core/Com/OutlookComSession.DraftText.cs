@@ -77,7 +77,7 @@ namespace OutlookAI.Core.Com
                 {
                     if (!signatureIsAccountDefault)
                     {
-                        return (false, "SignatureFileMissing");
+                        return (false, ComposeDocument.SignatureFileMissing);
                     }
 
                     // The account's default signature has no file any more, so there is none, as in Outlook itself.
@@ -143,7 +143,7 @@ namespace OutlookAI.Core.Com
                 {
                     // Reported only when Outlook had no window that a person could see.
                     promotedWindowless = route == DraftEditorRoute.Promote && windowless;
-                    wordBefore = ComposeDocument.ReadWholeText(document!);
+                    wordBefore = WordRange.ReadWholeText(document!);
                 }
 
                 // Outlook marks no quoted mail in a plain-text draft. Without a mark all of it would count as the text
@@ -203,7 +203,7 @@ namespace OutlookAI.Core.Com
                     {
                         (error, signatureRemoved, accountDefaultApplied, objects) =
                             WriteInto(written, body, signature, signatureIsAccountDefault, removeSignature);
-                        wordAfter = ComposeDocument.ReadWholeText(written);
+                        wordAfter = WordRange.ReadWholeText(written);
                         if (error == null)
                         {
                             ReadTextAfter();
@@ -290,7 +290,7 @@ namespace OutlookAI.Core.Com
         /// </summary>
         internal static string RevisionFailure(bool saveStarted, string error)
         {
-            bool saysSoItself = error == "SignatureFileMissing" || error == "NoInspector" || error == ComErrorTokens.EditNotKept
+            bool saysSoItself = error == ComposeDocument.SignatureFileMissing || error == ComposeDocument.SignatureFileEmpty || error == "NoInspector" || error == ComErrorTokens.EditNotKept
                 || ComErrorTokens.TryRead(error, ComErrorTokens.NoWordEditor, out _)
                 || ComErrorTokens.TryRead(error, ComErrorTokens.ActivateFailed, out _)
                 || ComErrorTokens.TryRead(error, ComErrorTokens.PartNotInEditor, out _);

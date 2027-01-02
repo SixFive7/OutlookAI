@@ -134,9 +134,6 @@ namespace OutlookAI.Core.AddIn
         internal static string LookRefusal(string failure, string consequence) =>
             "Outlook did not say what pictures and tables the draft holds (" + failure + ")" + consequence + ". Try again in a moment";
 
-        /// <summary>The text of the draft region, the signature and the quoted mail (<see cref="WordRange.ReadWholeText"/>).</summary>
-        internal static string ReadWholeText(object document) => WordRange.ReadWholeText(document);
-
         /// <summary>
         /// What the draft region holds that a new draft would replace: its text, its pictures and other objects, its
         /// tables. The signature and the quoted mail are not part of it.

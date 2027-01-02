@@ -61,14 +61,15 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("account is required (a sending account SMTP address from list_accounts).", nameof(account));
             }
 
-            IReadOnlyList<string> toList = Text.HtmlBodyComposer.SplitRecipients(to);
-            IReadOnlyList<string> ccList = Text.HtmlBodyComposer.SplitRecipients(cc);
-            IReadOnlyList<string> bccList = Text.HtmlBodyComposer.SplitRecipients(bcc);
+            IReadOnlyList<string> toList = Text.RecipientList.Read(to);
+            IReadOnlyList<string> ccList = Text.RecipientList.Read(cc);
+            IReadOnlyList<string> bccList = Text.RecipientList.Read(bcc);
             if (toList.Count == 0)
             {
                 throw new ArgumentException("to is required: one or more recipient addresses separated by ';' or ','.", nameof(to));
             }
 
+            subject = AsShown(subject);
             if (string.IsNullOrWhiteSpace(subject))
             {
                 throw new ArgumentException("subject is required.", nameof(subject));
@@ -130,6 +131,9 @@ namespace OutlookAI.Core.Services
             }
         }
 
+        /// <summary>A text for a draft without what the draft would not show to the person who checks it.</summary>
+        private static string? AsShown(string? text) => text == null ? null : Text.UnseenCharacters.Without(text);
+
         /// <summary>
         /// Takes the one body a call gave: <paramref name="body"/> as plain text or <paramref name="bodyHtml"/>. HTML
         /// goes through <see cref="Text.HtmlFragmentNormalizer"/> before Outlook is asked, and what was changed in it
@@ -137,6 +141,7 @@ namespace OutlookAI.Core.Services
         /// </summary>
         private static ComDraftBody ResolveDraftBody(string? body, string? bodyHtml, string placementHint, out IReadOnlyList<string> htmlAdjustments)
         {
+            body = AsShown(body);
             htmlAdjustments = Array.Empty<string>();
             bool hasText = !string.IsNullOrWhiteSpace(body);
             bool hasHtml = !string.IsNullOrWhiteSpace(bodyHtml);
@@ -239,7 +244,7 @@ namespace OutlookAI.Core.Services
             string? bodyHtml = null,
             IReadOnlyList<string>? attachments = null)
         {
-            IReadOnlyList<string> toList = Text.HtmlBodyComposer.SplitRecipients(to);
+            IReadOnlyList<string> toList = Text.RecipientList.Read(to);
             if (toList.Count == 0)
             {
                 throw new ArgumentException("to is required for forward_draft: one or more recipient addresses separated by ';' or ','.", nameof(to));
@@ -275,14 +280,15 @@ namespace OutlookAI.Core.Services
             ComDraftBody draftBody = ResolveDraftBody(body, bodyHtml, "the quoted mail", out IReadOnlyList<string> htmlAdjustments);
             IReadOnlyList<DraftAttachmentFile> files = DraftAttachments.Validate(attachments);
 
+            subject = AsShown(subject);
             RequireSubjectWithinCap(subject, nameof(subject));
 
             // The account that sends a reply or forward is the one whose mailbox the mail is in. Only the COM host
             // knows it, and checks there that it can use the signature.
             ComSignatureOverride? signatureOverride = ResolveSignatureOverride(signature, knownSendingAccount: null, replyOrForward: true);
             ComDraftOptions options = new(
-                Text.HtmlBodyComposer.SplitRecipients(cc),
-                Text.HtmlBodyComposer.SplitRecipients(bcc),
+                Text.RecipientList.Read(cc),
+                Text.RecipientList.Read(bcc),
                 string.IsNullOrWhiteSpace(subject) ? null : subject!.Trim(),
                 ParseImportance(importance),
                 requestReadReceipt,
@@ -790,6 +796,7 @@ namespace OutlookAI.Core.Services
                 draftBody = ResolveDraftBody(body, bodyHtml, "the signature", out htmlAdjustments);
             }
 
+            subject = AsShown(subject);
             if (subject != null && subject.Trim().Length == 0)
             {
                 throw new ArgumentException(
@@ -798,9 +805,9 @@ namespace OutlookAI.Core.Services
 
             RequireSubjectWithinCap(subject, nameof(subject));
 
-            IReadOnlyList<string>? toList = to == null ? null : Text.HtmlBodyComposer.SplitRecipients(to);
-            IReadOnlyList<string>? ccList = cc == null ? null : Text.HtmlBodyComposer.SplitRecipients(cc);
-            IReadOnlyList<string>? bccList = bcc == null ? null : Text.HtmlBodyComposer.SplitRecipients(bcc);
+            IReadOnlyList<string>? toList = to == null ? null : Text.RecipientList.Read(to);
+            IReadOnlyList<string>? ccList = cc == null ? null : Text.RecipientList.Read(cc);
+            IReadOnlyList<string>? bccList = bcc == null ? null : Text.RecipientList.Read(bcc);
             if (toList != null && toList.Count == 0)
             {
                 throw new ArgumentException(
@@ -1245,9 +1252,12 @@ namespace OutlookAI.Core.Services
                         "The new text was written in Outlook's editor, but the saved draft, opened again, still holds what it held "
                         + "before. The draft is unchanged. Call again: the next call takes another way into the editor. If it keeps "
                         + "happening, check outlook_health.");
-                case "SignatureFileMissing":
+                case ComposeDocument.SignatureFileMissing:
                     return RefuseDraft("signature_file_missing", operation, entryId,
                         "The requested signature's file is missing on disk. The draft is unchanged; see list_signatures.");
+                case ComposeDocument.SignatureFileEmpty:
+                    return RefuseDraft("signature_not_usable", operation, entryId,
+                        "The signature's file has nothing in it that Outlook could put in. The draft is unchanged; see list_signatures.");
                 case string refused when Com.ComErrorTokens.TryRead(refused, Com.ComErrorTokens.SignatureRefused, out string why):
                     // Before the editor was touched.
                     return RefuseDraft("signature_not_usable", operation, entryId, why + " The draft is unchanged.");

@@ -117,9 +117,6 @@ namespace OutlookAI.Core.Text
             }
         }
 
-        /// <summary>The recipients in a list (<see cref="RecipientList.Read"/>).</summary>
-        public static System.Collections.Generic.IReadOnlyList<string> SplitRecipients(string? recipients) => RecipientList.Read(recipients);
-
         /// <summary>
         /// How many <c>&lt;img&gt;</c> elements a body has: whether a change to a draft loses one of its pictures is seen by this number.
         /// <c>&lt;image&gt;</c> is none of them.
