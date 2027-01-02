@@ -199,7 +199,7 @@ everything except publishing; `-Execute` publishes. In order, it:
    installer; it refuses a program file of another maker that `THIRD-PARTY-NOTICES.txt` does not
    name (Q218 (a)), or names at another version;
 9. signs the installer by thumbprint with an RFC 3161 timestamp, reads the signature back, and
-   refuses an installer over the updater's 50 MB cap;
+   refuses an installer over the 50 MB that the updater of 3.1.0.325 takes;
 10. runs the whole non-live suite and every self-test of HEAD on the build VM - anything but exit 0
     refuses;
 11. makes the stamp commit - `## Unreleased`, then `## v<version> - <date>` - with git plumbing, so

@@ -663,8 +663,9 @@ under the MIT License.
   error now, and the draft stays. Messages are shown whole, where they were cut off after two lines.
   The pane no longer says that Claude Code is missing when it is there, never asks for Node.js, and
   finds a Claude Code you installed while Outlook runs. A finished answer no longer waits 10
-  seconds, and an odd line from Claude Code no longer ends Outlook. When OutlookAI Settings cannot
-  open, it says why.
+  seconds, and an odd line from Claude Code no longer ends Outlook. An answer that arrives while
+  Word is busy is not lost: the pane tries again for two seconds, and the draft stays as it is
+  meanwhile. When OutlookAI Settings cannot open, it says why.
 
 - 🐛 **Every mail window has its AI pane, also one that opened before OutlookAI or behind another program.**
   Such a window had none until you pressed the button in the ribbon, and an Outlook opened during an
