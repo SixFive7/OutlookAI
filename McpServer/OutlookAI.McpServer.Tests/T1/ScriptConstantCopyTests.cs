@@ -28,12 +28,10 @@ public sealed class ScriptConstantCopyTests
         Assert.Equal(LiveOutlookTestMailer.SubjectTag, Declared("Install-MailSink.ps1", "ProbeSubjectTag"));
     }
 
-    [Theory]
-    [InlineData("Measure-SignatureDialog.ps1", "TestPrefix")]
-    [InlineData("Measure-SignatureRoaming.ps1", "SignaturePrefix")]
-    public void TheSignatureMeasurementsPrefix_IsTheTestSignaturesPrefix(string script, string variable)
+    [Fact]
+    public void TheSignatureMeasurementsPrefix_IsTheTestSignaturesPrefix()
     {
-        Assert.Equal(SignatureCatalog.TestSignaturePrefix, Declared(script, variable));
+        Assert.Equal(SignatureCatalog.TestSignaturePrefix, Declared("Measure-SignatureDialog.ps1", "TestPrefix"));
     }
 
     [Fact]

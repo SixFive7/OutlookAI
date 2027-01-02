@@ -1169,7 +1169,7 @@ AwQ=</Modulus><Exponent>AQAB</Exponent></RSAKeyValue></KeyValue></KeyInfo></Sign
     # ps51-native-stderr-ok: a script block made from Get-ProcessElevation's text, not a program
     Assert-SelfTestEqual 'the token read works where the job runs it: handed as text, it reads this process as 0 or 1' $true (@(0, 1) -contains (& ([scriptblock]::Create(${function:Get-ProcessElevation}.ToString())) -ProcessId $PID))
     $attachAssign = @($selfAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$AttachJob' }, $true))
-    Assert-SelfTestEqual 'the verify''s job attaches through the shared Connect-RunningOutlook alone, which starts no Outlook when not asked to' '1|$AttachJob: Connect-RunningOutlook|False' ('{0}|{1}|{2}' -f $attachAssign.Count, ((@($attachAssign | ForEach-Object { Get-OutlookStartsIn $_.Right '$AttachJob' })) -join '; '), $attachAssign[0].Right.Extent.Text.Contains('StartWithNoWindow'))
+    Assert-SelfTestEqual 'the verify''s job attaches through the shared Connect-RunningOutlook alone, which starts no Outlook' '1|$AttachJob: Connect-RunningOutlook' ('{0}|{1}' -f $attachAssign.Count, ((@($attachAssign | ForEach-Object { Get-OutlookStartsIn $_.Right '$AttachJob' })) -join '; '))
     if (-not (Test-OutlookInThisSession)) {
         # ps51-native-stderr-ok: a script block made from Get-RunningOutlookAttachText's text, not a program
         Assert-SelfTestTrue 'and the attach works where the job runs it: handed as text, it refuses here, where no Outlook runs' (([string](& ([scriptblock]::Create((Get-RunningOutlookAttachText) + '(Connect-RunningOutlook).Why')))).StartsWith('no OUTLOOK.EXE runs in this session'))

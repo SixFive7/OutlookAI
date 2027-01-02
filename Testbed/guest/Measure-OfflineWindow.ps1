@@ -232,7 +232,7 @@ function Invoke-SelfTest {
         Assert-SelfTestTrue 'the calls into the dialogs compile, and find no dialog that is not there' (@([OaiQ145]::Dialogs('OutlookAI: no such dialog')).Count -eq 0)
     }
     $opener = $fns['Open-ChangeDialog']
-    Assert-SelfTestTrue 'the process that opens Account Settings attaches through the shared Connect-RunningOutlook, handed to it as text' ($opener.Contains('(Get-RunningOutlookAttachText) + @') -and $opener.Contains('$attach = Connect-RunningOutlook') -and -not $opener.Contains('GetActiveObject') -and -not $opener.Contains('StartWithNoWindow'))
+    Assert-SelfTestTrue 'the process that opens Account Settings attaches through the shared Connect-RunningOutlook, handed to it as text' ($opener.Contains('(Get-RunningOutlookAttachText) + @') -and $opener.Contains('$attach = Connect-RunningOutlook') -and -not $opener.Contains('GetActiveObject'))
     exit (Complete-SelfTest)
 }
 

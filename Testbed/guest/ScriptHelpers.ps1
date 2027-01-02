@@ -420,29 +420,22 @@ function Test-OutlookInThisSession {
     return (@(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }).Count -gt 0)
 }
 
-# The Application object of the Outlook that already runs in this process's own session. It starts none, unless
-# -StartWithNoWindow asks for it. First through the Running Object Table. Office registers there only after its window has
-# first lost the focus (MK_E_UNAVAILABLE before that), and PowerShell 7 has no GetActiveObject, so then through the class
-# factory: Outlook runs as one instance, and its class gives the running one. The factory would start an Outlook when none
-# runs, so an OUTLOOK.EXE has to be seen in this session first.
-# Returns App ($null when it did not attach), Via ('RunningObjectTable', 'ClassFactory' or 'StartedWithNoWindow'), Running
+# The Application object of the Outlook that already runs in this process's own session. It starts none.
+# First through the Running Object Table. Office registers there only after its window has first lost the focus
+# (MK_E_UNAVAILABLE before that), and PowerShell 7 has no GetActiveObject, so then through the class factory: Outlook runs as
+# one instance, and its class gives the running one. The factory would start an Outlook when none runs, so an OUTLOOK.EXE has
+# to be seen in this session first.
+# Returns App ($null when it did not attach), Via ('RunningObjectTable' or 'ClassFactory'), Running
 # (whether an OUTLOOK.EXE runs in this session) and Why, what stopped it, or $null.
-# With -StartWithNoWindow COM starts OUTLOOK.EXE with -Embedding and without a window, as the mail server does.
 function Connect-RunningOutlook {
-    param([switch] $StartWithNoWindow)
-    $running = Test-OutlookInThisSession
-    if (-not $running -and -not $StartWithNoWindow) {
+    if (-not (Test-OutlookInThisSession)) {
         return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE runs in this session ($((Get-Process -Id $PID).SessionId)), and none is started" }
     }
-    if ($running) {
-        $rot = ''
-        try { return [pscustomobject]@{ App = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); Via = 'RunningObjectTable'; Running = $true; Why = $null } }
-        catch { $rot = $_.Exception.Message }
-        try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'ClassFactory'; Running = $true; Why = $null } }
-        catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $true; Why = "neither the Running Object Table ($rot) nor the class factory ($($_.Exception.Message)) gave the running Outlook" } }
-    }
-    try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'StartedWithNoWindow'; Running = $true; Why = $null } }
-    catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $false; Why = "no OUTLOOK.EXE ran in this session ($((Get-Process -Id $PID).SessionId)), and its class factory started none: $($_.Exception.Message)" } }
+    $rot = ''
+    try { return [pscustomobject]@{ App = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'); Via = 'RunningObjectTable'; Running = $true; Why = $null } }
+    catch { $rot = $_.Exception.Message }
+    try { return [pscustomobject]@{ App = (New-Object -ComObject Outlook.Application); Via = 'ClassFactory'; Running = $true; Why = $null } }
+    catch { return [pscustomobject]@{ App = $null; Via = $null; Running = $true; Why = "neither the Running Object Table ($rot) nor the class factory ($($_.Exception.Message)) gave the running Outlook" } }
 }
 
 # Both functions above as text, for a process or a job that has no file to dot-source them from: a helper that is started
@@ -489,19 +482,6 @@ function Save-ScreenPicture([string] $Path) {
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png) }
     finally { $g.Dispose(); $bmp.Dispose() }
-}
-
-# ---- For scripts that measure.
-
-# The first -Digits hex digits of the SHA-256 of a value's UTF-8, or of its upper-case spelling with -IgnoreCase: enough to
-# say that two values are equal, without saying what they are. $null for no value.
-function Get-ShortHash {
-    param([string] $Value, [ValidateRange(1, 64)] [int] $Digits = 12, [switch] $IgnoreCase)
-    if ([string]::IsNullOrEmpty($Value)) { return $null }
-    if ($IgnoreCase) { $Value = $Value.ToUpperInvariant() }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Value)) } finally { $sha.Dispose() }
-    return (-join @($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, $Digits)
 }
 
 # ---- For the self-tests.
