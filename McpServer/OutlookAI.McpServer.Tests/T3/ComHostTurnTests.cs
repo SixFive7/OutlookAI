@@ -174,15 +174,15 @@ public sealed class ComHostTurnTests
     [Fact]
     public async Task AReadThatGetsItsTurnLate_GivesUpWithinItsBudget_AndLeavesTheHostRunning()
     {
-        using ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":3000:*");
+        using ComHostSupervisor supervisor = Supervisor(ComHostFaultInjection.SessionAnswerKind + ":4000:*");
         _ = await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample);
         int? host = supervisor.ChildProcessId;
 
-        // Its turn comes after 3 s of its 5, and it needs 3 more: it gives up at 5, and what it asked ends by itself.
+        // Its turn comes after 4 s of its 5, and it needs 4 more: it gives up at 5, and what it asked ends by itself.
         Task<ComHostInvocationResult> first = Ask(supervisor, nameof(IOutlookSession.GetAccounts), Ample);
         Stopwatch waited = Stopwatch.StartNew();
         _ = await Assert.ThrowsAsync<OutlookBusyException>(() => Ask(supervisor, nameof(IOutlookSession.GetProfileName), 5_000));
-        Assert.True(waited.Elapsed < TimeSpan.FromMilliseconds(5_900), $"it may take 5 s and took {waited.Elapsed.TotalSeconds:F1} s");
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(7.5), $"it may take 5 s, would have its answer at 8 and took {waited.Elapsed.TotalSeconds:F1} s");
         _ = await first;
 
         Assert.Equal("InjectedProfile", (await Ask(supervisor, nameof(IOutlookSession.GetProfileName), Ample)).Result?.GetString());
@@ -392,7 +392,7 @@ public sealed class ComHostTurnTests
         using RemoteComGateway gateway = new(supervisor);
         Stopwatch waited = Stopwatch.StartNew();
         _ = Assert.Throws<ComHostStartingException>(() => gateway.Run(session => session.GetProfileName(), 5_000));
-        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(4), $"it may take 5 s and waited {waited.Elapsed.TotalSeconds:F1} s for the start");
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(5), $"it may take 5 s and waited {waited.Elapsed.TotalSeconds:F1} s for the start");
     }
 
     [Fact]

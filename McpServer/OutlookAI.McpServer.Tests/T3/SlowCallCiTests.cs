@@ -8,7 +8,7 @@ using Xunit;
 namespace OutlookAI.McpServer.Tests.T3;
 
 /// <summary>
-/// A slow call over the wire: it answers still_running in time, and wait_for_result gives what it came to. The limit is 3 s here,
+/// A slow call over the wire: it answers still_running in time, and wait_for_result gives what it came to. The limit is 2 s here,
 /// and a stand-in for Outlook takes as long as the test says (<c>ComHostFaultInjection</c>), so no Outlook is needed.
 /// <c>T1/RunningCallsTests</c> has the rules one by one.
 /// </summary>
@@ -20,7 +20,7 @@ public sealed class SlowCallCiTests
             TimeSpan.FromSeconds(180),
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                [RunningCalls.AnswerWithinVariable] = "3000",
+                [RunningCalls.AnswerWithinVariable] = "2000",
                 ["OUTLOOKAI_COMHOST_FAULT"] = outlook,
                 ["OUTLOOKAI_COMHOST_DEADLINE_MS"] = deadlineMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["OUTLOOKAI_COMHOST_LIVENESS"] = "Responsive",
@@ -37,7 +37,7 @@ public sealed class SlowCallCiTests
 
         Stopwatch took = Stopwatch.StartNew();
         (JsonElement answer, bool isError) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
-        Assert.InRange(took.Elapsed.TotalSeconds, 2.9, 7.5);
+        Assert.InRange(took.Elapsed.TotalSeconds, 1.9, 7.5);
         Assert.False(isError);
         Assert.Equal("still_running", answer.GetProperty("status").GetString());
         Assert.Equal("list_accounts", answer.GetProperty("tool").GetString());
@@ -45,7 +45,7 @@ public sealed class SlowCallCiTests
 
         // The same call again joins the one at work, with a value of its own. A call that needs no Outlook is answered meanwhile.
         (answer, _) = await client.CallToolWithIsErrorAsync("list_accounts", new { });
-        Assert.InRange(answer.GetProperty("runningSeconds").GetInt32(), 5, 7);
+        Assert.InRange(answer.GetProperty("runningSeconds").GetInt32(), 3, 7);
         string second = answer.GetProperty("call").GetString()!;
         Assert.NotEqual(value, second);
         (answer, _) = await client.CallToolWithIsErrorAsync("list_signatures", new { });

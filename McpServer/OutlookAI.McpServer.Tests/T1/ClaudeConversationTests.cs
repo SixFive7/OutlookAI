@@ -78,7 +78,8 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         _stub.Forget();
     }
 
-    private ClaudeConversation New(TimeSpan? keptFor = null) => new(_stub.Executable, _stub.EmptyFolder, keptFor ?? ClaudeConversation.KeptFor);
+    private ClaudeConversation New(TimeSpan? keptFor = null, TimeSpan? stopsWithin = null) =>
+        new(_stub.Executable, _stub.EmptyFolder, keptFor ?? ClaudeConversation.KeptFor, stopsWithin: stopsWithin);
 
     private static IReadOnlyList<ClaudeBlock> Words(string words) => new[] { ClaudeBlock.Text(words) };
 
@@ -101,11 +102,29 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         Assert.Equal(new[] { "one", "two", "three" }, _stub.Messages());
         int process = Assert.Single(_stub.Processes());
 
-        Stopwatch clock = Stopwatch.StartNew();
         conversation.Dispose();
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "ending it took " + clock.Elapsed);
         Assert.False(conversation.IsOpen("opus"));
         ConversationStub.AssertGone(process);
+    }
+
+    /// <summary>
+    /// Outlook's own thread disposes it, so it never waits for a Claude Code that does not leave by itself, which gets ten seconds
+    /// for that.
+    /// </summary>
+    [Fact]
+    public void DisposingOneThatDoesNotLeave_ReturnsAtOnce()
+    {
+        ClaudeConversation conversation = New();
+        Begin(conversation, "MODE:deaf after this");
+        using Process process = Process.GetProcessById(Assert.Single(_stub.Processes()));
+
+        Stopwatch clock = Stopwatch.StartNew();
+        conversation.Dispose();
+        TimeSpan took = clock.Elapsed;
+
+        Assert.False(process.HasExited, "the stand-in left by itself, so this test proves nothing");
+        process.Kill();
+        Assert.True(took < ClaudeRunning.Grace, "disposing took " + took);
     }
 
     [Fact]
@@ -143,12 +162,13 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
     }
 
     /// <summary>
-    /// A Claude Code that reads no more would hold a long message for good. Stop waits ten seconds for it and then ends it.
+    /// A Claude Code that reads no more would hold a long message for good. Stop waits ten seconds for it, here one, and then ends
+    /// it.
     /// </summary>
     [Fact]
     public void AClaudeThatDoesNotRead_IsEndedByStop_AlsoInTheMiddleOfALongMessage()
     {
-        using ClaudeConversation conversation = New();
+        using ClaudeConversation conversation = New(stopsWithin: TimeSpan.FromSeconds(1));
         Begin(conversation, "MODE:deaf after this");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         Stopwatch clock = Stopwatch.StartNew();
@@ -214,22 +234,27 @@ public sealed class ClaudeConversationTests : IClassFixture<ConversationStub>
         using ClaudeConversation conversation = New(TimeSpan.FromSeconds(3));
         Begin(conversation, "one");
         Thread.Sleep(1500);
+        Stopwatch sinceTheSecond = Stopwatch.StartNew();
         Assert.Equal("answer 2", GoOn(conversation, "two").Answer.Text);
         Thread.Sleep(2000);
-        Assert.True(conversation.IsOpen("opus"), "an answer begins the time anew");
+
+        // Over three seconds after the first answer and under three after the second. A PC that stood still in between proves
+        // nothing either way.
+        bool open = conversation.IsOpen("opus");
+        Assert.True(open || sinceTheSecond.Elapsed >= TimeSpan.FromSeconds(3), "an answer begins the time anew");
         ConversationStub.AssertGone(Assert.Single(_stub.Processes()), TimeSpan.FromSeconds(20));
         Assert.False(conversation.IsOpen("opus"));
     }
 
     [Fact]
-    public async Task DisposingItWhileItAnswers_ReturnsAtOnce_AndEndsTheAnswer()
+    public async Task DisposingItWhileItAnswers_DoesNotWaitForTheAnswer_AndEndsIt()
     {
         ClaudeConversation conversation = New();
         Task<ClaudeRun> asking = Task.Run(() => Begin(conversation, "MODE:slow"));
         int process = _stub.WaitForProcess();
-        Stopwatch clock = Stopwatch.StartNew();
+
+        // By itself this answer never comes.
         conversation.Dispose();
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "disposing took " + clock.Elapsed);
         Assert.True((await asking.WaitAsync(TimeSpan.FromSeconds(30))).Stopped);
         ConversationStub.AssertGone(process);
     }

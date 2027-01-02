@@ -48,6 +48,9 @@ namespace OutlookAI.Core.AddIn
         private readonly Func<string> _workFolder;
         private readonly TimeSpan _keptFor;
         private readonly bool _once;
+
+        /// <summary>How long a stopped answer gets to end, before Claude Code is ended.</summary>
+        private readonly TimeSpan _stopsWithin;
         private readonly object _gate = new object();
         private readonly Timer _timer;
 
@@ -67,12 +70,13 @@ namespace OutlookAI.Core.AddIn
         {
         }
 
-        internal ClaudeConversation(string executable, Func<string> workFolder, TimeSpan keptFor, bool once = false)
+        internal ClaudeConversation(string executable, Func<string> workFolder, TimeSpan keptFor, bool once = false, TimeSpan? stopsWithin = null)
         {
             _executable = executable ?? "";
             _workFolder = workFolder ?? throw new ArgumentNullException(nameof(workFolder));
             _keptFor = keptFor;
             _once = once;
+            _stopsWithin = stopsWithin ?? ClaudeRunning.Grace;
             _timer = new Timer(state => EndWhenOver(), null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -240,11 +244,11 @@ namespace OutlookAI.Core.AddIn
 
         /// <summary>
         /// Stops the answer and leaves the conversation as it is. False when Claude Code did not within
-        /// <see cref="ClaudeRunning.Grace"/>, for instance because it does not read.
+        /// <see cref="_stopsWithin"/>, for instance because it does not read.
         /// </summary>
         private bool Interrupt(ClaudeRunning running, ClaudeTurn turn)
         {
-            for (int waited = 0; waited < ClaudeRunning.Grace.TotalMilliseconds; waited += InterruptEveryMs)
+            for (int waited = 0; waited < _stopsWithin.TotalMilliseconds; waited += InterruptEveryMs)
             {
                 if (_disposed || running.HasExited)
                     return false;

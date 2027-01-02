@@ -156,9 +156,9 @@ public sealed class ComHostSupervisionCiTests
         Assert.True(result.GetProperty("isError").GetBoolean());
         Assert.Equal("OutlookUnresponsive", PayloadOf(result).GetProperty("error").GetProperty("type").GetString());
 
-        // At once means milliseconds, and another whole limit would be 4 s. The 2 s leave room for a busy machine.
+        // At once means milliseconds. To find out again would take the whole limit.
         Assert.True(
-            elapsed.Elapsed < TimeSpan.FromSeconds(2),
+            elapsed.Elapsed < TimeSpan.FromMilliseconds(int.Parse(DeadlineMs, CultureInfo.InvariantCulture)),
             $"a known-unresponsive Outlook must be reported immediately, not re-discovered; took {elapsed.Elapsed.TotalSeconds:F1}s");
     }
 
