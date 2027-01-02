@@ -102,6 +102,16 @@ public sealed class ServerDotnetRuntimeTests : IDisposable
         Assert.True(ServerDotnetRuntime.IsAvailable(_root));
     }
 
+    /// <summary>The server asks for 11.0.0, and .NET gives it no preview of that. A developer's PC can have one.</summary>
+    [Fact]
+    public void APreviewOfElevenIsNone()
+    {
+        Place(Path.Combine("host", "fxr", "11.0.0-rc.2.25502.107", "hostfxr.dll"));
+        Place(Path.Combine("shared", "Microsoft.NETCore.App", "11.0.0-rc.2.25502.107", "System.Private.CoreLib.dll"));
+
+        Assert.Empty(ServerDotnetRuntime.VersionsIn(_root));
+    }
+
     /// <summary>
     /// An Outlook start fetches the pinned version unless that very one is there; whether the server can start is asked of any.
     /// Asked as one question, an older copy would keep the pinned version away for good.

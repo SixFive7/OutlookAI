@@ -72,8 +72,8 @@ public sealed class PrivateRuntimeTests : IDisposable
         /// <summary>How many of the first calls end half-way in a connection that breaks.</summary>
         public int BreaksOff { get; init; }
 
-        /// <summary>What such a call ends with.</summary>
-        public IOException Ending { get; init; } = new IOException("the connection was closed");
+        /// <summary>What such a call ends with; null for an end like that of a whole download.</summary>
+        public IOException? Ending { get; init; } = new IOException("the connection was closed");
 
         public Stream Open(Uri uri, CancellationToken cancel)
         {
@@ -84,19 +84,19 @@ public sealed class PrivateRuntimeTests : IDisposable
         }
     }
 
-    /// <summary>Half of the bytes, and then the exception of a connection that was cut.</summary>
+    /// <summary>Half of the bytes, and then the exception of a connection that was cut, or nothing more.</summary>
     private sealed class BrokenStream : MemoryStream
     {
-        private readonly IOException _ending;
+        private readonly IOException? _ending;
 
-        public BrokenStream(byte[] bytes, IOException ending)
+        public BrokenStream(byte[] bytes, IOException? ending)
             : base(bytes, 0, bytes.Length / 2)
         {
             _ending = ending;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Position < Length ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw _ending;
+            Position < Length || _ending == null ? base.ReadAsync(buffer, offset, count, cancellationToken) : throw _ending;
     }
 
     private PrivateRuntime.Outcome Ensure(PrivateRuntime.Package package, FileDownload download, string? staged = null, List<string>? said = null)
@@ -175,18 +175,25 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.Equal(1, download.Calls);
     }
 
-    [Fact]
-    public void APackageOfAnotherLengthIsRefused_AndNothingIsUnpacked()
+    /// <summary>A copy or a download by hand that broke off, or a file that another program holds: the person has internet all the same.</summary>
+    [Theory]
+    [InlineData("too short")]
+    [InlineData("another file of that length")]
+    [InlineData("held")]
+    public void APackageBesideTheInstallerThatIsOfNoUseIsPassedOver(string fault)
     {
         string zip = Zip("good.zip", RuntimeLayout);
-        PrivateRuntime.Package pinned = PackageOf(zip);
-        var longer = new PrivateRuntime.Package(pinned.Url, pinned.Length + 1, pinned.Sha512);
+        byte[] bytes = File.ReadAllBytes(zip);
+        string staged = Path.Combine(_scratch, "staged.zip");
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(staged, fault == "too short" ? bytes[..^10] : bytes);
+        using FileStream? held = fault == "held" ? new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+        var download = new FileDownload(zip);
 
-        Assert.Equal(PrivateRuntime.Outcome.PackageRejected, Ensure(longer, new FileDownload(zip)));
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download, staged));
 
-        Assert.False(Directory.Exists(Root));
-        Assert.Empty(WorkFolders());
-        Assert.Contains("rejected", Log(), StringComparison.Ordinal);
+        Assert.Equal(1, download.Calls);
+        Assert.Contains(fault == "held" ? "it could not be copied" : "rejected: ", Log(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -282,6 +289,22 @@ public sealed class PrivateRuntimeTests : IDisposable
         Assert.True(ServerDotnetRuntime.IsInstalled(Root));
     }
 
+    /// <summary>
+    /// The .NET Framework can end a download that broke off as it ends a whole one. Taken for whole, it would be "not the file Microsoft
+    /// publishes", and nobody would ask for it again.
+    /// </summary>
+    [Fact]
+    public void ADownloadThatEndsTooEarlyWithoutAnErrorBrokeOffToo()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        var download = new FileDownload(zip) { BreaksOff = 1, Ending = null };
+
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), download));
+
+        Assert.Equal(2, download.Calls);
+        Assert.Contains("the connection ended after", Log(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void OneThatBreaksOffEveryTimeIsGivenUp()
     {
@@ -371,7 +394,7 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         // Opened as Windows holds the file of loaded code: to be read by all and written by none.
         using (new FileStream(resolver, FileMode.Open, FileAccess.Read, FileShare.Read))
-            Assert.Equal(PrivateRuntime.Outcome.OlderInUse, Ensure(PackageOf(zip), download));
+            Assert.Equal(PrivateRuntime.Outcome.InUse, Ensure(PackageOf(zip), download));
 
         Assert.Equal(0, download.Calls);
         Assert.Equal("old", File.ReadAllText(resolver));
@@ -391,6 +414,58 @@ public sealed class PrivateRuntimeTests : IDisposable
 
         Assert.False(Directory.Exists(left));
         Assert.Contains("which an earlier run left behind", Log(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWorkFolderThatCannotBeRemovedIsNotCalledRemoved()
+    {
+        string left = Root + ".setup-20260101000000000";
+        Directory.CreateDirectory(left);
+        string zip = Zip("good.zip", RuntimeLayout);
+        using (var held = new FileStream(Path.Combine(left, "package.zip"), FileMode.Create, FileAccess.Write, FileShare.None))
+            Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
+
+        Assert.Contains("could not delete " + left, Log(), StringComparison.Ordinal);
+        Assert.DoesNotContain("which an earlier run left behind", Log(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Setup ends this helper by force, which can be between the two renames. The server can start on the earlier runtime until the new
+    /// one has arrived.
+    /// </summary>
+    [Fact]
+    public void AnEarlierRuntimeThatAnEndedRunHadSetAsideIsPutBack()
+    {
+        Older();
+        string left = Root + ".setup-20260101000000000";
+        Directory.CreateDirectory(left);
+        Directory.Move(Root, Path.Combine(left, "retired"));
+
+        Assert.Equal(PrivateRuntime.Outcome.DownloadFailed, Ensure(PackageOf(Zip("good.zip", RuntimeLayout)), new FileDownload(null)));
+
+        Assert.Equal(new[] { "11.0.0" }, ServerDotnetRuntime.VersionsIn(Root));
+        Assert.Empty(WorkFolders());
+    }
+
+    /// <summary>
+    /// A virus scanner can take a file away, and then no AI app can start the server. Setup puts the runtime there anew. An Outlook
+    /// start does not: where the scanner takes that file each time, every start would fetch 40 MB.
+    /// </summary>
+    [Fact]
+    public void ARuntimeThatLostAFileIsPutThereAnewBySetup()
+    {
+        string zip = Zip("good.zip", RuntimeLayout);
+        string notBesideTheInstaller = Path.Combine(_scratch, "missing.zip");
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip)));
+        Assert.Equal(PrivateRuntime.Outcome.AlreadyInstalled, Ensure(PackageOf(zip), new FileDownload(null), notBesideTheInstaller));
+        string lost = Path.Combine(Root, "dotnet.exe");
+        File.Delete(lost);
+
+        Assert.Equal(PrivateRuntime.Outcome.AlreadyInstalled, Ensure(PackageOf(zip), new FileDownload(null)));
+        Assert.Equal(PrivateRuntime.Outcome.Installed, Ensure(PackageOf(zip), new FileDownload(zip), notBesideTheInstaller));
+
+        Assert.True(File.Exists(lost));
+        Assert.Equal(PrivateRuntime.Outcome.AlreadyInstalled, Ensure(PackageOf(zip), new FileDownload(null), notBesideTheInstaller));
     }
 
     [Theory]

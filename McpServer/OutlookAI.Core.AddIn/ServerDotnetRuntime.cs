@@ -91,12 +91,15 @@ namespace OutlookAI.Core.AddIn
             return Path.Combine(root, "host", "fxr", version, "hostfxr.dll");
         }
 
-        /// <summary>The folders of <see cref="Major"/> in a folder that has one for each version. None when it cannot be read.</summary>
+        /// <summary>
+        /// The folders of <see cref="Major"/> in a folder that has one for each version. None when it cannot be read. A preview has a
+        /// hyphen in its name, and the server, which asks for a release, does not start on one.
+        /// </summary>
         private static IReadOnlyList<string> Versions(params string[] folder)
         {
             try
             {
-                return Directory.GetDirectories(Path.Combine(folder), Major + ".*").Select(d => Path.GetFileName(d)!).ToList();
+                return Directory.GetDirectories(Path.Combine(folder), Major + ".*").Select(d => Path.GetFileName(d)!).Where(name => name.IndexOf('-') < 0).ToList();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {

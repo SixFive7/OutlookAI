@@ -19,8 +19,8 @@ namespace OutlookAI.RuntimeSetup
     /// helper is in this class; it starts no program.
     /// <list type="number">
     /// <item>The package: Microsoft's win-x64 runtime zip for <see cref="ServerDotnetRuntime.Version"/>, from its fixed address
-    /// (<see cref="PinnedUrl"/>) or, when it lies beside the installer under Microsoft's name, that file. It goes into a work folder
-    /// beside the runtime folder.</item>
+    /// (<see cref="PinnedUrl"/>) or, when it lies beside the installer under Microsoft's name and passes the check, that file. It goes
+    /// into a work folder beside the runtime folder.</item>
     /// <item>The check, before anything is unpacked: its length and its SHA-512.</item>
     /// <item>The unpacking, into the work folder. A package with one entry that would land outside that folder is refused before anything
     /// is written.</item>
@@ -96,8 +96,8 @@ namespace OutlookAI.RuntimeSetup
             AlreadyInstalled,
             Installed,
 
-            /// <summary>An older copy is there and a server runs on it, so it cannot be replaced now. Nothing was fetched.</summary>
-            OlderInUse,
+            /// <summary>A copy is there that has to be replaced, and a server runs on it, so it cannot be now. Nothing was fetched.</summary>
+            InUse,
             DownloadFailed,
             PackageRejected,
             UnpackFailed,
@@ -156,6 +156,9 @@ namespace OutlookAI.RuntimeSetup
 
         /// <summary>The log of the last run, beside the runtime folder.</summary>
         public static string LogPath(string root) => root + ServerDotnetRuntime.SetupLogSuffix;
+
+        /// <summary>The folder in a work folder that the earlier runtime is set aside in.</summary>
+        private const string Retired = "retired";
 
         /// <summary>What the name of a work folder starts with.</summary>
         public static string WorkFolderPrefix(string root) => Path.GetFileName(root) + ".setup-";
@@ -235,31 +238,40 @@ namespace OutlookAI.RuntimeSetup
         /// Leaves a complete runtime in the runtime folder, or the folder as it was. Does nothing when it already has
         /// <see cref="ServerDotnetRuntime.Version"/>.
         /// </summary>
-        /// <param name="stagedPackage">A package on this PC to use in place of the download, when it exists.</param>
+        /// <param name="stagedPackage">
+        /// Where setup looks for a package on this PC, to use in place of the download; null when it is not setup that asks. Setup also
+        /// has a runtime that lost a file unpacked anew. The add-in does not at an Outlook start: where a virus scanner takes the same
+        /// file away each time, every start would fetch 40 MB.
+        /// </param>
         public Outcome Ensure(string? stagedPackage, CancellationToken cancel)
         {
             Log("OutlookAI.RuntimeSetup: .NET " + ServerDotnetRuntime.Version + " into " + _root);
             RemoveWorkFolders();
             if (ServerDotnetRuntime.IsInstalled(_root))
             {
-                Log("already installed");
-                return Outcome.AlreadyInstalled;
+                if (stagedPackage == null || !HasLostAFile())
+                {
+                    Log("already installed");
+                    return Outcome.AlreadyInstalled;
+                }
+
+                Log("the runtime there has lost a file, so it is put there anew");
             }
 
             if (ServerDotnetRuntime.VersionsIn(_root).Any(v => IsHeld(ServerDotnetRuntime.HostResolver(_root, v))))
             {
-                Log("a program runs on the older runtime there, so it cannot be replaced now; the next run tries again");
-                return Outcome.OlderInUse;
+                Log("a program runs on the runtime there, so it cannot be replaced now; the next run tries again");
+                return Outcome.InUse;
             }
 
             string work = _root + ".setup-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
             string package = Path.Combine(work, "package.zip");
             string unpacked = Path.Combine(work, "runtime");
-            string retired = Path.Combine(work, "retired");
+            string retired = Path.Combine(work, Retired);
             try
             {
                 Directory.CreateDirectory(work);
-                Outcome? failed = Fetch(stagedPackage, package, cancel) ?? Check(package) ?? Unpack(package, unpacked);
+                Outcome? failed = (IsStaged(stagedPackage, package) ? null : Fetch(package, cancel) ?? Check(package)) ?? Unpack(package, unpacked);
                 return failed ?? Swap(unpacked, retired);
             }
             finally
@@ -321,9 +333,37 @@ namespace OutlookAI.RuntimeSetup
             }
         }
 
-        private Outcome? Fetch(string? stagedPackage, string package, CancellationToken cancel)
+        /// <summary>
+        /// Takes the package from <paramref name="stagedPackage"/>. False when it is not there, or is not the one that is pinned, as a
+        /// copy that broke off: the download can still bring it.
+        /// </summary>
+        private bool IsStaged(string? stagedPackage, string package)
         {
-            for (int attempt = 1; !TryFetch(stagedPackage, package, cancel); attempt++)
+            if (string.IsNullOrEmpty(stagedPackage))
+                return false;
+            if (!File.Exists(stagedPackage))
+            {
+                Log("no package at " + stagedPackage);
+                return false;
+            }
+
+            Log("package from " + stagedPackage);
+            try
+            {
+                File.Copy(stagedPackage!, package);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Log("it could not be copied: " + ex.Message);
+                return false;
+            }
+
+            return Check(package) == null;
+        }
+
+        private Outcome? Fetch(string package, CancellationToken cancel)
+        {
+            for (int attempt = 1; !TryFetch(package, cancel); attempt++)
             {
                 if (_diskWasFull)
                     return Outcome.NoRoom;
@@ -335,21 +375,12 @@ namespace OutlookAI.RuntimeSetup
             return null;
         }
 
-        private bool TryFetch(string? stagedPackage, string package, CancellationToken cancel)
+        private bool TryFetch(string package, CancellationToken cancel)
         {
             _arrived = 0;
             using var quiet = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             try
             {
-                if (!string.IsNullOrEmpty(stagedPackage) && File.Exists(stagedPackage))
-                {
-                    Log("package from " + stagedPackage);
-                    File.Copy(stagedPackage, package);
-                    return true;
-                }
-
-                if (!string.IsNullOrEmpty(stagedPackage))
-                    Log("no package at " + stagedPackage);
                 Log("downloading " + _package.Url);
                 quiet.CancelAfter(_silenceLimit);
                 using (Stream source = _download(_package.Url, quiet.Token))
@@ -428,6 +459,7 @@ namespace OutlookAI.RuntimeSetup
                     }
 
                     Log("unpacked " + places.Count.ToString(CultureInfo.InvariantCulture) + " entries");
+                    File.WriteAllText(Path.Combine(target, CountFile), FilesIn(target).ToString(CultureInfo.InvariantCulture));
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
@@ -446,15 +478,35 @@ namespace OutlookAI.RuntimeSetup
             return null;
         }
 
+        /// <summary>Beside the unpacked files: how many there are.</summary>
+        private const string CountFile = "files-unpacked.txt";
+
+        private static int FilesIn(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
+
+        /// <summary>
+        /// Whether the runtime has fewer files than were unpacked. A virus scanner can take one away, and then no AI app can start the
+        /// server while the two files that <see cref="ServerDotnetRuntime.VersionsIn"/> looks at are there. False when that is not known.
+        /// </summary>
+        private bool HasLostAFile()
+        {
+            try
+            {
+                return int.TryParse(File.ReadAllText(Path.Combine(_root, CountFile)), NumberStyles.None, CultureInfo.InvariantCulture, out int unpacked)
+                    && FilesIn(_root) - 1 < unpacked;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
         private Outcome Swap(string unpacked, string retired)
         {
-            bool movedAway = false;
             try
             {
                 if (Directory.Exists(_root))
                 {
                     Directory.Move(_root, retired);
-                    movedAway = true;
                     Log("the earlier runtime folder is set aside");
                 }
 
@@ -465,19 +517,7 @@ namespace OutlookAI.RuntimeSetup
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Log("swap failed: " + ex.GetType().Name + ": " + ex.Message);
-                if (movedAway && !Directory.Exists(_root))
-                {
-                    try
-                    {
-                        Directory.Move(retired, _root);
-                        Log("the earlier runtime folder is back");
-                    }
-                    catch (Exception back) when (back is IOException || back is UnauthorizedAccessException)
-                    {
-                        Log("the earlier runtime folder could not be put back: " + back.Message);
-                    }
-                }
-
+                TakeBack(retired);
                 return Outcome.SwapFailed;
             }
         }
@@ -494,21 +534,44 @@ namespace OutlookAI.RuntimeSetup
                 // The pattern matches short 8.3 names too.
                 if (!Path.GetFileName(folder).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     continue;
-                DeleteTree(folder);
-                Log("removed " + folder + ", which an earlier run left behind");
+                TakeBack(Path.Combine(folder, Retired));
+                if (DeleteTree(folder))
+                    Log("removed " + folder + ", which an earlier run left behind");
             }
         }
 
-        private void DeleteTree(string folder)
+        /// <summary>
+        /// Gives the earlier runtime its place again when a run was ended between the two renames of <see cref="Swap"/>: setup ends this
+        /// helper by force, and the server can start on that one until a new one has arrived.
+        /// </summary>
+        private void TakeBack(string retired)
+        {
+            if (Directory.Exists(_root) || !Directory.Exists(retired))
+                return;
+            try
+            {
+                Directory.Move(retired, _root);
+                Log("the earlier runtime folder, which an earlier run had set aside, is back");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Log("the earlier runtime folder could not be put back: " + ex.Message);
+            }
+        }
+
+        /// <summary>Whether the folder is gone.</summary>
+        private bool DeleteTree(string folder)
         {
             try
             {
                 if (Directory.Exists(folder))
                     Directory.Delete(folder, recursive: true);
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Log("could not delete " + folder + ": " + ex.Message + " - the next run tries again");
+                return false;
             }
         }
 
@@ -542,7 +605,7 @@ namespace OutlookAI.RuntimeSetup
 
         /// <summary>
         /// Writes what arrives, at most one byte more than the pinned length, which is enough for a longer package to be refused. Says at
-        /// every megabyte how far it is, and gives each read its time.
+        /// every megabyte how far it is, gives each read its time, and throws when the connection ends too early.
         /// </summary>
         private void Receive(Stream source, Stream target, CancellationTokenSource quiet)
         {
@@ -564,6 +627,13 @@ namespace OutlookAI.RuntimeSetup
                 _arrived += read;
             }
             while (read > 0 && _arrived <= _package.Length);
+
+            // The .NET Framework ends the stream without an error when the connection closes before its time.
+            if (_arrived < _package.Length)
+            {
+                throw new IOException("the connection ended after " + _arrived.ToString(CultureInfo.InvariantCulture) + " of "
+                    + _package.Length.ToString(CultureInfo.InvariantCulture) + " bytes");
+            }
         }
 
         private static string Sha512Of(string path)

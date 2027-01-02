@@ -1298,6 +1298,7 @@ holds it to a pinned length and SHA-512. `PrivateRuntime` is the one class that 
   without this an update without a network leaves no server until the next release.
 - A runtime that a server runs on cannot be replaced. The helper then downloads nothing and leaves the older copy, and
   the next Outlook start tries again.
+- Setup puts a runtime that lost a file there anew: the helper notes how many files it unpacked (`files-unpacked.txt`).
 
 ### An update while servers run
 

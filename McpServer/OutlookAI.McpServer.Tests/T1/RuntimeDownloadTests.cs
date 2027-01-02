@@ -48,6 +48,9 @@ public sealed class RuntimeDownloadTests : IDisposable
         /// <summary>That, and to the next one who asks every byte.</summary>
         QuietHalfwayOnce,
 
+        /// <summary>The headers with the full length, half of the bytes, and the connection closed; and to the next one every byte.</summary>
+        ClosedHalfwayOnce,
+
         /// <summary>The headers with the full length, and one byte every 200 ms.</summary>
         Trickle,
     }
@@ -90,7 +93,7 @@ public sealed class RuntimeDownloadTests : IDisposable
                 while (true)
                 {
                     Socket client = _listener.AcceptSocket();
-                    Answer answer = _answer != Answer.QuietHalfwayOnce ? _answer : Asked == 0 ? Answer.QuietHalfway : Answer.Whole;
+                    Answer answer = _answer is Answer.QuietHalfwayOnce or Answer.ClosedHalfwayOnce && Asked > 0 ? Answer.Whole : _answer;
                     Asked++;
                     new Thread(() => Serve(client, answer)) { IsBackground = true }.Start();
                 }
@@ -125,8 +128,10 @@ public sealed class RuntimeDownloadTests : IDisposable
 
                 if (answer == Answer.Whole)
                     stream.Write(_package);
-                else if (answer == Answer.QuietHalfway)
+                else if (answer is Answer.QuietHalfway or Answer.QuietHalfwayOnce or Answer.ClosedHalfwayOnce)
                     stream.Write(_package, 0, _package.Length / 2);
+                if (answer == Answer.ClosedHalfwayOnce)
+                    return;
 
                 for (int sent = 0; !_end.Wait(200); sent++)
                 {
@@ -292,14 +297,16 @@ public sealed class RuntimeDownloadTests : IDisposable
     }
 
     /// <summary>
-    /// A download that stands still half-way is asked for again after 30 seconds, 3 in this test, and the person is told. Until it ends
-    /// setup waits, and the add-in of an Outlook that is opened meanwhile starts nothing.
+    /// A download that stands still half-way is asked for again after 30 seconds, 3 in this test, and one whose connection closes at
+    /// once; and the person is told. Until it ends setup waits, and the add-in of an Outlook that is opened meanwhile starts nothing.
     /// </summary>
-    [Fact]
-    public void ADownloadThatStandsStillHalfWayIsAskedForAgain_AndArrives()
+    [Theory]
+    [InlineData(Answer.QuietHalfwayOnce, "nothing arrived for 3 seconds")]
+    [InlineData(Answer.ClosedHalfwayOnce, "download failed: ")]
+    public void ADownloadThatStopsHalfWayIsAskedForAgain_AndArrives(Answer answer, string said)
     {
         byte[] package = Package();
-        using var server = new PackageServer(package, Answer.QuietHalfwayOnce);
+        using var server = new PackageServer(package, answer);
         using Process host = Start(server.Url, package, 60, 60, "helper", nextByteSeconds: 3);
         AwaitStart(host);
         Assert.True(host.WaitForExit(50_000), Log());
@@ -307,7 +314,7 @@ public sealed class RuntimeDownloadTests : IDisposable
         string output = host.StandardOutput.ReadToEnd();
         Assert.EndsWith("outcome Installed", output.Trim(), StringComparison.Ordinal);
         Assert.Contains("The download of the mail server's .NET runtime broke off. Asking for it again...", output, StringComparison.Ordinal);
-        Assert.Contains("nothing arrived for 3 seconds", Log(), StringComparison.Ordinal);
+        Assert.Contains(said, Log(), StringComparison.Ordinal);
         Assert.Equal(2, server.Asked);
         Assert.True(ServerDotnetRuntime.IsInstalled(Root), Log());
     }
