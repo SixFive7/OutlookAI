@@ -168,6 +168,25 @@ public sealed class UnopenedStoreReportingTests
         Assert.Null(whole.Advice);
     }
 
+    /// <summary>A mailbox that was asked for and did not open is not one without folders, and no folder is to be made for what is missing.</summary>
+    [Fact]
+    public void AMailboxThatWasAskedForAndDidNotOpen_IsNamed_AndOthersAreNotWhenItDid()
+    {
+        foreach ((string? asked, bool found, int unopened, int notRead) in new (string?, bool, int, int)[]
+        {
+            (null, true, 1, 0), (null, false, 1, 0), ("store-1", true, 0, 0), ("store-1", false, 1, 1),
+        })
+        {
+            List<ComStoreRoot> others = new() { new ComStoreRoot("(store 2, would not open)", null, null, nameUnreadable: true, openFailure: "COMException 0x80040111") };
+            List<ComNotRead> missing = new();
+            OutlookComSession.SettleStoreAskedFor(asked, found, others, missing);
+            Assert.Equal((unopened, notRead), (others.Count, missing.Count));
+            FindFolderOutcome nothing = MailService.MatchFolders(new ComFolderTree(Array.Empty<ComFolderInfo>(), storesUnopened: others, notRead: missing), "Projects", null);
+            Assert.Equal(unopened + notRead == 0, nothing.Advice!.Any(a => a.Contains("create_folder", StringComparison.Ordinal)));
+            Assert.Equal(notRead == 0 ? null : "Outlook has no mailbox open with this id", nothing.FoldersNotRead?[0].Reason);
+        }
+    }
+
     // ============================================================== what outlook_health says
 
     [Fact]

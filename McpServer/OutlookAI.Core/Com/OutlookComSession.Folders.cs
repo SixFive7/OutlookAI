@@ -53,16 +53,11 @@ namespace OutlookAI.Core.Com
 
                         ComStoreDetail entry = held.Entries[k];
 
-                        // This store has no tree to walk. A listing of every store reports it beside the tree. A
-                        // listing of one store does not, because that store did open and this is another one.
+                        // This store has no tree to walk.
                         if (entry.OpenFailure != null)
                         {
-                            if (storeEntryId == null)
-                            {
-                                unopenedStores.Add(new ComStoreRoot(
-                                    entry.DisplayName, null, null, nameUnreadable: true, openFailure: entry.OpenFailure));
-                            }
-
+                            unopenedStores.Add(new ComStoreRoot(
+                                entry.DisplayName, null, null, nameUnreadable: true, openFailure: entry.OpenFailure));
                             continue;
                         }
 
@@ -81,6 +76,8 @@ namespace OutlookAI.Core.Com
 
                         storeOrder.Add((entry.DisplayName, k));
                     }
+
+                    SettleStoreAskedFor(storeEntryId, storeOrder.Count > 0, unopenedStores, notRead);
 
                     // Stores of the same name keep the order of the profile. The same comparison sorts the subfolders.
                     storeOrder.Sort(CompareSiblings);
@@ -123,6 +120,30 @@ namespace OutlookAI.Core.Com
                     result, capReached, unnamed, walkedStores, unopenedStores, notRead);
             });
         }
+
+        /// <summary>
+        /// What a listing of one store says of the stores that did not open. Nothing when that store did, because they are
+        /// other ones. When no store that opened has the id, it can be one of them, and the store itself was not read. Pure.
+        /// </summary>
+        internal static void SettleStoreAskedFor(string? storeEntryId, bool found, List<ComStoreRoot> unopened, List<ComNotRead> notRead)
+        {
+            if (storeEntryId == null)
+            {
+                return;
+            }
+
+            if (found)
+            {
+                unopened.Clear();
+            }
+            else
+            {
+                notRead.Add(new ComNotRead(null, null, NoMailboxWithThisId));
+            }
+        }
+
+        /// <summary>Said of a mailbox that was asked for and is not among those Outlook has open.</summary>
+        private const string NoMailboxWithThisId = "Outlook has no mailbox open with this id";
 
         /// <summary>
         /// Adds every folder of one store below its top folder, in the order that <see cref="ListFolders"/> gives, and

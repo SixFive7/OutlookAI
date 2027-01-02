@@ -273,7 +273,7 @@ namespace OutlookAI.Core.Com
                 if (!found && storeEntryId != null)
                 {
                     list.Store = null;
-                    list.AddNotRead("Outlook has no mailbox open with this id");
+                    list.AddNotRead(NoMailboxWithThisId);
                 }
 
                 return new ComContactFolders(list.Folders, list.NotRead);

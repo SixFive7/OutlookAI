@@ -313,7 +313,8 @@ refuses (`foldersNotAllRead`).
 
 **A store Outlook cannot open** is named as well. Every walk over the profile's stores goes through `StoreWalker`.
 Such a store has no name and no ID to read. Its label is its place in the profile, `(store 3, would not open)`, and
-`storesUnopened` says what it answered (`StoreOpenFailures`).
+`storesUnopened` says what it answered (`StoreOpenFailures`). A listing of one store that none of the open ones is names
+them too, because it can be one of them, and says in `foldersNotRead` that it was not read.
 
 **A store that opens and will not give its name** is listed as `(unnamed store 3)`, with `nameUnreadable: true`
 (`StoreNaming`). Its `storeId` works like any other's, in the check of new mail too.
