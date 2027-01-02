@@ -403,6 +403,7 @@ public sealed class SearchWordsTests
     [InlineData("28.12.2026", "28*|12*|2026*", "28.12.2026*")]
     [InlineData("1.234,56", "1.234,56*", null)]
     [InlineData("\u20AC3,50", "3,50*", null)]
+    [InlineData("\u05D3\u05D5\"\u05D7", "\u05D3\u05D5*|\u05D7*", "\u05D3\u05D5\u05F4\u05D7*")] // The whole with Hebrew's own mark, because a quote ends the index's phrase.
     public void OneWord_GivesItsPiecesOrTheWholeAsTyped(string typed, string allOf, string? inOnePiece)
     {
         SearchWord word = Assert.Single(SearchWords.Parse(typed, "query")!.Words);
@@ -440,6 +441,9 @@ public sealed class SearchWordsTests
     [InlineData("re\u0301sume\u0301", "re\u0301sume\u0301")] // An accent on its letter is part of the word.
     [InlineData("\u0939\u093F\u0928\u094D\u0926\u0940", "\u0939\u093F\u0928\u094D\u0926\u0940")] // So is a vowel sign of Hindi.
     [InlineData("\uD842\uDFB7\u91CE", "\uD842\uDFB7\u91CE")] // A letter of two characters.
+    [InlineData("\u05D3\u05D5\"\u05D7 \u05DE\u05E2\"\u05DE", "\u05D3\u05D5 \u05D7|\u05DE\u05E2 \u05DE")] // Hebrew abbreviations: their quote opens no phrase.
+    [InlineData("\u05D3\u05D5\u201D\u05D7 april", "\u05D3\u05D5 \u05D7|april")]
+    [InlineData("\"\u05D3\u05D5\"\u05D7 \u05E9\u05E0\u05EA\u05D9\" april", "\u05D3\u05D5 \u05D7 \u05E9\u05E0\u05EA\u05D9|april")] // And closes none.
     public void ATextIsReadWordByWord(string typed, string words)
     {
         Assert.Equal(words.Split('|'), SearchWords.Parse(typed, "query")!.Words.Select(word => string.Join(" ", word.Pieces)));

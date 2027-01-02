@@ -1077,7 +1077,8 @@ found, the index and the new-mail check. Written twice, a mail would come and go
   Capitals and accents make no difference.
 - A word is cut at every mark, and each piece may stand somewhere else: `report.pdf` asks for `report` and `pdf`. An
   amount stays whole (`1.234,56`). `zebra-finch` and `zebrafinch` find each other.
-- Words in double quotes are one phrase of whole words. `"annual rep*"` leaves each of them open.
+- Words in double quotes are one phrase of whole words. `"annual rep*"` leaves each of them open. A double quote between
+  two Hebrew letters is the mark of an abbreviation and opens no phrase.
 - In `from` and `to` an address stands whole, or from its beginning, in one name or address. `example.com` finds
   everybody there.
 - `OR`, `NOT`, a leading minus and names of fields (`from:`) are refused: taken as words they would give a short list

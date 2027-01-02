@@ -71,6 +71,9 @@ namespace OutlookAI.Core.IndexSearch
         /// <summary>The operator that says what goes without saying here.</summary>
         private static readonly Regex And = new Regex(@"(?<![^()])AND(?![^()])", RegexOptions.CultureInvariant);
 
+        /// <summary>A Hebrew abbreviation has a mark before its last letter, which most people type as a double quote.</summary>
+        private static readonly Regex QuoteInAHebrewWord = new Regex(@"(?<=\p{IsHebrew})""(?=\p{IsHebrew})", RegexOptions.CultureInvariant);
+
         private static IReadOnlyDictionary<string, string> Fields(params (string Instead, string Names)[] groups)
         {
             return groups.SelectMany(group => group.Names.Split(' ').Select(name => (name, group.Instead)))
@@ -104,6 +107,7 @@ namespace OutlookAI.Core.IndexSearch
 
             // Curly quotes are quotes to the box as well: they come with text copied from a mail.
             string typed = text!.Replace('\u201C', '"').Replace('\u201D', '"').Replace('\u201E', '"').Replace('\u201F', '"');
+            typed = QuoteInAHebrewWord.Replace(typed, "\u05F4");
             while (at < typed.Length)
             {
                 if (char.IsWhiteSpace(typed[at]))
