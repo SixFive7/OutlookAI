@@ -100,15 +100,17 @@ namespace OutlookAI.Core.SearchCheck
         }
 
         /// <summary>
-        /// Takes one answer into account. The folders the server holds more of, none when all of it is here; null when the answer says
-        /// nothing, because it did not come or lacks a number. <paramref name="staysHere"/>: Outlook keeps all of it on this PC, so that a folder
+        /// Takes one answer into account. The folders of which the server is known to hold more; null when no answer came.
+        /// <paramref name="everyNumber"/> is false when one lacks: what the list does not name can then be short as well. <paramref name="staysHere"/>: Outlook keeps all of it on this PC, so that a folder
         /// that was whole lacks no older mail since. Where that is not known, mail can leave this PC again, and the numbers of this moment count.
         /// </summary>
         internal IReadOnlyList<ServerShortFolder>? Take(
-            string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, bool staysHere, ComServerFolders answer, DateTime nowUtc)
+            string store, IReadOnlyList<OutlookFolderCount> folders, bool wholeMailbox, bool staysHere, ComServerFolders answer, DateTime nowUtc,
+            out bool everyNumber)
         {
             lock (_lock)
             {
+                everyNumber = answer.NotReadBecause == null;
                 CannotAsk = answer.NotReadBecause == ComServerFolders.OutlookIs32Bit;
                 if (answer.NotReadBecause != null)
                 {
@@ -123,12 +125,14 @@ namespace OutlookAI.Core.SearchCheck
                 }
 
                 List<ServerShortFolder> shortOf = new List<ServerShortFolder>();
-                bool known = true;
-                void Look(string key, IReadOnlyList<ServerShortFolder> missing)
+                void Look(string key, IReadOnlyList<ServerShortFolder> missing, bool counted = true)
                 {
                     if (missing.Count == 0)
                     {
-                        seen![key] = nowUtc;
+                        if (counted)
+                        {
+                            seen![key] = nowUtc;
+                        }
                     }
                     else if (!staysHere || !seen!.TryGetValue(key, out DateTime at) || nowUtc - at >= WholeFor)
                     {
@@ -154,7 +158,7 @@ namespace OutlookAI.Core.SearchCheck
 
                     if (folder.Items == null || there.Items == null)
                     {
-                        known = false;
+                        everyNumber = false;
                         continue;
                     }
 
@@ -166,7 +170,7 @@ namespace OutlookAI.Core.SearchCheck
                 if (wholeMailbox)
                 {
                     List<ComServerFolder> alone = answer.Folders
-                        .Where(f => f.IsMailFolder && !f.IsHidden && f.Items > 0 && !matched.Contains(f) && !NotSearchableFolder.Holds(f.Path)).ToList();
+                        .Where(f => f.IsMailFolder && !f.IsHidden && f.Items != 0 && !matched.Contains(f) && !NotSearchableFolder.Holds(f.Path)).ToList();
                     List<ComServerFolder> left = new List<ComServerFolder>();
                     foreach (string gone in GoneFrom(seen, KeysOf(folders)))
                     {
@@ -180,11 +184,13 @@ namespace OutlookAI.Core.SearchCheck
                         }
                     }
 
-                    shortOf.AddRange(left.Select(OnlyThere));
-                    Look(OnTheServerAlone, alone.Except(left).Select(OnlyThere).ToList());
+                    bool counted = alone.All(f => f.Items != null);
+                    everyNumber &= counted;
+                    shortOf.AddRange(OnlyThere(left));
+                    Look(OnTheServerAlone, OnlyThere(alone.Except(left)), counted);
                 }
 
-                return known ? shortOf : null;
+                return shortOf;
             }
         }
 
@@ -201,7 +207,8 @@ namespace OutlookAI.Core.SearchCheck
         private static IReadOnlyList<string> GoneFrom(Dictionary<string, DateTime> seen, HashSet<string> keys) =>
             seen.Keys.Where(key => key != OnTheServerAlone && !keys.Contains(key)).ToList();
 
-        private static ServerShortFolder OnlyThere(ComServerFolder folder) => new ServerShortFolder(folder.Path, 0, folder.Items!.Value, isInOutlook: false);
+        private static IReadOnlyList<ServerShortFolder> OnlyThere(IEnumerable<ComServerFolder> folders) =>
+            folders.Where(f => f.Items != null).Select(f => new ServerShortFolder(f.Path, 0, f.Items!.Value, isInOutlook: false)).ToList();
 
         /// <summary>
         /// Finds Outlook's folder among the server's: by the 22 bytes both sides have of it, bytes 22 to 43 of Outlook's own id, and by

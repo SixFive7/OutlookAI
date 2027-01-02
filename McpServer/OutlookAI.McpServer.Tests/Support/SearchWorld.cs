@@ -310,7 +310,7 @@ internal sealed class SearchWorld
 
     /// <summary>
     /// What the servers of Exchange mailboxes hold, by the mailbox's name: a number for each folder path. One that is not named here
-    /// gives no answer.
+    /// gives no answer, and a folder with <see cref="NotSaid"/> has an answer without its number.
     /// </summary>
     internal Dictionary<string, Dictionary<string, long>> Servers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -708,8 +708,11 @@ internal sealed class SearchWorld
     /// <summary>A mailbox's folders by their names one below the other, as the session's walk gives them.</summary>
     private static ComFolderPathList PathsOf(Mailbox? mailbox)
     {
-        return new ComFolderPathList((mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).Select(f => f.Path.Split('/')).ToList());
+        List<Folder> folders = (mailbox?.Folders ?? new()).Where(f => f.OutlookHasIt).ToList();
+        return new ComFolderPathList(folders.Where(f => !f.DoesNotOpen).Select(f => f.Path.Split('/')).ToList(), incomplete: folders.Any(f => f.DoesNotOpen));
     }
+
+    internal const long NotSaid = -1;
 
     /// <summary>What is said of a mailbox whose server is not in <see cref="Servers"/>.</summary>
     internal string NoServerBecause { get; set; } = "the server cannot be reached";
@@ -718,7 +721,7 @@ internal sealed class SearchWorld
     {
         ServersAsked++;
         return mailboxes.Select(asked => Servers.TryGetValue(_mailboxes.First(m => m.StoreEntryId == asked.StoreEntryId).Name, out Dictionary<string, long>? held)
-            ? new ComServerFolders(held.Select(f => new ComServerFolder(null, f.Key, f.Value, isMailFolder: true, isHidden: false)).ToList(), null)
+            ? new ComServerFolders(held.Select(f => new ComServerFolder(null, f.Key, f.Value == NotSaid ? null : f.Value, isMailFolder: true, isHidden: false)).ToList(), null)
             : ComServerFolders.NotRead(NoServerBecause)).ToList();
     }
 

@@ -292,6 +292,41 @@ public sealed class SearchHeldBackTests
         Assert.Equal((1, 3), (world.Pauses.Count, world.ServersAsked));
     }
 
+    private const string NotCheckedOfAlice = "Not checked: whether all mail of 'alice@example.com' is on this PC, because the server did not say how much it holds.";
+
+    /// <summary>A number that did not come makes nothing better that is known to be missing.</summary>
+    [Fact]
+    public void WhatIsKnownToBeMissing_IsSaid_AlsoWhenTheServerLeavesTheNumberOfAnotherFolderOut()
+    {
+        SearchWorld world = One(out Folder inbox, Connected);
+        inbox.Mailbox.Holding(world, "Projects", 3);
+        world.Servers[Alice] = new() { ["Inbox"] = inbox.InOutlook.Count + 6, ["Projects"] = NotSaid };
+        using MailService service = world.Service();
+
+        SearchRefusedException held = Refused(service);
+        Assert.Equal("notAllHereYet", held.Refusal.Reason);
+        SearchOutcome answer = service.Search(With(HeldBackAnswer.CodeIn(held.Message)));
+        Assert.Equal("Mail that is on the server and not on this PC is not searched: 6 mails of 'alice@example.com', in 'Inbox'.", answer.NotOnThisPc);
+        Assert.Equal(NotCheckedOfAlice, Assert.Single(answer.Advice!));
+    }
+
+    [Fact]
+    public void AFolderTheServerAloneHas_OfWhichItSaysNoNumber_IsNotTakenForAnEmptyOne()
+    {
+        SearchWorld world = One(out Folder inbox, Connected);
+        world.Servers[Alice] = new() { ["Inbox"] = inbox.InOutlook.Count, ["Older"] = NotSaid };
+        using MailService service = world.Service();
+
+        for (int asked = 1; asked <= 2; asked++)
+        {
+            Assert.Equal(NotCheckedOfAlice, Assert.Single(service.Search(Request()).Advice!));
+            Assert.Equal(asked, world.ServersAsked);
+        }
+
+        world.Servers[Alice]["Older"] = 0;
+        Assert.Null(service.Search(Request()).Advice);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

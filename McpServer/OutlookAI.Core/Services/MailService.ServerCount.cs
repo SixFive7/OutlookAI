@@ -42,8 +42,9 @@ namespace OutlookAI.Core.Services
         /// Asks the servers of these mailboxes, in one question, how many mails they hold, and sets what follows: all mail is here, or so
         /// many mails are on the server alone (<see cref="MailboxFacts.OnServerOnly"/>). Of a mailbox that was whole a while ago nothing is
         /// asked. Of one whose server does not answer everything stays as it was known, and the answer says so
-        /// (<see cref="MailboxToJudge.ServerDidNotSay"/>). Nor is there a question about a mailbox that cannot be judged for a reason the
-        /// server has no say in: Outlook keeps a part of it only, or has no connection.
+        /// (<see cref="MailboxToJudge.ServerDidNotSay"/>). It says that too beside mail that is known to be missing, when the number of another
+        /// folder did not come. Nor is there a question about a mailbox that cannot be judged for a reason the server has no say in: Outlook
+        /// keeps a part of it only, or has no connection.
         /// </summary>
         private void AskServers(IReadOnlyList<ServerCandidate> mailboxes, Func<int?> timeLeftMs)
         {
@@ -56,7 +57,7 @@ namespace OutlookAI.Core.Services
                 // Of a mailbox whose offline period is not known, mail can leave this PC again.
                 if (one.Facts.KeepsAllMail == true && _serverCounts.WasWhole(one.Store.StoreId, one.Folders, one.Mailbox.WholeMailbox, now))
                 {
-                    Settle(one, Array.Empty<ServerShortFolder>());
+                    Settle(one, Array.Empty<ServerShortFolder>(), everyNumber: true);
                 }
                 else if (!_serverCounts.IsLeftAlone(one.Store.StoreId, now))
                 {
@@ -90,21 +91,26 @@ namespace OutlookAI.Core.Services
 
                 IReadOnlyList<ServerShortFolder>? found =
                     _serverCounts.Take(
-                        asked[i].Store.StoreId, asked[i].Folders, asked[i].Mailbox.WholeMailbox, asked[i].Facts.KeepsAllMail == true, answers[i], now);
-                if (found != null)
+                        asked[i].Store.StoreId, asked[i].Folders, asked[i].Mailbox.WholeMailbox, asked[i].Facts.KeepsAllMail == true, answers[i], now,
+                        out bool everyNumber);
+                if (found?.Count > 0 || everyNumber)
                 {
-                    Settle(asked[i], found);
+                    Settle(asked[i], found!, everyNumber);
                 }
             }
         }
 
-        private void Settle(ServerCandidate one, IReadOnlyList<ServerShortFolder> found)
+        private void Settle(ServerCandidate one, IReadOnlyList<ServerShortFolder> found, bool everyNumber)
         {
             one.Facts.OnServerOnly = found.Sum(f => f.Missing);
             one.Mailbox.OnServerOnly = found;
-            one.Mailbox.ServerDidNotSay = false;
-            one.Mailbox.StillComing = null;
-            one.Mailbox.NotEstablished = null;
+            if (everyNumber)
+            {
+                one.Mailbox.ServerDidNotSay = false;
+                one.Mailbox.StillComing = null;
+                one.Mailbox.NotEstablished = null;
+            }
+
             one.Mailbox.Obstacles = ObstaclesOf(one.Mailbox, one.Facts);
         }
     }
