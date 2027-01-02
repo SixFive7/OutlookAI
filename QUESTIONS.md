@@ -2645,7 +2645,7 @@ because the cut is client-side. Not a model's recollection of what it received -
    this repo ever will. A model can, so "did that arrive whole?" is answerable by asking and
    unanswerable by logging.
 
-**What changed as a result.** `DescriptionBudgetCiTests` now measures UTF-16 code units alone
+**What changed as a result.** `DescriptionBudgetTests` now measures UTF-16 code units alone
 (`string.Length`) instead of `max(chars, UTF-8 bytes)`. Failing on bytes could only ever produce
 FALSE failures - it rejected text the client delivers whole - and on today's surface it changed
 nothing at all: all 132 wire strings are pure ASCII, so no measured size moved and the warn tier is
