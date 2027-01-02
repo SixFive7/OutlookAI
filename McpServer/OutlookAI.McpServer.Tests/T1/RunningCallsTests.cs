@@ -3,10 +3,12 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.Services;
 using OutlookAI.McpServer.Tests.T3;
@@ -938,9 +940,13 @@ public sealed class RunningCallsTests
         return (ValueIn(await Ends(call), tool, 45), work);
     }
 
+    /// <summary>A call as the server takes it in: through the filter.</summary>
     private Task<CallToolResult> Ask(string tool, Work work, object? arguments = null, CancellationToken cancellationToken = default)
     {
-        return _calls.AnswerAsync(tool, arguments == null ? null : Arguments(arguments), work.RunAsync, cancellationToken).AsTask();
+        // The SDK makes a request only for a server that runs, and the filter reads no more of it than this.
+        var request = (RequestContext<CallToolRequestParams>)RuntimeHelpers.GetUninitializedObject(typeof(RequestContext<CallToolRequestParams>));
+        request.Params = new CallToolRequestParams { Name = tool, Arguments = arguments == null ? null : Arguments(arguments) };
+        return _calls.Filter((_, stop) => work.RunAsync(stop))(request, cancellationToken).AsTask();
     }
 
     private static Dictionary<string, JsonElement> Arguments(object arguments)
