@@ -21,9 +21,9 @@
              whose private key is deleted before the script goes on, the VSTO tasks that write the
              registry replaced by stand-ins that only log, and the host's watched registry keys and
              certificate stores compared before and after. Any trace of the build on the host is a
-             failure, and a changed add-in registration is put back first. The guards do not rely on
-             the commit's own OutlookAI.csproj, so an older commit that registers itself when it is
-             built is as safe to build.
+             failure, and a registration that names the build is put back first. The guards do not
+             rely on the commit's own OutlookAI.csproj, so an older commit that registers itself when
+             it is built is as safe to build.
           2. Copies the flattened publish output into a new folder,
              %LOCALAPPDATA%\OutlookAI\DevBuilds\<yyyyMMdd-HHmmss>-<commit>, which no build ever
              writes into. It has the name of the build's own folder under -WorkRoot, with -2, -3 ...
@@ -39,7 +39,8 @@
              Installer.iss when the script runs, so the two cannot drift apart.
       -Restore      Puts the installed release back: the same Installer.iss values, with {app} =
                     the InstallLocation of the release's uninstall entry, whatever is registered
-                    now and whoever registered it. Then removes the trust entries of every folder
+                    now and whoever registered it. Refused when that folder lacks a file Outlook
+                    needs to load the add-in. Then removes the trust entries of every folder
                     under DevBuilds. With -RemoveBuildTrust also those of every other OutlookAI.vsto,
                     such as in bin\Release and bin\Debug; only the installed release's stays.
       -Status       Read-only: which build Outlook will load at its next start, its version and
@@ -102,7 +103,8 @@
     Repository root. Defaults to the folder above this script's.
 
 .PARAMETER DevBuildsRoot
-    Where dev builds are copied. Default %LOCALAPPDATA%\OutlookAI\DevBuilds.
+    Where dev builds are copied. Default %LOCALAPPDATA%\OutlookAI\DevBuilds. Refused inside the repository
+    and where it overlaps -WorkRoot.
 
 .PARAMETER WorkRoot
     Where builds happen. Default .work\switch-addin-build under the repository root, which git ignores.
@@ -152,6 +154,9 @@ if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $DevBuildsRoot) { $DevBuildsRoot = Join-Path $env:LOCALAPPDATA 'OutlookAI\DevBuilds' }
 if (-not $WorkRoot) { $WorkRoot = Join-Path $RepoRoot '.work\switch-addin-build' }
+# Whole paths, from PowerShell's own folder: they end up in the registry, and .NET would take the folder the
+# process started in.
+$RepoRoot, $DevBuildsRoot, $WorkRoot = @($RepoRoot, $DevBuildsRoot, $WorkRoot | ForEach-Object { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_) })
 $CommitGiven = [bool]$Commit
 if (-not $Commit) { $Commit = 'HEAD' }
 
@@ -178,8 +183,9 @@ $script:SelfTestActive = $false
 . (Join-Path $PSScriptRoot '..\Testbed\host\AddInBuild.ps1')
 
 # =============================================================================================
-# The registry, through one door. Every path is relative to HKCU. The self-test points a layout at a
-# scratch key, and while it runs Assert-WritableKey refuses any write outside that key.
+# The registry, through one door; only guard 3's repair, in AddInBuild.ps1, has its own. Every path is
+# relative to HKCU. The self-test points a layout at a scratch key, and while it runs Assert-WritableKey
+# refuses any write outside that key.
 # =============================================================================================
 
 function New-Layout {
@@ -230,14 +236,6 @@ function Set-KeyValue {
         else { throw "Set-KeyValue: '$Kind' is not a kind this script writes." }
     }
     finally { $k.Close() }
-}
-
-function Remove-KeyValue {
-    param([string] $RelPath, [string] $Name)
-    Assert-WritableKey $RelPath
-    $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RelPath, $true)
-    if ($null -eq $k) { return }
-    try { $k.DeleteValue($Name, $false) } finally { $k.Close() }
 }
 
 function Remove-KeyTree {
@@ -412,6 +410,15 @@ function Test-PathUnder {
     return $p.StartsWith($r, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+# What is wrong with the folders this run would use, or $null.
+function Get-RootProblem {
+    param([string] $Repository, [string] $DevBuilds, [string] $Work)
+    if (Test-PathUnder $DevBuilds $Repository) { return "-DevBuildsRoot $DevBuilds is inside the repository; dev builds live outside every working tree." }
+    if ((Test-PathUnder $Work $DevBuilds) -or (Test-PathUnder $DevBuilds $Work)) { return '-WorkRoot and -DevBuildsRoot overlap. No build may ever write into DevBuilds.' }
+    if ($DevBuilds -match '%[0-9A-Fa-f]{2}') { return "-DevBuildsRoot $DevBuilds holds '$($Matches[0])', which an address reads as one character. Choose a folder without it." }
+    return $null
+}
+
 function Get-LoadBehaviorMeaning {
     param($Value)
     if ($null -eq $Value) { return 'missing - Outlook will not load it' }
@@ -437,12 +444,18 @@ function New-DevBuildFolderName {
 # Reading the machine. Read-only.
 # =============================================================================================
 
+# The files Outlook cannot load the add-in without, as far as a folder lacks them.
+function Get-MissingAddInFiles {
+    param([string] $Folder)
+    return @(@($ManifestFileName, 'OutlookAI.dll.manifest', 'OutlookAI.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Folder $_) -PathType Leaf) })
+}
+
 function Get-InstalledRelease {
     param($Layout, $Spec)
     $rel = $Layout.UninstallRoot + '\' + $Spec.UninstallKeyName
     $r = [pscustomobject]@{
         Found = $false; KeyPath = "HKCU\$rel"; InstallLocation = $null; AppDir = $null
-        DisplayVersion = $null; Vsto = $null; VstoExists = $false; DllVersion = $null
+        DisplayVersion = $null; Vsto = $null; Missing = @(); DllVersion = $null
     }
     $vals = Get-KeyValues $rel
     if ($null -eq $vals) { return $r }
@@ -452,11 +465,28 @@ function Get-InstalledRelease {
     if ($r.InstallLocation) {
         $r.AppDir = $r.InstallLocation.TrimEnd('\')
         $r.Vsto = Join-Path $r.AppDir $ManifestFileName
-        $r.VstoExists = Test-Path -LiteralPath $r.Vsto -PathType Leaf
+        $r.Missing = @(Get-MissingAddInFiles $r.AppDir)
         $dll = Join-Path $r.AppDir 'OutlookAI.dll'
         if (Test-Path -LiteralPath $dll -PathType Leaf) { $r.DllVersion = (Get-Item -LiteralPath $dll).VersionInfo.FileVersion }
     }
     return $r
+}
+
+# Why -Restore cannot go back to the installed release, or $null when it can.
+function Get-RestoreProblem {
+    param($Installed)
+    if (-not $Installed.Found) { return "there is no installed release to go back to - no uninstall entry at $($Installed.KeyPath). Install a release first." }
+    if (-not $Installed.AppDir) { return "the uninstall entry $($Installed.KeyPath) has no InstallLocation. Install a release again first." }
+    if ($Installed.Missing.Count -gt 0) { return "the installed release's folder $($Installed.AppDir) lacks $($Installed.Missing -join ', '), so Outlook could not load it. Install a release again first." }
+    return $null
+}
+
+# How to get rid of what is registered now.
+function Get-RestoreAdvice {
+    param($Installed)
+    $problem = Get-RestoreProblem $Installed
+    if ($problem) { return "-Restore cannot run yet: $problem" }
+    return '-Restore -Execute puts the installed release back.'
 }
 
 # installed | dev-build | build-folder | none
@@ -506,12 +536,12 @@ function Get-StatusReport {
     if ($null -ne $reg -and $reg.Contains('LoadBehavior')) { $load = $reg['LoadBehavior'].Data }
     $vsto = ConvertFrom-ManifestValue $manifestValue
     $class = Get-BuildClass -VstoPath $vsto -InstalledVsto $installed.Vsto -DevRoot $DevRoot
-    $vstoExists = $false
+    $missing = @()
     $dllVersion = $null
     $dllWritten = $null
     $record = $null
     if ($vsto) {
-        $vstoExists = Test-Path -LiteralPath $vsto -PathType Leaf
+        $missing = @(Get-MissingAddInFiles (Split-Path -Parent $vsto))
         $dll = Join-Path (Split-Path -Parent $vsto) 'OutlookAI.dll'
         if (Test-Path -LiteralPath $dll -PathType Leaf) {
             $item = Get-Item -LiteralPath $dll
@@ -521,8 +551,7 @@ function Get-StatusReport {
         if ($class -eq 'dev-build') { $record = Read-DevRecord (Split-Path -Parent $vsto) }
     }
     $trust = Get-TrustState -VstoPath $vsto -Entries $entries
-    $installedTrust = $null
-    if ($installed.VstoExists) { $installedTrust = Get-TrustState -VstoPath $installed.Vsto -Entries $entries }
+    $installedTrust = Get-TrustState -VstoPath $installed.Vsto -Entries $entries
 
     $trustRows = @()
     $otherAddins = 0
@@ -557,7 +586,7 @@ function Get-StatusReport {
 
     return [pscustomobject]@{
         RegistrationKey = "HKCU\$($Layout.AddinKey)"; Registration = $reg; ManifestValue = $manifestValue; LoadBehavior = $load
-        Vsto = $vsto; VstoExists = $vstoExists; DllVersion = $dllVersion; DllWritten = $dllWritten; Class = $class; Record = $record
+        Vsto = $vsto; Missing = $missing; DllVersion = $dllVersion; DllWritten = $dllWritten; Class = $class; Record = $record
         Trust = $trust; Installed = $installed; InstalledTrust = $installedTrust; TrustRows = $trustRows; OtherAddinEntries = $otherAddins
         DevRoot = $DevRoot; DevBuilds = $devBuilds; DoNotDisable = $dnd; DisabledHits = $disabledHits; OutlookPids = $outlook
     }
@@ -565,15 +594,16 @@ function Get-StatusReport {
 
 function Get-StatusVerdict {
     param($Report)
-    if ($Report.Class -eq 'none') { return 'NOTHING REGISTERED: Outlook will not load OutlookAI. -Restore puts the installed release back.' }
-    if (-not $Report.VstoExists) { return "BROKEN: the registered manifest does not exist, so Outlook will fail to load the add-in. -Restore puts the installed release back." }
+    $advice = Get-RestoreAdvice $Report.Installed
+    if ($Report.Class -eq 'none') { return "NOTHING REGISTERED: Outlook will not load OutlookAI. $advice" }
+    if ($Report.Missing.Count -gt 0) { return "BROKEN: the registered folder lacks $($Report.Missing -join ', '), so Outlook will fail to load the add-in. $advice" }
     if ($Report.DisabledHits.Count -gt 0) { return 'HARD-DISABLED: Outlook''s Resiliency\DisabledItems names the add-in; re-enable it in File > Options > Add-ins > Disabled Items.' }
-    if ($null -eq $Report.LoadBehavior -or [int]$Report.LoadBehavior -ne 3) { return "NOT LOADING: LoadBehavior is not 3. -Restore (or -Execute of a dev build) writes 3." }
+    if ($null -eq $Report.LoadBehavior -or [int]$Report.LoadBehavior -ne 3) { return "NOT LOADING: LoadBehavior is not 3. $advice" }
     $prompt = ''
     if (-not $Report.Trust.Trusted) { $prompt = ' Office will show its trust prompt for it at the next start.' }
     if ($Report.Class -eq 'installed') { return "THE INSTALLED RELEASE $($Report.Installed.DisplayVersion).$prompt" }
-    if ($Report.Class -eq 'dev-build') { return "A DEV BUILD this script put there. -Restore puts the installed release back.$prompt" }
-    return "A BUILD FOLDER, neither the installed release nor a dev-build copy - builds write into it. -Restore puts the installed release back.$prompt"
+    if ($Report.Class -eq 'dev-build') { return "A DEV BUILD this script put there.$prompt $advice" }
+    return "A BUILD FOLDER, neither the installed release nor a dev-build copy - builds write into it.$prompt $advice"
 }
 
 function Write-StatusReport {
@@ -588,8 +618,7 @@ function Write-StatusReport {
     if ($Report.Vsto) {
         Say "  loads         $($Report.Vsto)"
         if ($Report.DllVersion) { Say ("    version     OutlookAI.dll {0}, written {1:yyyy-MM-dd HH:mm}" -f $Report.DllVersion, $Report.DllWritten) }
-        elseif ($Report.VstoExists) { Say '    version     (no OutlookAI.dll beside the manifest)' }
-        else { Say '    version     THE MANIFEST DOES NOT EXIST' }
+        if ($Report.Missing.Count -gt 0) { Say "    MISSING     $($Report.Missing -join ', ')" }
         $what = 'A BUILD FOLDER - not the installed release and not a dev-build copy; builds write into it'
         if ($Report.Class -eq 'installed') { $what = 'the installed release' }
         if ($Report.Class -eq 'dev-build') { $what = 'a dev build under ' + $Report.DevRoot }
@@ -599,14 +628,12 @@ function Write-StatusReport {
     }
     Say ''
     Say '== The installed release =='
-    if (-not $Report.Installed.Found) { Say "  NONE: no uninstall entry at $($Report.Installed.KeyPath)" }
+    if ($Report.Installed.Found) { Say "  $($Report.Installed.DisplayVersion) at $($Report.Installed.AppDir)  ($($Report.Installed.KeyPath))" }
+    $problem = Get-RestoreProblem $Report.Installed
+    if ($problem) { Say "  NOT USABLE: $problem" }
     else {
-        Say "  $($Report.Installed.DisplayVersion) at $($Report.Installed.AppDir)  ($($Report.Installed.KeyPath))"
-        if ($Report.Installed.VstoExists) {
-            Say "    payload     $ManifestFileName present, OutlookAI.dll $($Report.Installed.DllVersion)"
-            Say "    trust       $($Report.InstalledTrust.Text)"
-        }
-        else { Say "    payload     MISSING: $($Report.Installed.Vsto)" }
+        Say "    payload     $ManifestFileName present, OutlookAI.dll $($Report.Installed.DllVersion)"
+        Say "    trust       $($Report.InstalledTrust.Text)"
     }
     Say ''
     Say "== Dev builds in $($Report.DevRoot) =="
@@ -687,12 +714,10 @@ function Assert-RegistrationIs {
 # Copies a flattened publish folder into DevBuilds, records what it replaces, trusts it and registers it.
 function Install-DevBuild {
     param($Layout, $Spec, [string] $PublishDir, [string] $SigningKeyXml, [string] $DevRoot, [string] $FolderName, $Provenance, [string] $ExpectedDllVersion)
-    $folder = Join-Path $DevRoot $FolderName
-    if (Test-Path -LiteralPath $folder) { throw "REFUSING: $folder already exists; a dev build always gets a new folder." }
     # Everything that can refuse, before anything is written.
-    foreach ($req in @($ManifestFileName, 'OutlookAI.dll.manifest', 'OutlookAI.dll')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $req) -PathType Leaf)) { throw "REFUSING: the build output has no $req ($PublishDir)." }
-    }
+    if (Test-Path -LiteralPath (Join-Path $DevRoot $FolderName)) { throw "REFUSING: $(Join-Path $DevRoot $FolderName) already exists; a dev build always gets a new folder." }
+    $missing = @(Get-MissingAddInFiles $PublishDir)
+    if ($missing.Count -gt 0) { throw "REFUSING: the build output has no $($missing -join ', ') ($PublishDir)." }
     if (Test-Path -LiteralPath (Join-Path $PublishDir 'McpServer')) { throw 'REFUSING: the build output carries a McpServer folder. A dev build never brings the MCP server.' }
     $key = Get-ManifestSigningKeyXml -ManifestXml ([System.IO.File]::ReadAllText((Join-Path $PublishDir $ManifestFileName)))
     if (-not (Test-SameRsaKey $key $SigningKeyXml)) { throw 'REFUSING: the build output is not signed by the key the build signed with.' }
@@ -701,10 +726,10 @@ function Install-DevBuild {
         if ($v -ne $ExpectedDllVersion) { throw "REFUSING: the built OutlookAI.dll is $v, expected $ExpectedDllVersion." }
     }
 
-    $vsto = Join-Path $folder $ManifestFileName
     # Claimed, with no second name to try: a folder that another run made since the check above refuses
-    # this one, where New-Item -Force would copy into it.
-    [void](New-RunDirectory -Parent $DevRoot -RunId $FolderName -MaxTries 1)
+    # this one, where New-Item -Force would copy into it. Its whole path goes into the registry.
+    $folder = (New-RunDirectory -Parent $DevRoot -RunId $FolderName -MaxTries 1).Path
+    $vsto = Join-Path $folder $ManifestFileName
     try {
         Copy-Item -Path (Join-Path $PublishDir '*') -Destination $folder -Recurse -Force
         $copied = Get-ManifestSigningKeyXml -ManifestXml ([System.IO.File]::ReadAllText($vsto))
@@ -766,9 +791,8 @@ function Install-DevBuild {
 function Invoke-Restore {
     param($Layout, $Spec, [string] $DevRoot, [switch] $RemoveBuildTrustEntries, [switch] $Apply)
     $installed = Get-InstalledRelease $Layout $Spec
-    if (-not $installed.Found) { throw "REFUSING: there is no installed release to go back to - no uninstall entry at $($installed.KeyPath). Install a release first." }
-    if (-not $installed.AppDir) { throw "REFUSING: the uninstall entry $($installed.KeyPath) has no InstallLocation." }
-    if (-not $installed.VstoExists) { throw "REFUSING: the installed release's manifest $($installed.Vsto) does not exist; registering it would leave Outlook nothing to load." }
+    $problem = Get-RestoreProblem $installed
+    if ($problem) { throw "REFUSING: $problem" }
 
     $current = Get-KeyValues $Layout.AddinKey
     $target = Get-TargetRegistration $Spec $installed.AppDir
@@ -857,50 +881,9 @@ function Write-RestorePlan {
 # The build, through the guards of Testbed/host/AddInBuild.ps1. Guard 1: RegisterOfficeAddin taken off
 # PrepareForRun by a global property. Guard 2: the three tasks that write the registry replaced by
 # Override="true" stand-ins that only log. Guard 3: the host compared before and after, any trace a
-# failure, a changed registration put back. None of them depends on the commit's own OutlookAI.csproj.
+# failure, a registration that names the build put back. None of them depends on the commit's own
+# OutlookAI.csproj.
 # =============================================================================================
-
-function Compare-Lines {
-    param([string[]] $Before, [string[]] $After)
-    $b = @{}
-    foreach ($l in @($Before)) { if ($null -ne $l) { $b[$l] = $true } }
-    $a = @{}
-    foreach ($l in @($After)) { if ($null -ne $l) { $a[$l] = $true } }
-    $added = @(); foreach ($l in $a.Keys) { if (-not $b.ContainsKey($l)) { $added += $l } }
-    $removed = @(); foreach ($l in $b.Keys) { if (-not $a.ContainsKey($l)) { $removed += $l } }
-    return [pscustomobject]@{ Added = @($added | Sort-Object); Removed = @($removed | Sort-Object); Same = ($added.Count -eq 0 -and $removed.Count -eq 0) }
-}
-
-# Called only when guard 3 found the registration changed: puts back the key's own values as the snapshot
-# recorded them (a key that did not exist is deleted), and says so.
-function Restore-KeyFromLines {
-    param([string[]] $BeforeLines, [string] $KeyPath)
-    $own = 'HKCU\' + $KeyPath + '|'
-    $mine = @($BeforeLines | Where-Object { $_ -and $_.StartsWith($own, [System.StringComparison]::OrdinalIgnoreCase) -and -not $_.EndsWith('|<key>') })
-    $existed = @(Select-KeyLines -Lines $BeforeLines -KeyPath $KeyPath).Count -gt 0
-    if (-not $existed) {
-        Say "  RESTORE: HKCU\$KeyPath did not exist before the build - deleting it"
-        Remove-KeyTree $KeyPath
-        return
-    }
-    $wanted = @{}
-    foreach ($line in $mine) {
-        $afterPipe = $line.Substring($line.IndexOf('|') + 1)
-        $name = $afterPipe.Substring(0, $afterPipe.IndexOf('='))
-        $rest = $afterPipe.Substring($afterPipe.IndexOf('=') + 1)
-        $kind = $rest.Substring(0, $rest.IndexOf(':'))
-        $data = $rest.Substring($rest.IndexOf(':') + 1)
-        $wanted[$name] = $true
-        if ($kind -eq 'DWord') { Set-KeyValue $KeyPath $name 'DWord' ([int]$data) } else { Set-KeyValue $KeyPath $name 'String' $data }
-        Say "  RESTORE: $name = $data"
-    }
-    $now = Get-KeyValues $KeyPath
-    if ($null -ne $now) {
-        foreach ($name in @($now.Keys)) {
-            if (-not $wanted.ContainsKey($name)) { Remove-KeyValue $KeyPath $name; Say "  RESTORE: removed $name, which the build added" }
-        }
-    }
-}
 
 # Called only when guard 3 found an inclusion entry that names this build's own folder.
 function Remove-BuildTrustFootprints {
@@ -953,10 +936,7 @@ function Invoke-GuardedBuild {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $sourceDir)
     $project = Join-Path $sourceDir 'OutlookAI.csproj'
     if (-not (Test-Path -LiteralPath $project)) { throw "The archive has no OutlookAI.csproj at its root - $sourceDir" }
-    $sources = @(Get-ChildItem -LiteralPath $sourceDir -Filter '*.cs' -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) +
-        @(foreach ($d in @('Services', 'TaskPane')) { Get-ChildItem -LiteralPath (Join-Path $sourceDir $d) -Filter '*.cs' -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw } })
-    $regions = Find-FormRegionDeclarations -SourceTexts $sources
-    if ($regions.Count -gt 0) { throw "REFUSING TO BUILD: this commit declares an Outlook form region ($($regions -join ', ')); the RegisterFormRegions stand-in would drop it from the manifest." }
+    Assert-NoFormRegion -ProjectPath $project
     Set-Content -LiteralPath $standIn -Value (Get-NoHostWriteTargets -WrittenBy 'Tools/Switch-AddInBuild.ps1') -Encoding UTF8
     Say "  source   $($CommitInfo.Sha) - $($CommitInfo.Subject)"
 
@@ -1004,9 +984,7 @@ function Invoke-GuardedBuild {
                 Get-ChildItem -LiteralPath $verDirs[0].FullName -File | Where-Object { $_.Name -ne $ManifestFileName } | ForEach-Object {
                     Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $publish ($_.Name -replace '\.deploy$', '')) -Force
                 }
-                foreach ($required in @($ManifestFileName, 'OutlookAI.dll.manifest', 'OutlookAI.dll')) {
-                    if (-not (Test-Path -LiteralPath (Join-Path $publish $required))) { $problems += "Missing after flatten: publish\$required" }
-                }
+                $problems += @(Get-MissingAddInFiles $publish | ForEach-Object { "Missing after flatten: publish\$_" })
                 if ($problems.Count -eq 0) { $signingKeyXml = Get-ManifestSigningKeyXml -ManifestXml ([System.IO.File]::ReadAllText((Join-Path $publish $ManifestFileName))) }
             }
         }
@@ -1023,14 +1001,14 @@ function Invoke-GuardedBuild {
     $modulus = $null
     if ($signingKeyXml) { $modulus = [regex]::Match($signingKeyXml, '<Modulus>([^<]+)</Modulus>').Groups[1].Value }
     $footprints = @(Find-BuildFootprint -Lines $after -BuildDirectory $BuildDir -Thumbprint $thumb -ModulusBase64 $modulus)
-    $regDiff = Compare-Lines -Before @(Select-KeyLines -Lines $before -KeyPath $AddinKeyRel) -After @(Select-KeyLines -Lines $after -KeyPath $AddinKeyRel)
-    $allDiff = Compare-Lines -Before $before -After $after
+    $regDiff = Compare-HostSnapshot -Before @(Select-KeyLines -Lines $before -KeyPath $AddinKeyRel) -After @(Select-KeyLines -Lines $after -KeyPath $AddinKeyRel)
+    $allDiff = Compare-HostSnapshot -Before $before -After $after
     $hostFailures = @()
     if (-not $regDiff.Same) {
         $hostFailures += "the OutlookAI add-in registration CHANGED during the build (HKCU\$AddinKeyRel):"
         $hostFailures += @($regDiff.Removed | ForEach-Object { '    was: ' + $_ })
         $hostFailures += @($regDiff.Added | ForEach-Object { '    now: ' + $_ })
-        Restore-KeyFromLines -BeforeLines $before -KeyPath $AddinKeyRel
+        Restore-AddinRegistration -BeforeLines $before -KeyPath $AddinKeyRel -BuildDirectory $BuildDir
     }
     if ($footprints.Count -gt 0) {
         $hostFailures += 'traces of this build are on the host:'
@@ -1038,8 +1016,8 @@ function Invoke-GuardedBuild {
         $null = Remove-BuildTrustFootprints -InclusionKey $InclusionKeyRel -BuildDirectory $BuildDir
     }
     if ($hostFailures.Count -gt 0) {
-        foreach ($l in $hostFailures) { Say "  FAIL $l" }
-        throw 'REFUSING: the build touched the host (above). What this script could put back, it has; nothing was registered.'
+        foreach ($l in $hostFailures + $problems) { Say "  FAIL $l" }
+        throw 'REFUSING: the host changed during the build (above). What this build changed is put back where this script could; nothing was registered.'
     }
     if (-not $allDiff.Same) {
         Say '  WARN something else under the watched keys changed while the build ran. Nothing of this build is in it,'
@@ -1079,8 +1057,8 @@ if ($CompareInstalledTargets) { exit (Invoke-InstalledTargetsComparison -ScriptN
 if (Test-IsElevated) {
     throw 'REFUSING TO RUN ELEVATED. An elevated process can carry another account''s HKCU, and this script only ever changes the Outlook of the user running it. Run it from an ordinary, unelevated shell.'
 }
-if (Test-PathUnder $DevBuildsRoot $RepoRoot) { throw "REFUSING: -DevBuildsRoot $DevBuildsRoot is inside the repository; dev builds live outside every working tree." }
-if ((Test-PathUnder $WorkRoot $DevBuildsRoot) -or (Test-PathUnder $DevBuildsRoot $WorkRoot)) { throw 'REFUSING: -WorkRoot and -DevBuildsRoot overlap. No build may ever write into DevBuilds.' }
+$rootProblem = Get-RootProblem -Repository $RepoRoot -DevBuilds $DevBuildsRoot -Work $WorkRoot
+if ($rootProblem) { throw "REFUSING: $rootProblem" }
 
 $spec = Get-InstallerSpec ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'Installer.iss')))
 $layout = New-Layout ''
@@ -1113,7 +1091,7 @@ if ($Restore) {
 
 # ---- Putting a dev build on, or -BuildOnly -----------------------------------------------------
 # First, and for the dry run too: a -WorkRoot that MSBuild's command line would cut in pieces.
-$workRootProblem = Get-MSBuildPathProblem (Get-NormalPath $WorkRoot) -ParameterName '-WorkRoot' -Where ', which defaults to .work\switch-addin-build under the repository'
+$workRootProblem = Get-MSBuildPathProblem $WorkRoot -ParameterName '-WorkRoot' -Where ', which defaults to .work\switch-addin-build under the repository'
 if ($workRootProblem) { throw "REFUSING: $workRootProblem. Nothing was built, copied, trusted or registered." }
 $commitInfo = Resolve-Commit $Commit
 $dirty = @(Invoke-NativeCommand { & git -C $RepoRoot status --porcelain })
@@ -1144,7 +1122,7 @@ if (-not $BuildOnly -and -not $Execute) {
     Say ''
     Say "Toolchain: $(Resolve-MSBuild)"
     Say $restartNote
-    Say 'Taking it off again later: -Restore -Execute.'
+    Say "Taking it off again later: $(Get-RestoreAdvice (Get-InstalledRelease $layout $spec))"
     exit 0
 }
 
@@ -1170,5 +1148,5 @@ foreach ($c in $installed.Changes.Values) {
 Say ''
 Say "DONE. Outlook will load the dev build of $($commitInfo.Sha) at its next start."
 Say $restartNote
-Say 'Taking it off again: -Restore -Execute.'
+Say "Taking it off again: $(Get-RestoreAdvice (Get-InstalledRelease $layout $spec))"
 exit 0

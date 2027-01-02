@@ -70,6 +70,25 @@ function Invoke-SelfTest([string] $ScriptPath) {
     $mainCode = [System.IO.File]::ReadAllText($ScriptPath)
     $mainCode = $mainCode.Substring($mainCode.LastIndexOf('if ($SelfTest) {'))
     Assert-SelfTestEqual 'and it takes the name the build claimed, not the one the build started from' 'True|True' ('{0}|{1}' -f $mainCode.Contains('Invoke-GuardedBuild -CommitInfo $commitInfo -WorkRoot $WorkRoot -FolderName $folderName'), $mainCode.Contains('-DevRoot $DevBuildsRoot -FolderName $built.FolderName'))
+    # The script's own line that makes its three folders whole, from a PowerShell folder that is not the process's.
+    $rootsLine = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$RepoRoot, $DevBuildsRoot, $WorkRoot' }, $true))
+    Assert-SelfTestEqual 'one line of the script makes its folders whole paths' 1 $rootsLine.Count
+    Push-Location -LiteralPath $env:SystemRoot
+    try {
+        foreach ($spelling in @('Tools\out', (Join-Path $env:SystemRoot 'Tools\out'), (Join-Path $env:SystemRoot '.work\..\Tools\out'))) {
+            $whole = & {
+                $RepoRoot = $env:SystemRoot; $DevBuildsRoot = 'DevCopies'; $WorkRoot = $spelling
+                . ([scriptblock]::Create($rootsLine[0].Extent.Text))
+                [pscustomobject]@{ DevBuilds = $DevBuildsRoot; Work = $WorkRoot }
+            }
+            Assert-SelfTestEqual "a work folder written as $spelling is refused inside the checkout, and dev builds get a whole path" 'True|True' ('{0}|{1}' -f (Test-IsUnderGitWorkTreeButNotWork -Path $whole.Work -WorkTreeRoot $env:SystemRoot), (Test-SamePath $whole.DevBuilds (Join-Path $env:SystemRoot 'DevCopies')))
+        }
+    }
+    finally { Pop-Location }
+    Assert-SelfTestEqual 'the usual folders are fine' $true ($null -eq (Get-RootProblem -Repository 'C:\r' -DevBuilds 'C:\u\DevBuilds' -Work 'C:\r\.work\switch-addin-build'))
+    Assert-SelfTestEqual 'dev builds inside the repository are refused' $true ([string](Get-RootProblem -Repository 'C:\r' -DevBuilds 'C:\r\DevBuilds' -Work 'C:\w')).Contains('inside the repository')
+    Assert-SelfTestEqual 'and where builds happen' $true ([string](Get-RootProblem -Repository 'C:\r' -DevBuilds 'C:\u' -Work 'C:\u\work')).Contains('overlap')
+    Assert-SelfTestEqual 'and under a name that an address reads as another' $true ([string](Get-RootProblem -Repository 'C:\r' -DevBuilds 'C:\u\Build%20A' -Work 'C:\w')).Contains("'%20'")
     Assert-SelfTestEqual 'LoadBehavior 2 is read as a failed load' $true ((Get-LoadBehaviorMeaning 2).Contains('fails'))
     Assert-SelfTestEqual 'a hard-disable blob naming the add-in is found' $true (Test-DisabledItemsMention @(, ([System.Text.Encoding]::Unicode.GetBytes('file:///C:/x/OutlookAI.vsto|vstolocal'))))
 
@@ -181,6 +200,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
         $devRoot = Join-Path $scratchDir 'DevBuilds'
         foreach ($d in @($setup, $publish)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
         [System.IO.File]::WriteAllText((Join-Path $setup $ManifestFileName), (& $fakeManifest $k1))
+        [System.IO.File]::WriteAllText((Join-Path $setup 'OutlookAI.dll.manifest'), '<x/>')
         [System.IO.File]::WriteAllText((Join-Path $setup 'OutlookAI.dll'), 'not a real assembly')
         [System.IO.File]::WriteAllText((Join-Path $publish $ManifestFileName), (& $fakeManifest $k2))
         [System.IO.File]::WriteAllText((Join-Path $publish 'OutlookAI.dll.manifest'), '<x/>')
@@ -212,14 +232,31 @@ function Invoke-SelfTest([string] $ScriptPath) {
         Assert-SelfTestEqual 'status: the installed release loads without a prompt' $true $s0.InstalledTrust.Trusted
         Assert-SelfTestEqual 'status: another add-in''s entry is counted, not listed' 1 $s0.OtherAddinEntries
 
-        # Guard 3's repair: a build that pointed the registration at itself and trusted itself.
+        # Guard 3's repair: a build that pointed the registration at itself and trusted itself. The binary
+        # value is somebody's own, and no kind this script writes.
+        $thisBuild = 'C:\w\.work\switch-addin-build\x'
+        $own = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($L.AddinKey, $true)
+        try { $own.SetValue('Theirs', [byte[]](1, 2, 255), [Microsoft.Win32.RegistryValueKind]::Binary) } finally { $own.Close() }
         $beforeBuild = Get-RegistryLines -Keys @($L.AddinKey)
         Set-KeyValue $L.AddinKey 'Manifest' 'String' 'file:///C:/w/.work/switch-addin-build/x/source/bin/Release/OutlookAI.vsto|vstolocal'
+        Set-KeyValue $L.AddinKey 'LoadBehavior' 'DWord' 2
         Set-KeyValue $L.AddinKey 'Extra' 'String' 'added by a build'
         $null = Add-InclusionEntry $L.InclusionKey 'file:///C:/w/.work/switch-addin-build/x/source/bin/Release/OutlookAI.vsto' $k2
-        Restore-KeyFromLines -BeforeLines $beforeBuild -KeyPath $L.AddinKey
+        Restore-AddinRegistration -BeforeLines $beforeBuild -KeyPath $L.AddinKey -BuildDirectory $thisBuild
         Assert-SelfTestEqual 'guard 3 repair: the registration is put back value for value' (($beforeBuild) -join ';') ((Get-RegistryLines -Keys @($L.AddinKey)) -join ';')
-        $gone = @(Remove-BuildTrustFootprints -InclusionKey $L.InclusionKey -BuildDirectory 'C:\w\.work\switch-addin-build\x')
+        # Somebody else's change while a build ran: a release that was installed, or this script's own switch.
+        $installedMeanwhile = New-Layout -ScratchRoot "$scratchKey\meanwhile"
+        Set-KeyValue $installedMeanwhile.AddinKey 'Manifest' 'String' 'file:///C:\u\Setup\OutlookAI.vsto|vstolocal'
+        Set-KeyValue $installedMeanwhile.AddinKey 'LoadBehavior' 'DWord' 3
+        foreach ($earlier in @(@(), @("HKCU\$($installedMeanwhile.AddinKey)|<key>", "HKCU\$($installedMeanwhile.AddinKey)|Manifest=String:file:///C:\u\DevBuilds\x\OutlookAI.vsto|vstolocal"))) {
+            Restore-AddinRegistration -BeforeLines $earlier -KeyPath $installedMeanwhile.AddinKey -BuildDirectory $thisBuild
+            $kept = Get-KeyValues $installedMeanwhile.AddinKey
+            Assert-SelfTestEqual "guard 3 repair: a registration that names no build stays as somebody set it, with $($earlier.Count) line(s) before" 'file:///C:\u\Setup\OutlookAI.vsto|vstolocal|3' ('{0}|{1}' -f $kept['Manifest'].Data, $kept['LoadBehavior'].Data)
+        }
+        Set-KeyValue $installedMeanwhile.AddinKey 'Manifest' 'String' "file:///$thisBuild\OutlookAI.vsto|vstolocal"
+        Restore-AddinRegistration -BeforeLines @() -KeyPath $installedMeanwhile.AddinKey -BuildDirectory $thisBuild
+        Assert-SelfTestEqual 'guard 3 repair: a registration only the build made goes' $true ($null -eq (Get-KeyValues $installedMeanwhile.AddinKey))
+        $gone = @(Remove-BuildTrustFootprints -InclusionKey $L.InclusionKey -BuildDirectory $thisBuild)
         Assert-SelfTestEqual 'guard 3 repair: the trust entry naming the build directory is removed, and only it' '1 4' ("{0} {1}" -f $gone.Count, @(Get-InclusionEntries $L.InclusionKey).Count)
 
         # Install a dev build from a (fake) publish folder.
@@ -252,6 +289,26 @@ function Invoke-SelfTest([string] $ScriptPath) {
         Assert-SelfTestThrows 'install: a build that carries the MCP server is refused' { Install-DevBuild -Layout $L -Spec $spec -PublishDir $publish -SigningKeyXml $k2 -DevRoot $devRoot -FolderName 'selftest-mcp' -Provenance $prov -ExpectedDllVersion '' } 'McpServer'
         Remove-Item -LiteralPath (Join-Path $publish 'McpServer') -Recurse -Force
 
+        # A PC with no installed release, and a folder written from where PowerShell stands.
+        $bare = New-Layout -ScratchRoot "$scratchKey\bare"
+        Push-Location -LiteralPath $scratchDir
+        try { $null = Install-DevBuild -Layout $bare -Spec $spec -PublishDir $publish -SigningKeyXml $k2 -DevRoot 'DevRelative' -FolderName 'selftest-relative' -Provenance $prov -ExpectedDllVersion '' }
+        finally { Pop-Location }
+        $whole = Join-Path $scratchDir 'DevRelative\selftest-relative\OutlookAI.vsto'
+        $bareStatus = Get-StatusReport -Layout $bare -Spec $spec -DevRoot (Join-Path $scratchDir 'DevRelative')
+        Assert-SelfTestEqual 'install: a relative folder is registered and trusted by its whole path' ("file:///$whole|vstolocal", $true) @($bareStatus.ManifestValue, $bareStatus.Trust.Trusted)
+        Assert-SelfTestEqual 'status: with no installed release it says what -Restore needs, as -Restore itself does' $true (Get-StatusVerdict $bareStatus).Contains('-Restore cannot run yet: there is no installed release')
+        Assert-SelfTestEqual 'status: with one it names -Restore' $true (Get-StatusVerdict $s1).Contains('-Restore -Execute puts the installed release back.')
+
+        # An installed release that lacks its DLL is nothing to go back to.
+        $scratchBefore = Get-RegistryLines -Keys @($scratchKey)
+        Move-Item -LiteralPath (Join-Path $setup 'OutlookAI.dll') -Destination (Join-Path $scratchDir 'away.dll')
+        Assert-SelfTestThrows 'restore refuses an installed release that Outlook could not load' { Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot -Apply } 'lacks OutlookAI.dll'
+        Assert-SelfTestEqual 'and leaves the working dev build and its trust as they were' (($scratchBefore) -join ';') ((Get-RegistryLines -Keys @($scratchKey)) -join ';')
+        Set-KeyValue $bare.AddinKey 'Manifest' 'String' "file:///$setup\OutlookAI.vsto|vstolocal"
+        Assert-SelfTestEqual 'status: a registered folder without the DLL is broken' $true (Get-StatusVerdict (Get-StatusReport -Layout $bare -Spec $spec -DevRoot $devRoot)).StartsWith('BROKEN: the registered folder lacks OutlookAI.dll,')
+        Move-Item -LiteralPath (Join-Path $scratchDir 'away.dll') -Destination (Join-Path $setup 'OutlookAI.dll')
+
         # Restore: the dry run first, which must write nothing.
         $scratchBefore = Get-RegistryLines -Keys @($scratchKey)
         $plan = Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot
@@ -279,7 +336,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
         Remove-KeyTree $uninstall
         Assert-SelfTestThrows 'restore refuses with no uninstall entry' { Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot } 'no installed release'
         Set-KeyValue $uninstall 'InstallLocation' 'String' ($scratchDir + '\NotThere\')
-        Assert-SelfTestThrows 'restore refuses when the installed manifest is missing' { Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot } 'does not exist'
+        Assert-SelfTestThrows 'restore refuses when the installed manifest is missing' { Invoke-Restore -Layout $L -Spec $spec -DevRoot $devRoot } 'lacks OutlookAI.vsto'
     }
     finally {
         $script:SelfTestActive = $false
@@ -297,7 +354,7 @@ function Invoke-SelfTest([string] $ScriptPath) {
     Assert-SelfTestEqual 'the scratch key is gone' $false (Test-Path -LiteralPath ("Registry::HKEY_CURRENT_USER\$scratchKey"))
     Assert-SelfTestEqual 'the scratch folder is gone' $false (Test-Path -LiteralPath $scratchDir)
     $realAfter = Get-RegistryLines -Keys $realKeys
-    $realDiff = Compare-Lines -Before $realBefore -After $realAfter
+    $realDiff = Compare-HostSnapshot -Before $realBefore -After $realAfter
     Assert-SelfTestEqual "the REAL registration, trust, uninstall and exemption keys are identical ($(@($realBefore).Count) lines)" $true $realDiff.Same
 
     Write-Host ''
