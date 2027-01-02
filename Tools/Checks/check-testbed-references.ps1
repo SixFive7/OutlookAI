@@ -31,7 +31,8 @@
 
     4. The index and the directory agree. Every script under Testbed/ is named by the table in
        Testbed/README.md, and every script that table names exists. An unlisted script is one
-       that a person who builds a machine will not find.
+       that a person who builds a machine will not find. A <Name>.SelfTest.ps1 is the self-test of
+       the <Name>.ps1 beside it, which has to be there and whose row is enough for both.
 
     5. Every testbed script parses. Nothing runs them here, and the parser costs nothing.
 
@@ -358,6 +359,9 @@ else {
     $untracked = @(Get-ChildItem -Path (Join-Path $RepoRoot 'Testbed') -Recurse -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.FullName.Substring((Join-Path $RepoRoot 'Testbed').Length + 1).Replace('\', '/') })
     $onDisk = @($onDisk + $untracked | Sort-Object -Unique)
+    $selfTests = @($onDisk | Where-Object { $_ -like '*.SelfTest.ps1' })
+    $orphans = @($selfTests | Where-Object { $onDisk -notcontains ($_ -replace '\.SelfTest\.ps1$', '.ps1') })
+    $onDisk = @($onDisk | Where-Object { $selfTests -notcontains $_ })
 
     $listed = @([regex]::Matches($readmeText, '\|\s*`(host/[^`]+\.ps1|guest/[^`]+\.ps1)`\s*\|') |
             ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
@@ -379,7 +383,12 @@ else {
         $indexOk = $false
     }
 
-    if ($indexOk) { Pass 'testbed index matches the directory' "$($onDisk.Count) script(s), all listed and all present" }
+    if ($orphans.Count -gt 0) {
+        Fail 'testbed index matches the directory' ("A self-test without the script it tests beside it: " + ($orphans -join ', '))
+        $indexOk = $false
+    }
+
+    if ($indexOk) { Pass 'testbed index matches the directory' "$($onDisk.Count) script(s), all listed and all present, and the self-test files of $($selfTests.Count) of them" }
 }
 
 # ---------------------------------------------------------------------------------------------

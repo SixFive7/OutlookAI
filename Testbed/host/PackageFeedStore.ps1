@@ -54,12 +54,6 @@ $PackageFeedAddInProject = 'OutlookAI.csproj'
 $PackageFeedItems = '(?i)^(.*Package(Reference|Version|Download)|DotNetCliToolReference|FrameworkReference|Known.*(Pack|Reference)|Sdk)$'
 $PackageFeedProperties = '(?i)^(Target(Framework|Platform).*|RuntimeIdentifiers?|RuntimeFrameworkVersion|SelfContained|Publish(Aot|Trimmed|ReadyToRun|SingleFile)|Use(WPF|WindowsForms|AppHost)|DisableImplicit.*|EnableWindowsTargeting|.*(NuGet|Package|Restore).*)$'
 
-function Get-TextSha256([string] $Text) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return (($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') }) -join '') }
-    finally { $sha.Dispose() }
-}
-
 function Get-FileSha256([string] $Path) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)

@@ -463,6 +463,13 @@ function Get-NativeWindowsSource {
     throw "NativeWindows.cs is neither beside $PSScriptRoot nor in this checkout's McpServer\OutlookAI.Core.AddIn: stage it with the guest scripts, as Invoke-LiveTierOnGuest.ps1 does."
 }
 
+# The SHA-256 of a text's UTF-8 bytes, in lower case.
+function Get-TextSha256([string] $Text) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return (($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') }) -join '') }
+    finally { $sha.Dispose() }
+}
+
 # The source of one C# type as one text: <Type>.cs and every <Type>.*.cs beside it. A script that looks for
 # something in the product's or the tests' source asks here for the type's main file, so that a type can be divided
 # over more files. Throws when there is none: a check that reads nothing proves nothing.

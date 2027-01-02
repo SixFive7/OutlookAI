@@ -1432,6 +1432,9 @@ Every script's own help, at its top, says what it does, what it refuses and what
 | `host/TestbedMedia.ps1` | The list of install files, and the disc images |
 | `host/TestbedPool.ps1` | The pools, the line that runs wait in, and the few narrow questions asked of Hyper-V |
 
+**A `<Name>.SelfTest.ps1` is the self-test of the script beside it, and has no row here.** It is run through that script, with
+`-SelfTest`. `ScriptHelpers.SelfTest.ps1` alone is run by its own name, because `guest/ScriptHelpers.ps1` takes no parameters.
+
 Section 5b has the table of the lease, the idle saver and the gate.
 
 ---

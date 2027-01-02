@@ -412,13 +412,6 @@ function Test-PathUnder {
     return $p.StartsWith($r, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-function Get-TextSha256 {
-    param([string] $Text)
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return ([System.BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes([string]$Text)))).Replace('-', '') }
-    finally { $sha.Dispose() }
-}
-
 function Get-LoadBehaviorMeaning {
     param($Value)
     if ($null -eq $Value) { return 'missing - Outlook will not load it' }
@@ -750,7 +743,7 @@ function Install-DevBuild {
         }
         registered  = (ConvertTo-RecordValues $target)
         doNotDisable = @($dnd | ForEach-Object { [ordered]@{ key = "HKCU\$($_.Key)"; name = $_.Name; before = $_.Before; written = (-not $_.Same) } })
-        trust       = [ordered]@{ url = $url; publicKeyXml = $key; publicKeySha256 = (Get-TextSha256 $key); entry = $null }
+        trust       = [ordered]@{ url = $url; publicKeyXml = $key; publicKeySha256 = (Get-TextSha256 $key).ToUpperInvariant(); entry = $null }
         hostUntouchedByBuild = $Provenance.HostProof
     }
     Write-DevRecord $recordPath $record
