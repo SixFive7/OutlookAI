@@ -9,14 +9,13 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// list_signatures' answer, built from a <see cref="SignatureEnvironment"/> (Q147, Q155 (c), Q159):
-    /// every profile with its accounts and their own and effective defaults, the folder, the policy,
-    /// roaming, every signature - and, asked by name, one signature in full: every rendition and its
-    /// pictures. Pure over the environment, apart from reading the one signature's files.
+    /// The answer of list_signatures, built from a <see cref="SignatureEnvironment"/>: every profile with its accounts
+    /// and their own and effective defaults, the folder, the policy, roaming and every signature. Asked for by name,
+    /// one signature is in it in full, and its files are read for that.
     /// </summary>
     public static class SignatureListing
     {
-        /// <summary>The steering every listing carries: how the draft tools' signature argument reads.</summary>
+        /// <summary>How the draft tools' signature argument works, said in every listing.</summary>
         public const string ChoosingNote =
             "Draft tools: leave 'signature' out to get the sending account's effective default (effectiveNewMessage / "
             + "effectiveReplyForward of that account in the running profile), pass \"none\" for no signature, or pass a name "
@@ -187,7 +186,7 @@ namespace OutlookAI.Core.Services
             list.Add(new SignatureDefaultUseView { Profile = entry.ProfileName ?? string.Empty, Account = entry.Address!, Scope = scope });
         }
 
-        /// <summary>One signature in full: every rendition, decoded as stored, and every picture (Q159).</summary>
+        /// <summary>One signature in full: every rendition, decoded as it is stored, and every picture.</summary>
         public static SignatureDetailView Detail(SignatureEnvironment environment, SignatureInfo signature, IReadOnlyList<SignatureDefaultUseView>? uses)
         {
             if (signature == null)

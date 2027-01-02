@@ -9,9 +9,9 @@ using OutlookAI.Core.AddIn;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The links of a signature that still go where they went when the address shown over them was changed:
+    /// The links of a signature that still go where they went after the address shown over them was changed:
     /// <c>replace</c> changes what a person reads and never the markup, so <c>jan@new.example</c> can stand over
-    /// <c>mailto:jan@old.example</c>. Pure logic; nothing here changes a link.
+    /// <c>mailto:jan@old.example</c>. Nothing here changes a link.
     /// </summary>
     internal static class SignatureLinks
     {

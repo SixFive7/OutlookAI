@@ -34,7 +34,7 @@ namespace OutlookAI.Core.Services
         public bool Remove { get; set; }
     }
 
-    /// <summary>Validated manage_signature request (soak fix D38, Q147 and Q159).</summary>
+    /// <summary>What manage_signature is asked to do.</summary>
     public sealed class ManageSignatureRequest
     {
         /// <summary>"create" | "update" | "delete" | "set_default" | "clear_default" (case-insensitive).</summary>
@@ -44,20 +44,21 @@ namespace OutlookAI.Core.Services
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Plain-text rendition. Create: written (derived from another when omitted). Update: the new .txt, sent
-        /// with every other rendition the signature has (Q205 (d)).
+        /// The plain-text rendition. Create: written, or made from another one when left out. Update: the new .txt,
+        /// sent with every other rendition the signature has.
         /// </summary>
         public string? BodyText { get; set; }
 
         /// <summary>
-        /// HTML rendition, fragment or full document. Create: written. Update: the new .htm, sent with every other
-        /// rendition the signature has (Q205 (d)).
+        /// The HTML rendition, a fragment or a whole document. Create: written, or made from the plain text when left
+        /// out. Update: the new .htm, sent with every other rendition the signature has.
         /// </summary>
         public string? BodyHtml { get; set; }
 
         /// <summary>
-        /// RTF rendition, with <c>[[picture:N]]</c> / <c>[[picture-file:...]]</c> tokens for pictures. Update: the new
-        /// .rtf, sent with every other rendition the signature has (Q205 (d)).
+        /// The RTF rendition, with <c>[[picture:N]]</c> and <c>[[picture-file:...]]</c> for pictures. Create: written,
+        /// or made from another one when left out. Update: the new .rtf, sent with every other rendition the signature
+        /// has.
         /// </summary>
         public string? BodyRtf { get; set; }
 
@@ -67,7 +68,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Picture folder changes (create: adds only; update: add, replace, remove).</summary>
         public IReadOnlyList<SignaturePictureChange>? Pictures { get; set; }
 
-        /// <summary>The Outlook profile whose account default is set or cleared - always explicit (Q155).</summary>
+        /// <summary>The Outlook profile whose account default is set or cleared. It is never guessed.</summary>
         public string? DefaultForProfile { get; set; }
 
         /// <summary>SMTP address of the account whose default is set or cleared.</summary>
@@ -77,7 +78,7 @@ namespace OutlookAI.Core.Services
         public string? DefaultForScope { get; set; }
     }
 
-    /// <summary>One MAIL ACCOUNT's default-signature registry state in one profile (read/write handle).</summary>
+    /// <summary>The default signatures of one mail account in one profile, as the registry has them.</summary>
     public sealed class SignatureDefaultsRow
     {
         /// <summary>Creates a row.</summary>
@@ -103,10 +104,9 @@ namespace OutlookAI.Core.Services
         public string AccountKey { get; }
 
         /// <summary>
-        /// The account's email address - what <c>list_accounts</c> reports and
-        /// <c>default_for.account</c> is matched against. <see cref="ProfileAccountEntries"/>
-        /// derives it: <c>Email</c> for a POP3/IMAP account, <c>Account Name</c> for an Exchange
-        /// account (which records no <c>Email</c>).
+        /// The account's email address, which <c>list_accounts</c> reports and <c>default_for.account</c> is matched
+        /// against. <see cref="ProfileAccountEntries"/> reads it: <c>Email</c> of a POP3 or IMAP account, <c>Account
+        /// Name</c> of an Exchange account, which has no <c>Email</c>.
         /// </summary>
         public string Account { get; }
 
@@ -126,7 +126,7 @@ namespace OutlookAI.Core.Services
         public string? AccountName { get; }
     }
 
-    /// <summary>One default set or cleared, in one profile (data only).</summary>
+    /// <summary>One default that was set or cleared, in one profile.</summary>
     public sealed class SignatureDefaultChange
     {
         /// <summary>Creates the description.</summary>
@@ -139,16 +139,14 @@ namespace OutlookAI.Core.Services
             Now = now;
         }
 
-        /// <summary>The profile.</summary>
         public string Profile { get; }
 
-        /// <summary>The account's address.</summary>
         public string Account { get; }
 
         /// <summary>"new" or "reply".</summary>
         public string Scope { get; }
 
-        /// <summary>The value before the change (null = none) - what restores it.</summary>
+        /// <summary>The value before the change, to put it back by (null = none).</summary>
         public string? Previous { get; }
 
         /// <summary>The value after the change (null = cleared).</summary>
@@ -156,16 +154,15 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Read/write access to the per-account default-signature registry values
-    /// ("New Signature" / "Reply-Forward Signature" under each profile's 9375CFF0...
-    /// key). The interface is the T1 seam; <see cref="ProfileSignatureDefaultsStore"/> is the live
-    /// registry (or, for T1, any <see cref="IProfileAccountRegistry"/>).
+    /// Reads and writes the accounts' default signatures in the registry (<c>New Signature</c> and <c>Reply-Forward
+    /// Signature</c> under each profile's 9375CFF0... key). <see cref="ProfileSignatureDefaultsStore"/> is the real
+    /// one; a test has its own.
     /// </summary>
     public interface ISignatureDefaultsStore
     {
         /// <summary>
-        /// Every profile's MAIL ACCOUNTS - never a data file or an address book, whatever it is named
-        /// (<see cref="ProfileAccountEntries"/>) - with their current assignments, each row with its profile.
+        /// The mail accounts of every profile with their defaults: never a data file or an address book, whatever it is
+        /// named (<see cref="ProfileAccountEntries"/>).
         /// </summary>
         IReadOnlyList<SignatureDefaultsRow> ReadAccounts();
 
@@ -173,10 +170,9 @@ namespace OutlookAI.Core.Services
         ProfileList ReadProfiles();
 
         /// <summary>
-        /// Re-reads ONE entry from the store, now, and classifies it from its raw values - null
-        /// when it is no longer an entry of a profile's account list. The independent half of
-        /// the read-back: it says what the entry a write went to actually IS, rather than what
-        /// the row the write was aimed with claimed.
+        /// Reads one entry anew and says from its raw values what it is; null when it is in no profile's account list
+        /// any more. So the check after a write learns what the written entry is, and not what the row the write was
+        /// aimed with says.
         /// </summary>
         ProfileAccountEntry? ReadEntry(string accountKey);
 
@@ -188,13 +184,11 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Signature defaults in the profile registry: the entries of
+    /// The default signatures in the profile registry: the entries of
     /// HKCU\Software\Microsoft\Office\&lt;major&gt;\Outlook\Profiles\&lt;profile&gt;\9375CFF0413111d3B88A00104B2A6676
-    /// in every profile (<see cref="LiveProfileAccountRegistry"/>), or any <see cref="IProfileAccountRegistry"/>
-    /// for T1. Which entries are accounts, and what their addresses are, is
-    /// <see cref="ProfileAccountEntries"/>' rule. Writes are surgical: only the two known value names,
-    /// only on an entry that - re-read at the moment of the write - classifies as a MAIL ACCOUNT,
-    /// never creating an entry.
+    /// in every profile. <see cref="ProfileAccountEntries"/> says which of them are accounts and what their addresses
+    /// are. A write changes only the two known values, only on an entry that is a mail account when it is read again at
+    /// that moment, and never makes an entry.
     /// </summary>
     public sealed class ProfileSignatureDefaultsStore : ISignatureDefaultsStore
     {
@@ -206,7 +200,7 @@ namespace OutlookAI.Core.Services
         {
         }
 
-        /// <summary>Any registry - the T1 seam.</summary>
+        /// <summary>Any registry, for the tests.</summary>
         public ProfileSignatureDefaultsStore(IProfileAccountRegistry registry)
         {
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
@@ -289,41 +283,32 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// Creates, edits and deletes Outlook signatures, and sets and clears their per-account defaults
-    /// (manage_signature - soak fix D38, Q147, Q159).
+    /// Creates, changes and deletes Outlook signatures, and sets and clears the accounts' default signatures
+    /// (manage_signature). It works on files and the registry only, and never starts Outlook.
     /// <para>
-    /// <b>Files.</b> A signature is up to three renditions in the folder Outlook uses
-    /// (<see cref="SignatureFolder"/>) - <c>.htm</c> for HTML mail, <c>.rtf</c> for Rich Text, <c>.txt</c>
-    /// for plain text, each read only by its own mail format - plus a folder holding the HTML rendition's
-    /// pictures, <c>&lt;name&gt;_files</c> or what an Office in another language calls it
-    /// (<see cref="SignaturePictureFolder"/>; the RTF embeds its own copies). A CREATE writes all
-    /// three, deriving the ones not given, because a missing rendition silently drops the signature
-    /// from that mail format. An UPDATE edits each rendition IN PLACE and touches only what was asked:
-    /// a supplied rendition replaces that one file, a text edit is applied where the text appears,
-    /// picture changes touch only the files named, and nothing is rebuilt from another rendition or
-    /// re-encoded (Q159). It used to delete the picture folder and rebuild the .rtf from plain text on
-    /// every update, which broke any signature Outlook had made with a logo.
+    /// A signature is up to three renditions in the folder Outlook uses (<see cref="SignatureFolder"/>): <c>.htm</c>
+    /// for HTML mail, <c>.rtf</c> for Rich Text and <c>.txt</c> for plain text, each read only by its own mail format.
+    /// The pictures of the HTML are in a folder beside it (<see cref="SignaturePictureFolder"/>); the RTF holds its own
+    /// copies. A create writes all three and makes those not given, because mail in a format without a rendition
+    /// silently gets no signature. An update changes only what was asked, in place: a rendition made from another one
+    /// would lose its pictures and its layout.
     /// </para>
     /// <para>
-    /// <b>Safety, always on.</b> Before any update or delete the signature's whole file set is copied
-    /// to %LOCALAPPDATA%\OutlookAI\signature-backups\&lt;utc&gt;-&lt;name&gt;\ and the path returned - a
-    /// failing backup ABORTS the operation. Every refusal is decided before anything is written. A change
-    /// that fails half-way says what it did and where the backup is (<see cref="SignatureChangeException"/>).
-    /// One change at a time per signature folder, over all processes: each reads the files, and then writes them.
+    /// Every refusal comes before anything is written. Before an update or a delete the signature's files are copied to
+    /// a folder of their own under <see cref="DefaultBackupRoot"/>, and when that fails nothing is changed. A change
+    /// that fails half-way says what it did and where the backup is (<see cref="SignatureChangeException"/>). One
+    /// change at a time runs per signature folder, over all processes, because each reads the files and then writes
+    /// them.
     /// </para>
     /// <para>
-    /// <b>Defaults.</b> Set and cleared on their own (set_default, clear_default) or with a create or
-    /// update, always for an EXPLICIT profile and account (Q155), on the ONE mail account of that
-    /// profile with that address, and read back before they are reported. Deleting a signature clears
-    /// every default, in every profile, that named it.
+    /// A default is set or cleared for the one mail account with that address in the profile that was named, and read
+    /// back before it is reported. Deleting a signature clears every default, in every profile, that named it.
     /// </para>
     /// <para>
-    /// <b>Refused, with the reason (Q152, Q156, Q228 (b)):</b> any write while policy disables
-    /// signatures, or while a policy or a deployed setting names a default signature
-    /// (<see cref="SignaturePolicy.LocksSignatures"/>); local writes to Outlook's copy of a signature kept in a mailbox (roaming); and
-    /// a default for an Exchange account while this Outlook may roam signatures - the mailbox's
-    /// signature data is never written, not even indirectly. Pure filesystem + registry - no COM,
-    /// never starts Outlook.
+    /// Refused are: every write while a policy disables signatures, or while a policy or a deployed setting names a
+    /// default signature (<see cref="SignaturePolicy.LocksSignatures"/>); a change to Outlook's copy of a signature
+    /// that is kept in a mailbox (roaming); and a default for an Exchange account whose signatures may roam, because it
+    /// could be copied into the mailbox.
     /// </para>
     /// </summary>
     public static class SignatureManager
@@ -334,7 +319,7 @@ namespace OutlookAI.Core.Services
         /// <summary>Registry value name for the reply/forward default.</summary>
         public const string ReplyForwardSignatureValueName = ProfileAccountEntries.ReplyForwardSignatureValueName;
 
-        /// <summary>Maximum signature name length (file-name discipline).</summary>
+        /// <summary>The longest name a new signature may have.</summary>
         public const int NameMaxChars = 128;
 
         /// <summary>Most text edits one call may carry.</summary>
@@ -346,7 +331,7 @@ namespace OutlookAI.Core.Services
         /// <summary>How long a change waits for another one in the same folder. One takes well under a second.</summary>
         internal static readonly TimeSpan ClaimWait = TimeSpan.FromSeconds(20);
 
-        /// <summary>Timestamp format of backup directory names (UTC, filesystem-safe).</summary>
+        /// <summary>The time in the name of a backup folder, UTC.</summary>
         public const string BackupTimestampFormat = "yyyyMMdd'T'HHmmssfff'Z'";
 
         /// <summary>Advice returned whenever registry defaults were written or cleared.</summary>
@@ -356,16 +341,14 @@ namespace OutlookAI.Core.Services
 
         private static readonly string[] Actions = { "create", "update", "delete", "set_default", "clear_default" };
 
-        /// <summary>Default backup root: %LOCALAPPDATA%\OutlookAI\signature-backups.</summary>
+        /// <summary>Where the backups go: %LOCALAPPDATA%\OutlookAI\signature-backups.</summary>
         public static string DefaultBackupRoot => Path.Combine(SharedState.Root, "signature-backups");
 
         /// <summary>
-        /// Executes one manage_signature operation. <paramref name="directory"/>,
-        /// <paramref name="backupRoot"/>, <paramref name="defaultsStore"/>, <paramref name="utcNow"/> and
-        /// <paramref name="settings"/> are T1 seams; production passes null for all. Every refusal is an
-        /// <see cref="ArgumentException"/> thrown BEFORE any file or registry work; a failing backup is
-        /// an <see cref="OperationOutcomeException"/> thrown before anything is modified, and a failure after
-        /// that a <see cref="SignatureChangeException"/>.
+        /// Carries out one manage_signature call. Everything but the request is for the tests. A refusal is an
+        /// <see cref="ArgumentException"/> from before any change. A backup that fails, and another change that goes on
+        /// for too long, are an <see cref="OperationOutcomeException"/> with nothing changed, and a failure after that
+        /// is a <see cref="SignatureChangeException"/>.
         /// </summary>
         public static ManageSignatureOutcome Manage(
             ManageSignatureRequest request,
@@ -428,14 +411,13 @@ namespace OutlookAI.Core.Services
             SignatureRoaming roaming = SignatureRoaming.Read(registry);
             if (roaming.EvidenceDecides)
             {
-                // Outlook's own copies decide on a perpetual Office (Q152): the folder's names against the
-                // profiles' Exchange accounts.
+                // A perpetual Office shows it only by its own copies: names in the folder that end in the address of an
+                // Exchange account.
                 roaming = roaming.WithEvidence(
                     SignatureCatalog.ListSignatures(root).Select(s => s.Name),
                     store.ReadAccounts().Where(r => r.AccountKind == MailAccountKind.Exchange).Select(r => r.Account));
             }
 
-            // The administrator's rule first: with signatures disabled nothing below runs (Q156).
             if (policy.SignaturesDisabled)
             {
                 throw new SignatureRefusedException("signatures_disabled_by_policy",
@@ -444,9 +426,7 @@ namespace OutlookAI.Core.Services
                     + "either. Nothing was written. Ask your administrator if you need a signature.");
             }
 
-            // And while an administrator's setting names a default signature, nothing is written either - no signature
-            // created, changed or deleted, no default set or cleared (Q228 (b)): Outlook's own Signatures dialog lets a
-            // user do none of it under such a setting (SignaturePolicy.LocksSignatures).
+            // Under such a setting Outlook's own Signatures dialog lets a user change nothing either.
             if (policy.LocksSignatures)
             {
                 throw new SignatureRefusedException("default_set_by_policy",
@@ -682,8 +662,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The checks the name of a NEW signature is held to: a file name Outlook can show and Windows can store. One that is
-        /// there already need only be a file name (<see cref="ValidateFileName"/>): Outlook takes 'Firma B.V.' and longer ones.
+        /// The checks on the name of a new signature. One that is there already need only be a file name
+        /// (<see cref="ValidateFileName"/>): Outlook takes 'Firma B.V.' and longer ones.
         /// </summary>
         public static string ValidateName(string? name)
         {
@@ -727,8 +707,8 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentException("name contains characters that are not allowed in a signature (file) name.");
             }
 
-            // The signature's files are <name>.htm, .rtf and .txt, and Windows reads a device name
-            // before ANY extension as the device - so "CON" and "nul.backup" are refused alike.
+            // The files are called <name>.htm, .rtf and .txt, and Windows reads a device name before any extension as
+            // the device.
             if (WindowsFileNames.IsReservedDeviceName(trimmed))
             {
                 throw new ArgumentException("name '" + trimmed + "' is a reserved Windows device name (CON, NUL, COM1 and the like, alone or before a dot).");
@@ -825,9 +805,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// default_for's own shape - all three parts, a known scope - checked before anything is read,
-        /// so a malformed request is refused the same on every machine. Whether the profile and the
-        /// account exist is <see cref="ResolveDefaultTarget"/>'s question.
+        /// The shape of default_for: all three parts and a known scope. It is checked before anything is read, so that
+        /// a wrong request is refused the same on every PC. Whether the profile and the account exist is for
+        /// <see cref="ResolveDefaultTarget"/>.
         /// </summary>
         private static void ValidateDefaultShape(ManageSignatureRequest request)
         {
@@ -904,7 +884,7 @@ namespace OutlookAI.Core.Services
             IReadOnlyList<SignatureDefaultsRow> rows = store.ReadAccounts();
             IReadOnlyList<string> profiles = KnownProfiles(store, rows);
 
-            // The shape - all three parts, a known scope - was checked before anything was read (ValidateDefaultShape).
+            // ValidateDefaultShape made sure of all three parts.
             string? recordedProfile = profiles.FirstOrDefault(p => ProfileAccountEntries.ProfileEquals(p, profile));
             if (recordedProfile == null)
             {
@@ -982,10 +962,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The ONE entry a default is written to: the mail account of <paramref name="profile"/> whose
-        /// address IS <paramref name="address"/>. Another profile's account is never a candidate - the
-        /// profiles used to be merged when none was recorded as the default, and the first match won.
-        /// None, or more than one, is a refusal decided before any file or registry work.
+        /// The one entry a default is written to: the mail account of <paramref name="profile"/> with the address
+        /// <paramref name="address"/>. Another profile's account is never taken, and none or more than one is a
+        /// refusal.
         /// </summary>
         private static SignatureDefaultsRow SelectDefaultTarget(IReadOnlyList<SignatureDefaultsRow> rows, string profile, string address)
         {
@@ -1047,8 +1026,7 @@ namespace OutlookAI.Core.Services
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
                 or InvalidOperationException)
             {
-                // Applied, not unchanged: the files may already be on disk, and with scope 'both' the
-                // first of the two values may be too.
+                // The files may be on disk already, and with scope 'both' the first of the two values too.
                 throw new OperationOutcomeException(
                     filesWritten || changes.Count > 0 ? Com.MutationOutcome.Applied : Com.MutationOutcome.Unknown,
                     (filesWritten ? "The signature files were written, but " : string.Empty)
@@ -1061,11 +1039,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Reads the default back before it is reported as set - and NOT through the row the write
-        /// was aimed with. Three checks, all on a FRESH read of the store: the entry written, re-read on
-        /// its own and classified from its raw values, is a MAIL ACCOUNT of the same profile carrying the
-        /// requested address; the selection, re-run from scratch, still lands on that one entry; and the
-        /// value(s) read back exactly (cleared ones absent). A failure is thrown with
+        /// Reads the default back before it is reported, all from the registry anew and not by the row the write was
+        /// aimed with: the entry written is a mail account of that profile with that address, looking the account up
+        /// again finds that one entry, and the values are what was written. When one of these is not so it throws, with
         /// <see cref="Com.MutationOutcome.Applied"/>.
         /// </summary>
         private static void VerifyDefaults(ISignatureDefaultsStore store, DefaultTarget target, string? name, bool filesWritten)
@@ -1186,8 +1162,7 @@ namespace OutlookAI.Core.Services
 
             if (failed.Count > 0)
             {
-                // The files are gone (the intended destructive step succeeded); a
-                // failing assignment sweep must not fail the whole delete - report it.
+                // The files are gone, so a default that stays is reported and does not fail the delete.
                 advice.Add("The deleted signature is still named where it could not be cleared: " + string.Join(", ", failed)
                     + ". Choose another there in Outlook (File > Options > Mail > Signatures).");
             }
@@ -1537,11 +1512,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Q205 (d): an update that sends a rendition whole sends every rendition the signature has. Nothing
-        /// is converted from one format to another (Q159), and each mail format inserts only its own, so a
-        /// rendition left out would go on saying what the signature said before. Refused, with the missing
-        /// ones named, before anything is written. An update that only replaces text or changes pictures
-        /// sends no rendition and is not affected.
+        /// An update that sends one rendition whole has to send every rendition the signature has. Each mail format
+        /// inserts only its own, so one left out would go on saying what the signature said before. An update that only
+        /// replaces text or changes pictures sends none.
         /// </summary>
         private static void RequireEveryRendition(string name, ManageSignatureRequest request, bool hasHtml, bool hasRtf, bool hasText)
         {
@@ -1748,8 +1721,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Word's <c>filelist.xml</c> with the added pictures listed and the removed ones dropped -
-        /// edited as text, never parsed as XML (no DTD processing on a file in a user folder).
+        /// Word's <c>filelist.xml</c> with the added pictures in it and the removed ones out. It is changed as text and
+        /// never parsed as XML, so nothing that a file in a user's folder declares is followed.
         /// </summary>
         private static byte[] UpdateFileList(byte[] original, IReadOnlyList<string> added, IReadOnlyList<string> removed)
         {
@@ -1819,9 +1792,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Writes beside the target and swaps it in, so a failure never leaves a half-written rendition. The target's
-        /// folder is made when it is missing. Core's one way to replace a file whole: the session registry
-        /// (<see cref="Com.OutlookSessionRegistry"/>) saves through it too, rather than through a copy of it (Q154).
+        /// Writes beside the target and swaps it in, so that a reader never sees half a file; where Windows refuses the
+        /// swap it copies over the target. The folder is made when it is missing.
+        /// <see cref="Com.OutlookSessionRegistry"/> saves through it too.
         /// </summary>
         internal static void WriteFileSafely(string path, byte[] content)
         {
@@ -1872,9 +1845,8 @@ namespace OutlookAI.Core.Services
         // ------------------------------------------------------------------ file set
 
         /// <summary>
-        /// The signature's current on-disk entries: rendition files (.htm/.html/.rtf/.txt)
-        /// plus the picture folders its own files say are its (<see cref="SignaturePictureFolder.Own"/>) -
-        /// never one that only looks like it (7d incident discipline).
+        /// What a signature has on disk: its .htm, .html, .rtf and .txt, and the picture folders that its own files say
+        /// are its (<see cref="SignaturePictureFolder.Own"/>), never one that only looks like it.
         /// </summary>
         public static IReadOnlyList<string> ExistingFileSet(string directory, string name)
         {
@@ -1898,17 +1870,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Copies a signature's whole file set aside before anything touches it.
-        /// <para>
-        /// The claim in the failure message - the operation was aborted and nothing was
-        /// modified - is TRUE of the USER'S SIGNATURES, and it is the reason this runs first:
-        /// nothing below it has executed when it throws. The 2026-08-19 atomicity audit
-        /// confirmed it and named the one thing it did not mention, which is that a
-        /// half-written BACKUP directory can survive - <c>CreateDirectory</c> succeeds and a
-        /// later <c>File.Copy</c> fails. That is not the user's data and it is not a failure,
-        /// but it is a directory nobody asked for, so it is named rather than left to be
-        /// found.
-        /// </para>
+        /// Copies a signature's files aside before anything touches them, and gives the folder. When it fails nothing
+        /// was changed, and the message names the unfinished backup folder that stays.
         /// </summary>
         private static string BackupFileSet(string name, IReadOnlyList<string> existing, string backupRoot, Func<DateTime> utcNow)
         {
@@ -1926,8 +1889,7 @@ namespace OutlookAI.Core.Services
 
                 Directory.CreateDirectory(backupPath);
 
-                // Recorded only once the directory really exists, so the message can tell a
-                // partial backup apart from a backup root that could not be written at all.
+                // Set once the folder is there, so that the message names one only when there is one.
                 created = backupPath;
                 foreach (string entry in existing)
                 {
@@ -2007,11 +1969,7 @@ namespace OutlookAI.Core.Services
                 + "</body></html>";
         }
 
-        /// <summary>
-        /// Derives a minimal RTF rendition from plain text (RTF mail reads ONLY the
-        /// .rtf file and silently drops the signature when it is missing). ASCII-safe:
-        /// specials escaped, non-ASCII as \'xx or \uN?.
-        /// </summary>
+        /// <summary>Makes a minimal RTF rendition of plain text.</summary>
         public static string BuildRtfFromText(string text)
         {
             return SignatureRtf.FromText(text);

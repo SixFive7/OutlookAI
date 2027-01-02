@@ -32,9 +32,9 @@ namespace OutlookAI.Core.Services
     }
 
     /// <summary>
-    /// The HTML rendition, edited in place (Q159): its references to the pictures in the signature's
-    /// folder (<see cref="SignaturePictureFolder"/>), and text replacement that understands how HTML spells text
-    /// (entities, collapsed white space) and never reaches into markup, comments, styles or scripts.
+    /// The HTML rendition, edited in place: its references to the pictures in the signature's folder
+    /// (<see cref="SignaturePictureFolder"/>), and the replacing of text however HTML spells it (entities, white space
+    /// over several lines), which never reaches into markup, comments, styles or scripts.
     /// </summary>
     public static class SignatureHtml
     {
@@ -46,9 +46,9 @@ namespace OutlookAI.Core.Services
             "&(?<e>#?[a-zA-Z0-9]+);", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         /// <summary>
-        /// The references a signature's HTML makes - <c>src</c>, <c>href</c> and <c>background</c>
-        /// values - with the file each names in the folder <paramref name="pictureFolder"/>, decoded the
-        /// way Word encodes them (<c>My%20Sig_files/image001.png</c>). Pure.
+        /// The references a signature's HTML makes in <c>src</c>, <c>href</c> and <c>background</c>, each with the file
+        /// it names in the folder <paramref name="pictureFolder"/>, decoded from the way Word writes it
+        /// (<c>My%20Sig_files/image001.png</c>).
         /// </summary>
         public static IReadOnlyList<SignatureHtmlReference> References(string html, string pictureFolder)
         {
@@ -58,9 +58,8 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// The file a reference names in the folder <paramref name="pictureFolder"/>, or null. Accepts
-        /// <c>Name_files/x</c> and <c>Name_files\x</c>, percent-encoded or not; never a path that leaves
-        /// the folder.
+        /// The file a reference names in the folder <paramref name="pictureFolder"/>, or null. <c>Name_files/x</c> and
+        /// <c>Name_files\x</c> both count, percent-encoded or not; a path that leaves the folder does not.
         /// </summary>
         public static string? ResourceFileOf(string reference, string pictureFolder)
         {
@@ -102,11 +101,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// Replaces visible text in place: every occurrence of <paramref name="find"/> in the
-        /// document's text - however HTML spells it (entities, white space wrapped across lines) -
-        /// that is not split by markup, outside tags, comments, styles and scripts. An occurrence split
-        /// by markup is not touched and is reported. The replacement is HTML-encoded, line breaks as
-        /// <c>&lt;br&gt;</c>. Pure.
+        /// Replaces visible text in place: every occurrence of <paramref name="find"/>, however HTML spells it, outside
+        /// tags, comments, styles and scripts. One that markup splits is left as it is and counted. The replacement is
+        /// HTML-encoded, with <c>&lt;br&gt;</c> for a line break.
         /// </summary>
         public static SignatureTextReplacement ReplaceText(string html, string find, string replace)
         {
@@ -192,7 +189,7 @@ namespace OutlookAI.Core.Services
                 List<string> forms = entities[unit].ToList();
                 if (unit != "&" && unit != "<")
                 {
-                    // Those two never stand in HTML as themselves.
+                    // HTML reserves these two, so they are looked for by their names and numbers only.
                     forms.Add(Regex.Escape(unit));
                 }
 

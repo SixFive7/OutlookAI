@@ -5,25 +5,18 @@ using System;
 namespace OutlookAI.Core.Services
 {
     /// <summary>
-    /// The names and paths Windows treats specially, written once (Q154): device names, device-namespace
-    /// paths, a ':' that names a stream, names ending in a dot or a space, and the longest ordinary path.
-    /// <c>manage_signature</c> refuses a signature named after a device
-    /// (<see cref="SignatureManager.ValidateName"/>); <c>save_attachment</c> renames a sender's file that
-    /// is called after one, and refuses a target folder that is or that breaks the other rules
-    /// (<see cref="AttachmentFileWriter"/>); the draft tools refuse an attachment path that breaks them
-    /// (<see cref="DraftAttachments"/>).
+    /// The names and paths Windows treats specially: device names, device-namespace paths, a ':' that names a stream,
+    /// names that end in a dot or a space, and the longest ordinary path.
     /// <para>
-    /// <b>Device names</b>, from Microsoft's "Naming Files, Paths, and Namespaces": CON, PRN, AUX, NUL,
-    /// COM0 to COM9 and LPT0 to LPT9 - the superscript digits 1, 2 and 3 count as digits there - are
-    /// devices whatever their case, alone and followed by an extension: <c>NUL.txt</c> and
-    /// <c>nul.tar.gz</c> are the NUL device too. Trailing spaces are dropped before the comparison,
-    /// so <c>CON </c> is CON. <c>CONIN$</c> and <c>CONOUT$</c> open the console the same way and are
-    /// treated alike. On Windows 10 a file saved under such a name writes to the device and leaves
-    /// nothing on disk, or opens a port. Windows 11 reads fewer of them so: measured 2026-11-18 on
-    /// 10.0.26300, only NUL in a folder (<c>C:\x\NUL</c> is <c>\\.\NUL</c>, <c>C:\x\CON.txt</c> an
-    /// ordinary file), and on the test guests' 10.0.26200 a file called <c>CON.txt</c> read back through
-    /// its ordinary path. The rule is kept whole all the same: the documented one, for every Windows,
-    /// and Outlook itself refuses to attach a file called <c>CON.txt</c>.
+    /// Device names, by Microsoft's "Naming Files, Paths, and Namespaces": CON, PRN, AUX, NUL, COM0 to COM9 and LPT0 to
+    /// LPT9, in which the superscript digits 1, 2 and 3 count as digits, in any case, alone and before an extension:
+    /// <c>NUL.txt</c> and <c>nul.tar.gz</c> are the NUL device too. Spaces at the end are dropped first, so <c>CON </c>
+    /// is CON. <c>CONIN$</c> and <c>CONOUT$</c> open the console in the same way.
+    /// </para>
+    /// <para>
+    /// On Windows 10 a file saved under such a name goes to the device or a port, and none is on the disk. Windows 11
+    /// (10.0.26300) reads only NUL so when it stands in a folder. The documented rule is held to on every Windows, and
+    /// Outlook itself refuses to attach a file called <c>CON.txt</c>.
     /// </para>
     /// </summary>
     public static class WindowsFileNames
@@ -72,12 +65,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// True when <paramref name="path"/> is written in Windows' device namespace, not as a drive or
-        /// a share: <c>\\?\</c> and <c>\??\</c>, which hand the rest to Windows untouched, and <c>\\.\</c>
-        /// - with either separator, so <c>//?/</c> and <c>//./</c> too. Windows' own path rules do not
-        /// apply after <c>\\?\</c> or <c>\??\</c>: a name it would read as a device, one ending in a dot
-        /// or a space, and a path longer than <see cref="MaxPathChars"/> are taken as written. A network
-        /// share, <c>\\server\share</c>, is not one.
+        /// True when <paramref name="path"/> is written in Windows' device namespace: <c>\\?\</c> and <c>\??\</c>,
+        /// which hand the rest to Windows untouched, and <c>\\.\</c>, with either separator, so <c>//?/</c> and
+        /// <c>//./</c> too. Windows' own path rules do not apply after <c>\\?\</c> or <c>\??\</c>: a device name, a
+        /// name that ends in a dot or a space, and a path longer than <see cref="MaxPathChars"/> are taken as written.
+        /// A network share, <c>\\server\share</c>, is not one.
         /// </summary>
         public static bool IsDeviceNamespacePath(string? path)
         {
@@ -95,11 +87,11 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// True when <paramref name="path"/> holds a ':' that is not the one after the drive letter of
-        /// a full path (<c>C:\</c>): after a file or folder name it names an alternate data stream of
-        /// it (<c>report.pdf:hidden</c>, <c>report.pdf::$DATA</c>), and <c>C:report.pdf</c> is a path
-        /// relative to whatever folder is current on that drive. The drive is looked for at the start
-        /// only, so a device-namespace path is judged without its prefix (<c>C:\...</c> of <c>\\.\C:\...</c>).
+        /// True when <paramref name="path"/> holds a ':' other than the one after the drive letter of a full path
+        /// (<c>C:\</c>). After a file or folder name it names an alternate data stream of it (<c>report.pdf:hidden</c>,
+        /// <c>report.pdf::$DATA</c>), and <c>C:report.pdf</c> is a path relative to whatever folder is current on that
+        /// drive. The drive is looked for at the start only, so a device-namespace path is to be given without its
+        /// prefix.
         /// </summary>
         public static bool HasColonBeyondTheDrive(string path)
         {
@@ -113,9 +105,9 @@ namespace OutlookAI.Core.Services
         }
 
         /// <summary>
-        /// True when <paramref name="name"/> - one file or folder name - ends in a dot or a space. Windows
-        /// drops those from every name of an ordinary path, so a file or folder made under such a name is
-        /// not called that, and one that is called that only a device-namespace path can reach.
+        /// True when <paramref name="name"/>, one file or folder name, ends in a dot or a space. Windows drops those
+        /// from every name of an ordinary path, so a file made under such a name is not called that, and only a
+        /// device-namespace path reaches one that is.
         /// </summary>
         public static bool EndsInDotOrSpace(string name)
         {
