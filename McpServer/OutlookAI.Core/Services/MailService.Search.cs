@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using OutlookAI.Core.AddIn;
 using OutlookAI.Core.Com;
 using OutlookAI.Core.IndexSearch;
@@ -32,10 +33,35 @@ namespace OutlookAI.Core.Services
                 throw new ArgumentNullException(nameof(request));
             }
 
+            RefuseWhatNoMailFits(request);
             using HeldBackOnce.Attempt attempt = _heldBack.Begin(request.HeldBackCode, RequestToken());
             request.Attempt = attempt;
             return WaitingForWhatComes(() => SearchNow(request));
         }
+
+        /// <summary>
+        /// Refuses a search that finds nothing however much mail there is. An empty answer says that no mail was
+        /// missed, and would be read as that.
+        /// </summary>
+        private static void RefuseWhatNoMailFits(SearchRequest request)
+        {
+            if (request.AfterUtc >= request.BeforeUtc)
+            {
+                throw new ArgumentException(
+                    "after has to be earlier than before, and no mail is both. For one day give the day and the next one: "
+                    + "after=2026-07-01 and before=2026-07-02.");
+            }
+
+            if (request.From != null && Address.Matches(request.From).Count > 1)
+            {
+                throw new ArgumentException(
+                    "from takes one sender, and every word in it has to be the sender's: a mail from either of these addresses "
+                    + "would not be found. Run one search for each. For what one sent on behalf of the other, give the address "
+                    + "of one and the name of the other.");
+            }
+        }
+
+        private static readonly Regex Address = new Regex("[^\\s@,;<>\"]+@[^\\s@,;<>\"]+", RegexOptions.CultureInvariant);
 
         private SearchOutcome SearchNow(SearchRequest request)
         {

@@ -837,17 +837,6 @@ public sealed class WsSqlBuilderTests
 
     [Fact]
     [Trait("TimeZone", "Machine")]
-    public void Build_RejectsInvertedDateRange()
-    {
-        var query = BaseQuery();
-        query.ReceivedOnOrAfterUtc = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
-        query.ReceivedBeforeUtc = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        Assert.Throws<ArgumentException>(() => WsSqlBuilder.Build(query));
-    }
-
-    [Fact]
-    [Trait("TimeZone", "Machine")]
     public void BuildNewestReceivedProbe_ShapesWithAndWithoutScope()
     {
         DateTime now = new(2026, 12, 29, 4, 5, 6, DateTimeKind.Utc);

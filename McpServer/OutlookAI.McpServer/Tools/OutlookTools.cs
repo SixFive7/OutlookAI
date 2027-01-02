@@ -196,7 +196,7 @@ public static partial class OutlookTools
             + "so this can answer where a search over the whole mailbox is refused.")]
         string? folder_id = null,
         [Description("Default true. false searches that one folder only.")] bool include_subfolders = true,
-        [Description("Sender: words of the name, the address whole or from its beginning, or a domain (example.com). Who "
+        [Description("One sender: words of the name, the address whole or from its beginning, or a domain (example.com). Who "
             + "sent a mail on another's behalf counts too.")]
         string? from = null,
         [Description("Recipient (To, Cc and Bcc): words of a name, an address whole or from its beginning, or a domain "

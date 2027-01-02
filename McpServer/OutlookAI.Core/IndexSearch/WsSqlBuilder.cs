@@ -187,12 +187,6 @@ namespace OutlookAI.Core.IndexSearch
                 throw new ArgumentNullException(nameof(query));
             }
 
-            if (query.ReceivedOnOrAfterUtc.HasValue && query.ReceivedBeforeUtc.HasValue
-                && query.ReceivedOnOrAfterUtc.Value >= query.ReceivedBeforeUtc.Value)
-            {
-                throw new ArgumentException("ReceivedOnOrAfterUtc must lie before ReceivedBeforeUtc.", nameof(query));
-            }
-
             List<Condition> where = new List<Condition>();
 
             if (query.Scope != null)

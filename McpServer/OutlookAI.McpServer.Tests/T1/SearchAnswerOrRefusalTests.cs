@@ -43,6 +43,49 @@ public sealed class SearchAnswerOrRefusalTests
             (fresh.Times("sweep"), fresh.Times("folders"), fresh.Times("count"), fresh.Times("search"), fresh.Times("mails"), fresh.Times("entries")));
     }
 
+    [Theory]
+    [InlineData(0)] // One day asked for as from that day until that day.
+    [InlineData(-31)]
+    public void APeriodWithNoMomentInIt_IsRefusedInTheWordsOfTheTool(int days)
+    {
+        SearchRequest request = Request();
+        request.AfterUtc = Noon.Date;
+        request.BeforeUtc = Noon.Date.AddDays(days);
+        AssertRefusedUnasked(request, "after has to be earlier than before", "after=2026-07-01 and before=2026-07-02");
+    }
+
+    [Theory]
+    [InlineData("alice@example.com; bob@example.com")]
+    [InlineData("alice@example.com,bob@example.com")]
+    [InlineData("Alice <alice@example.com>, Bob <bob@example.com>")]
+    public void TwoSenders_AreRefused_WhereAnEmptyAnswerWouldSayThatNeitherWrote(string from)
+    {
+        SearchRequest request = Request();
+        request.From = from;
+        AssertRefusedUnasked(request, "from takes one sender", "one search for each");
+    }
+
+    [Theory]
+    [InlineData("Alice <alice@example.com>")]
+    [InlineData("alice@example.com Bob")] // What Alice sent for Bob.
+    public void OneAddressAndANameInFrom_IsSearched(string from)
+    {
+        using MailService service = OneDataFile(out _).Service();
+        SearchRequest request = Request();
+        request.From = from;
+        Assert.Empty(service.Search(request).Hits);
+    }
+
+    private static void AssertRefusedUnasked(SearchRequest request, params string[] said)
+    {
+        SearchWorld world = OneDataFile(out _);
+        using MailService service = world.Service();
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => service.Search(request));
+        Assert.All(said, text => Assert.Contains(text, refused.Message, StringComparison.Ordinal));
+        Assert.Null(refused.ParamName);
+        Assert.Equal((0, 0), (world.Times("sweep"), world.Times("search")));
+    }
+
     [Fact]
     public void AMailThatCameInJustNow_IsReadFromOutlook_AndTheNumbersComeOut()
     {
