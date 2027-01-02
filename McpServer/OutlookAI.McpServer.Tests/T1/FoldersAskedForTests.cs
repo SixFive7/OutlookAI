@@ -43,6 +43,10 @@ public sealed class FoldersAskedForTests
         return request;
     }
 
+    /// <summary>The server has of this mailbox what stands on this PC: an answer that does not know it says so.</summary>
+    private static void AllIsHere(SearchWorld world, Mailbox mailbox) =>
+        world.Servers[mailbox.Name] = mailbox.Folders.ToDictionary(f => f.Path, f => (long)f.InOutlook.Count);
+
     /// <summary>The folders the last search of the index was bound to, as it writes them below the account.</summary>
     private static List<string> AskedOfTheIndex(SearchWorld world) =>
         PathsAsked.Matches(world.Searched[^1]).Select(m => m.Groups[1].Value["/alice@example.com/".Length..]).ToList();
@@ -109,12 +113,31 @@ public sealed class FoldersAskedForTests
         world.PutIndexed(archive.Holding(world, "Sales", 1), "invoice in the data file", Noon.AddDays(-3));
         world.PutIndexed(archive.Holding(world, "Sales/Orders", 1), "invoice one folder deeper", Noon.AddDays(-4));
         world.PutIndexed(sales.SharedUnder!.Holding(world, "Sales", 1), "invoice in the account", Noon.AddDays(-5));
+        Mailbox bob = world.Account("bob@example.com", "AA11", "3c4d");
+        world.PutIndexed(bob.Holding(world, "Sales/Orders", 1), "invoice in another account", Noon.AddDays(-6));
         using MailService service = world.Service();
 
         Assert.Equal(new[] { "invoice in the data file", "invoice one folder deeper" }, Subjects(service.Search(Request(archive.Id))));
         Assert.Equal(new[] { "invoice in the account" }, Subjects(service.Search(Request(sales.SharedUnder.Id))));
+        Assert.Equal(new[] { "invoice in another account" }, Subjects(service.Search(Request(bob.Id))));
         Assert.Equal(new[] { "invoice in the shared mailbox" }, Subjects(service.Search(Request(sales.Id))));
-        Assert.Equal(4, service.Search(Request()).Hits.Count);
+        Assert.Equal(5, service.Search(Request()).Hits.Count);
+    }
+
+    /// <summary>The numbers would fit, and the mail of the shared mailbox would be missing without a word.</summary>
+    [Fact]
+    public void AFolderOfADataFileThatIsCalledLikeASharedMailbox_IsNeverTakenForThatMailbox()
+    {
+        SearchWorld world = new();
+        Mailbox account = world.Account(Alice, "AA10", "1a2b");
+        account.Holding(world, "Inbox", 3);
+        Mailbox sales = world.Shared("Sales", "AA20", account);
+        world.Put(sales.Holding(world, "Inbox", 0), "invoice the index does not have", Noon.AddDays(-200));
+        world.DataFile("Archive").Holding(world, "Sales/Inbox", 1);
+        using MailService service = world.Service();
+
+        Assert.Equal("sharedNotInTheIndex", Refused(service, Request(sales.Id)).Refusal.Reason);
+        Assert.Equal("sharedNotInTheIndex", Refused(service, Request()).Refusal.Reason);
     }
 
     // ============================================================ two folders of one name in a shared mailbox
@@ -127,6 +150,7 @@ public sealed class FoldersAskedForTests
         Folder north = sales.Holding(world, "Regions/North/Orders", 2), south = sales.Holding(world, "Regions/South/Orders", 2);
         world.PutIndexed(north, "invoice from the north", Noon.AddDays(-2));
         world.PutIndexed(south, "invoice from the south", Noon.AddDays(-3));
+        AllIsHere(world, sales);
         using MailService service = world.Service();
 
         SearchOutcome one = service.Search(Alone(north));
@@ -150,6 +174,7 @@ public sealed class FoldersAskedForTests
         SearchWorld world = WithSales(out Mailbox sales);
         Folder north = sales.Holding(world, "North/Orders", 0);
         world.PutIndexed(sales.Holding(world, "South/Orders", 2), "invoice from the south", Noon.AddDays(-3));
+        AllIsHere(world, sales);
         using MailService service = world.Service();
 
         SearchOutcome answer = service.Search(Request(folderId: north.Id));

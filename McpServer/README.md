@@ -1789,7 +1789,8 @@ Code comments, the runbook and `QUESTIONS.md` name these by number, so a number 
    open mailboxes can have that one name. The numbers of mails per folder then tell which of them the index holds
    (`SearchCheck/MailboxesOfOneName.cs`), and a hit is of the mailbox that was compared with Outlook at its place
    (`MailService.SharedMailboxOf`). From there on everything goes by its id: by a name alone neither of the two is
-   taken (`StoreTwins.OnlyOneNamed`).
+   taken (`StoreTwins.OnlyOneNamed`). A folder path does not say `/1/`, so an ordinary folder that is called like a
+   shared mailbox has the same path in the count per folder; `MailService.AccountsHolding` tells them apart.
 4. **Only `CONTAINS` over named columns uses the index for a sender or a recipient.** `=` and `LIKE` on
    `System.Message.FromAddress` or `ToAddress` read every row: 1 to 10 s against some 60 ms (`WsSqlBuilder`). A
    `SCOPE` needs the exact `name($hash)` of the store, which the store map finds (fact 16).

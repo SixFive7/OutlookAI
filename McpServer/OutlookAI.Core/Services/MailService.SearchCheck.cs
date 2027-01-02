@@ -664,6 +664,10 @@ namespace OutlookAI.Core.Services
         /// The index stores of this profile's accounts that hold <paramref name="mailbox"/> below its shared name. Two open mailboxes can have
         /// that name, and then the numbers of mails tell whose these are (<see cref="MailboxesOfOneName"/>); null when they do not.
         /// <paramref name="another"/>: something stands below the name, and it is only another mailbox's.
+        /// <para>
+        /// <paramref name="counts"/> goes by paths, and a folder of that name in a data file or in an account's own mailbox has the same path as the
+        /// shared mailbox. No shared mailbox stands in a data file, and of several accounts the index is asked which ones hold it as shared.
+        /// </para>
         /// </summary>
         private IReadOnlyList<StoreScopeInfo>? AccountsHolding(
             StoreIndexMatch mailbox, string sharedName, IReadOnlyList<ComStoreDetail> open, StoreIndexMap map, IndexFolderCounts counts, int? timeLeftMs,
@@ -671,7 +675,17 @@ namespace OutlookAI.Core.Services
         {
             another = false;
             IReadOnlyList<string> withTheName = counts.StoresHolding(sharedName);
-            List<StoreScopeInfo> holding = map.Tied.Where(r => withTheName.Contains(r.StorePrefix, StringComparer.OrdinalIgnoreCase)).ToList();
+            List<StoreScopeInfo> holding = map.Stores
+                .Where(m => m.Root != null && m.Store.ExchangeStoreType != StoreTypes.NotExchange
+                    && withTheName.Contains(m.Root.StorePrefix, StringComparer.OrdinalIgnoreCase))
+                .Select(m => m.Root!)
+                .ToList();
+            if (holding.Count > 1)
+            {
+                int seconds = Math.Max(1, Math.Min(SearchIndexTimeoutSeconds, (timeLeftMs ?? int.MaxValue) / 1000));
+                holding = holding.Where(account => _index.ScopeHasAnyItem(DelegateScope(account, sharedName), seconds)).ToList();
+            }
+
             IReadOnlyList<StoreIndexMatch> called = MailboxesCalled(sharedName, map);
             if (holding.Count == 0 || called.Count == 1)
             {
