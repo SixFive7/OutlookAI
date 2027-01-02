@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using OutlookAI.Core.AddIn;
 
 namespace OutlookAI.Core.Com
@@ -896,6 +897,13 @@ namespace OutlookAI.Core.Com
             Options = options;
         }
 
+        /// <summary>What the COM host's pipe builds it with again, from what it wrote of it. No <paramref name="remove"/> means that everything stays.</summary>
+        [JsonConstructor]
+        private ComDraftBody(bool isHtml, string text, string html, bool leavesText, IReadOnlyList<string>? remove, IReadOnlyList<string>? ownTables)
+            : this(isHtml, text, html, leavesText, remove == null ? AddIn.DraftWriteOptions.KeepEverything : new AddIn.DraftWriteOptions(remove, ownTables!))
+        {
+        }
+
         /// <summary>Plain text: its line breaks stay, and every character is put in as it stands.</summary>
         public static ComDraftBody FromText(string text)
         {
@@ -924,7 +932,16 @@ namespace OutlookAI.Core.Com
         public bool LeavesText { get; }
 
         /// <summary>What a revision may take out of the draft beside its text. A new draft holds nothing it could name.</summary>
+        [JsonIgnore]
         public AddIn.DraftWriteOptions Options { get; }
+
+        /// <summary>The names in <see cref="Options"/> as they cross the pipe. Null, and so left out, when everything stays.</summary>
+        [JsonInclude]
+        private IReadOnlyList<string>? Remove => ReferenceEquals(Options, AddIn.DraftWriteOptions.KeepEverything) ? null : Options.Remove;
+
+        /// <summary>As <see cref="Remove"/>, for the tables OutlookAI put in the draft itself.</summary>
+        [JsonInclude]
+        private IReadOnlyList<string>? OwnTables => ReferenceEquals(Options, AddIn.DraftWriteOptions.KeepEverything) ? null : Options.OwnTables;
 
         public bool IsHtml { get; }
 
@@ -935,6 +952,7 @@ namespace OutlookAI.Core.Com
         public string Html { get; }
 
         /// <summary>"text" or "html", for the answer and the audit log.</summary>
+        [JsonIgnore]
         public string FormatName => IsHtml ? "html" : "text";
     }
 

@@ -36,7 +36,6 @@ namespace OutlookAI.ComHost.Protocol
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             WriteIndented = false,
-            Converters = { new ComDraftBodyConverter() },
         };
 
         /// <summary>Builds one frame, or refuses to. <paramref name="maxFrameBytes"/> is a test seam.</summary>

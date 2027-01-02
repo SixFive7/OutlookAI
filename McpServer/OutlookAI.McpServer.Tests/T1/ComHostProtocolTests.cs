@@ -234,8 +234,8 @@ public sealed class ComHostProtocolTests
     [Fact]
     public void ComDraftBody_PlainText_RoundTrips()
     {
-        // ComDraftBody has a private constructor, so the serializer needs the converter written for it. Without that
-        // every draft tool would lose its text on the way.
+        // ComDraftBody is built by static factories, so the serializer needs the private
+        // constructor marked for it. Without that, every draft tool loses its body across the pipe.
         ComDraftBody original = ComDraftBody.FromText("Hello\nthere");
 
         string json = JsonSerializer.Serialize(original, ComHostProtocol.Json);

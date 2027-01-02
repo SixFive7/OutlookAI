@@ -11,8 +11,8 @@ namespace OutlookAI.Core.Com
     /// host (McpServer/Docs/com-host.md), and <see cref="OutlookAI.Core.Services.MailService"/> can be tested without an
     /// Outlook through it.
     /// <para>
-    /// No method gives out a COM object, because one cannot cross to another process: every answer is plain data. There is
-    /// no JSON attribute here, because Core is also built for net48; the encoding is in OutlookAI.ComHost.
+    /// No method gives out a COM object, because one cannot cross to another process: every answer is plain data,
+    /// which OutlookAI.ComHost writes and reads as JSON.
     /// </para>
     /// </summary>
     public interface IOutlookSession
