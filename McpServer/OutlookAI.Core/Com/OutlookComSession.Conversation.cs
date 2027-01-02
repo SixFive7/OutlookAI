@@ -78,8 +78,7 @@ namespace OutlookAI.Core.Com
                     }
 
                     // The newest are wanted, and the table comes in the order of the replies. Without dates every
-                    // member is opened to find
-                    // them. One without a date is opened as well, because it may be the newest.
+                    // member is opened to find them. One without a date is opened as well, because it may be the newest.
                     rows.RemoveAll(r => waiting.Contains(r.EntryId));
                     bool all = !dated || rows.Count <= maxItems;
                     List<ComMailBrief> members = new List<ComMailBrief>();
@@ -159,8 +158,7 @@ namespace OutlookAI.Core.Com
         private ComMailBrief? TryOpenMember(string entryId, string? storeId)
         {
             // By the id alone Outlook finds the mailbox where it can, and a member may stand in another one than the
-            // mail that was
-            // asked about. The second try names the mailbox, for an id that does not lead there by itself.
+            // mail that was asked about. The second try names the mailbox, for an id that does not lead there by itself.
             foreach (string? store in new[] { null, storeId }.Distinct())
             {
                 object? member = null;
