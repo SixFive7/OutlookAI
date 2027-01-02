@@ -158,25 +158,32 @@ namespace OutlookAI.Core.AddIn
         /// </summary>
         private void AppendRules(StringBuilder prompt, DraftVersion draft)
         {
-            bool wrote = AppendRule(prompt, PromptSection.Preamble);
-            if (!string.IsNullOrWhiteSpace(draft.Thread))
-                wrote |= AppendRule(prompt, PromptSection.ReplyRules);
-            if (!string.IsNullOrWhiteSpace(draft.Signature))
-                wrote |= AppendRule(prompt, PromptSection.SignatureRule);
+            bool wrote = AppendRule(prompt, PromptSection.Preamble, applies: true);
+            wrote |= AppendRule(prompt, PromptSection.ReplyRules, !string.IsNullOrWhiteSpace(draft.Thread));
+            wrote |= AppendRule(prompt, PromptSection.SignatureRule, !string.IsNullOrWhiteSpace(draft.Signature));
             if (wrote)
                 prompt.AppendLine();
         }
 
         /// <summary>
-        /// One section, unless the conversation has it. One that the person cleared writes nothing at all, no blank line
-        /// either.
+        /// One section, unless the conversation has it. One that the person cleared, or whose signature or quoted mail is not
+        /// there, writes nothing at all, no blank line either. Only when the conversation was told it before, it is told that it
+        /// no longer applies: left out and no more, Claude would go on following it.
         /// </summary>
-        private bool AppendRule(StringBuilder prompt, PromptSection section)
+        private bool AppendRule(StringBuilder prompt, PromptSection section, bool applies)
         {
-            string text = (_section(section) ?? "").Trim();
+            string text = applies ? (_section(section) ?? "").Trim() : "";
             bool had = _rules.TryGetValue(section, out string? before);
-            if (text.Length == 0 || text == before)
+            if (text == (before ?? ""))
                 return false;
+            if (text.Length == 0)
+            {
+                prompt.AppendLine("This no longer applies:");
+                prompt.AppendLine(before);
+                _rules.Remove(section);
+                return true;
+            }
+
             if (had)
                 prompt.AppendLine("From now on, in place of what you were told about this:");
             prompt.AppendLine(text);

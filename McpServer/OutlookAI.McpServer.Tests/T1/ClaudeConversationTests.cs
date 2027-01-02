@@ -455,14 +455,13 @@ public sealed class ConversationStub : StubProgram
             private static extern IntPtr GetStdHandle(int which);
 
             [DllImport("kernel32.dll")]
-            private static extern bool CloseHandle(IntPtr handle);
+            private static extern bool SetHandleInformation(IntPtr handle, int which, int to);
 
             private static int Main(string[] args)
             {
                 string unknown = Path.Combine(Here, "unknown.txt");
                 if (args.Length == 1 && args[0] == "says-so-late")
                 {
-                    CloseHandle(GetStdHandle(-11));
                     Thread.Sleep(1000);
                     Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
                     return 0;
@@ -471,7 +470,11 @@ public sealed class ConversationStub : StubProgram
                 if (File.Exists(unknown) && Array.IndexOf(args, File.ReadAllText(unknown)) >= 0)
                 {
                     if (File.Exists(Path.Combine(Here, "late.txt")))
-                        Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "says-so-late") { UseShellExecute = false });
+                    {
+                        // One that gets the error output and not the output, which ends with this process.
+                        SetHandleInformation(GetStdHandle(-11), 1, 0);
+                        Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "says-so-late") { UseShellExecute = false, RedirectStandardOutput = true });
+                    }
                     else
                         Console.Error.WriteLine("error: unknown option '" + File.ReadAllText(unknown) + "'");
                     return 1;
