@@ -14,8 +14,8 @@
 
     The server logs to its standard error, which is read in the background from the start: a pipe that nobody reads
     fills up and stops the server in the middle of a reply. A read of the standard output that still waits when a
-    reply's time is over is kept for the next read. So no line is lost, and there are never two reads at once, which
-    .NET refuses.
+    reply's time is over is kept for the next read. So no line is lost, and there are never two reads at once,
+    which .NET refuses.
 
     A session is a hashtable: Process; Stdin; Stderr, the read of the standard error; Transcript, a file that gets
     every line sent (">>> ") and read ("<<< "), or $null; TimeoutSeconds for each reply; NextId; PendingRead, the read

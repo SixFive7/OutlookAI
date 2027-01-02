@@ -76,7 +76,8 @@
 
     6. Help that Get-Help does not show. A comment directly above the help block, such as #Requires, makes
        one comment of the two for either PowerShell, and one that does not begin with the help's first word is
-       no help: Get-Help <script> then prints the syntax line alone. An empty line between them mends it.
+       no help: Get-Help <script> then prints the syntax line alone. An empty line between them mends it. A line
+       of the help that begins with a word like .NET hides it too, because the help's own words begin so.
 
     A script that does not parse fails too. Under 5.1 that is what PowerShell 7-only syntax looks like
     - a ternary, ??, && or || between pipelines - so run this under both shells.
@@ -678,7 +679,7 @@ else {
 $script:Checks++
 if ($helpProblems.Count -gt 0) {
     Fail 'the help a script begins with is what Get-Help shows' (($helpProblems -join "`n    ") +
-        "`n    A comment stands directly above the help block, so PowerShell reads the two as one comment and finds no help. Put an empty line between them.")
+        "`n    A comment directly above the help block makes one comment of the two: put an empty line between them. Or a line of the help begins with a point and a word that is none of the help's own, such as .NET: wrap the text anew.")
 }
 else {
     Pass 'the help a script begins with is what Get-Help shows' "$parsed script(s)"
